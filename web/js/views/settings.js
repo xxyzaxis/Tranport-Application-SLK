@@ -42,6 +42,7 @@ export function mount(el, args, ctx) {
 			)),
 			section(t('Theme'), h('div', null,
 				h('div', { class: 'sw-row' }, themeSwitch(s.Theme, (v) => store.Update('settings', (x) => { x.Theme = v; }))),
+				h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Accent'))), h('div', { class: 'accents', role: 'radiogroup', 'aria-label': t('Accent') }, ['blue', 'green', 'orange', 'red', 'pink', 'purple', 'teal'].map((a) => h('button', { type: 'button', role: 'radio', class: `acc-dot a-${a}`, 'aria-checked': (s.Accent ?? 'blue') === a ? 'true' : 'false', 'aria-label': t(`Accent_${a}`), title: t(`Accent_${a}`), onclick: () => { store.Update('settings', (x) => { x.Accent = a; }); draw(); } })))),
 				selRow(t('Language'), lang(), LANGUAGES.map(([code, name]) => [code, name]), (v) => {
 					store.Update('settings', (x) => { x.Lang = v; });
 					location.reload();

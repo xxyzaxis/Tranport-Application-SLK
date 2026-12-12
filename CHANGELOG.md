@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.3.0
+
+### New
+- Clear directions at every stop: each platform has its own chip with an arrow showing where its buses go, plus "do centra" / "z centra" and the next big stop they pass (for example "smer Hálkova"), instead of the end of the line nobody knows.
+- Zoomed in on a stop, its platforms show on the map with direction arrows; tap one to see only its departures.
+- Every departure shows which big stop it goes through next ("cez Hálkova").
+- Disruptions on the map: affected stops get warning markers, and only delayed or affected vehicles are shown.
+- Six more map styles: Carto Voyager, Carto light, Carto dark, VersaTiles colorful, VersaTiles dark and VersaTiles gray.
+- New looks: Sepia and Dim themes, and seven app colors.
+
 ## v2.2.2
 
 ### Improved

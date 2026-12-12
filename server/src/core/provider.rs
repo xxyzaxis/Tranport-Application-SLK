@@ -932,6 +932,7 @@ impl Provider {
 		let rt = self.trip_updates().await;
 		let lookback = if rt.is_some() { 1800 } else { 60 };
 		let raw = f.departures(&stop.family, from, window_sec, limit * 3 + 40, lookback, arrivals);
+		let majors = self.major_names(&f);
 		let mut items = vec![];
 		for d in raw {
 			let p = self.predict(&f, rt.as_deref(), d.trip, d.date, d.st as usize, arrivals);
@@ -942,7 +943,11 @@ impl Provider {
 			if p.status == "cancelled" && p.scheduled < from - 60 {
 				continue;
 			}
-			items.push(self.departure_dto(&f, d.trip, d.st as usize, d.date, p, arrivals));
+			let mut dto = self.departure_dto(&f, d.trip, d.st as usize, d.date, p, arrivals);
+			if !arrivals {
+				self.direction(&f, &majors, d.trip, d.st as usize, &mut dto);
+			}
+			items.push(dto);
 			if items.len() >= limit {
 				break;
 			}
@@ -963,14 +968,57 @@ impl Provider {
 			line: self.line_of(f, ti),
 			headsign: if arrivals { f.stop_names[f.st_stop[f.trip_start[t] as usize] as usize].clone() } else { self.headsign(f, ti) },
 			number: non_empty(&f.trip_short[t]).map(String::from),
-			stop: StopRef { id: format!("{}:{}", self.def.id, f.stop_ids[stop]), name: f.stop_names[stop].clone(), platform: non_empty(&f.stop_platform[stop]).map(String::from) },
+			stop: StopRef { id: format!("{}:{}", self.def.id, f.stop_ids[stop]), name: f.stop_names[stop].clone(), platform: non_empty(&f.stop_platform[stop]).map(String::from), lat: Some(f.stop_lat[stop]), lon: Some(f.stop_lon[stop]) },
 			seq: f.st_seq[st],
 			scheduled: p.scheduled,
 			predicted: p.predicted,
 			delay: p.delay,
 			status: p.status,
 			vehicle: p.vehicle.map(|v| VehicleRef { id: v.id, label: v.label }),
+			toward: None,
+			via: None,
 		}
+	}
+
+	fn major_names(&self, f: &Arc<GtfsFeed>) -> Arc<HashSet<String>> {
+		static CACHE: std::sync::OnceLock<Mutex<HashMap<String, (usize, Arc<HashSet<String>>)>>> = std::sync::OnceLock::new();
+		let key = Arc::as_ptr(f) as usize;
+		let cache = CACHE.get_or_init(Default::default);
+		if let Some((k, v)) = cache.lock().unwrap().get(&self.def.id) {
+			if *k == key {
+				return v.clone();
+			}
+		}
+		let mut by: HashMap<String, HashSet<u32>> = HashMap::new();
+		for si in 0..f.stop_ids.len() {
+			if f.stop_served[si] {
+				by.entry(normalize(&f.stop_names[si])).or_default().extend(f.stop_routes[si].iter().copied());
+			}
+		}
+		let mut v: Vec<(String, usize)> = by.into_iter().map(|(k, s)| (k, s.len())).collect();
+		v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+		let n = (v.len() / 10).max(12);
+		let set: Arc<HashSet<String>> = Arc::new(v.into_iter().take(n).filter(|x| x.1 >= 3).map(|x| x.0).collect());
+		cache.lock().unwrap().insert(self.def.id.clone(), (key, set.clone()));
+		set
+	}
+
+	fn direction(&self, f: &GtfsFeed, majors: &HashSet<String>, ti: u32, st: usize, dto: &mut DepartureDto) {
+		let end = f.trip_end[ti as usize] as usize;
+		if st + 1 >= end {
+			return;
+		}
+		let ns = f.st_stop[st + 1] as usize;
+		dto.toward = Some(TowardDto { name: f.stop_names[ns].clone(), lat: f.stop_lat[ns], lon: f.stop_lon[ns] });
+		let here = normalize(&f.stop_names[f.st_stop[st] as usize]);
+		let last = normalize(&f.stop_names[f.st_stop[end - 1] as usize]);
+		dto.via = (st + 1..end.min(st + 20))
+			.map(|k| f.st_stop[k] as usize)
+			.find(|&s| {
+				let n = normalize(&f.stop_names[s]);
+				n != here && n != last && majors.contains(&n)
+			})
+			.map(|s| f.stop_names[s].clone());
 	}
 
 	pub async fn trip(self: &Arc<Self>, r: &str) -> Result<Option<TripDto>, String> {
@@ -1259,19 +1307,59 @@ impl Provider {
 				11 => "accessibility",
 				_ => "unknown",
 			};
+			let header = pick(&a.header).unwrap_or_default();
+			let description = pick(&a.description).unwrap_or_default();
+			let points = f.as_ref().map(|f| self.alert_points(f, &stops, &format!("{header} {description}"))).unwrap_or_default();
 			out.push(json!({
 				"Id": format!("{}:{}", self.def.id, a.id),
 				"Provider": self.def.id,
 				"Kind": "alert",
+				"Points": points,
 				"Effect": effect,
-				"Header": pick(&a.header).unwrap_or_default(),
-				"Description": pick(&a.description).unwrap_or_default(),
+				"Header": header,
+				"Description": description,
 				"Url": pick(&a.url),
 				"Start": a.periods.first().and_then(|p| p.start),
 				"End": a.periods.first().and_then(|p| p.end),
 				"Lines": lines,
 				"Stops": stops,
 			}));
+		}
+		out
+	}
+
+	fn alert_points(&self, f: &GtfsFeed, stops: &[String], text: &str) -> Vec<Value> {
+		let mut names: Vec<String> = stops.to_vec();
+		if names.is_empty() {
+			let hay = format!(" {} ", normalize(text));
+			let mut found: Vec<(usize, String)> = vec![];
+			let mut seen = HashSet::new();
+			for si in 0..f.stop_ids.len() {
+				if !f.stop_served[si] {
+					continue;
+				}
+				let n = normalize(&f.stop_names[si]);
+				if n.chars().count() < 5 || !seen.insert(n.clone()) {
+					continue;
+				}
+				if hay.contains(&format!(" {n} ")) {
+					found.push((n.len(), f.stop_names[si].clone()));
+				}
+			}
+			found.sort_by(|a, b| b.0.cmp(&a.0));
+			names = found.into_iter().take(8).map(|x| x.1).collect();
+		}
+		let mut out = vec![];
+		for name in names {
+			let key = normalize(&name);
+			let members: Vec<usize> = (0..f.stop_ids.len()).filter(|&s| f.stop_served[s] && normalize(&f.stop_names[s]) == key).collect();
+			if members.is_empty() {
+				continue;
+			}
+			let n = members.len() as f64;
+			let lat = members.iter().map(|&s| f.stop_lat[s]).sum::<f64>() / n;
+			let lon = members.iter().map(|&s| f.stop_lon[s]).sum::<f64>() / n;
+			out.push(json!({ "Name": name, "Lat": lat, "Lon": lon, "Ids": members.iter().map(|&s| format!("{}:{}", self.def.id, f.stop_ids[s])).collect::<Vec<_>>() }));
 		}
 		out
 	}

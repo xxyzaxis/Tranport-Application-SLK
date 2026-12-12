@@ -39,6 +39,8 @@ function applyTheme() {
 	const th = s.Theme;
 	if (th === 'system') delete document.documentElement.dataset.theme;
 	else document.documentElement.dataset.theme = th;
+	if (s.Accent && s.Accent !== 'blue') document.documentElement.dataset.accent = s.Accent;
+	else delete document.documentElement.dataset.accent;
 	document.documentElement.lang = lang();
 	document.documentElement.classList.toggle('large', s.TextSize === 'large');
 	setMapPrefs({ Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, ...s.Map });

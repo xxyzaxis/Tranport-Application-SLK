@@ -10,6 +10,67 @@ import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcon
 import { flyTo, fit, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
 import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
+import { bearing, meters } from '../core/motion.js';
+
+const centers = new Map();
+
+async function cityCenter(providerId) {
+	if (!centers.has(providerId)) {
+		centers.set(providerId, api('/api/stops/major', { ttl: 3600000, params: { providers: [providerId] } }).then((r) => {
+			const top = (r.Stops ?? []).slice(0, 6);
+			if (top.length < 3) return null;
+			return { Lat: top.reduce((a, x) => a + x.Lat, 0) / top.length, Lon: top.reduce((a, x) => a + x.Lon, 0) / top.length };
+		}, () => null));
+	}
+	return centers.get(providerId);
+}
+
+function meanAngle(list) {
+	if (!list.length) return null;
+	const x = list.reduce((a, d) => a + Math.cos(d * Math.PI / 180), 0);
+	const y = list.reduce((a, d) => a + Math.sin(d * Math.PI / 180), 0);
+	if (Math.hypot(x, y) / list.length < 0.35) return null;
+	return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+export function platformInfo(items, stopId, center) {
+	const own = items.filter((d) => d.Stop?.Id === stopId);
+	const at = own.find((d) => Number.isFinite(d.Stop?.Lat));
+	const pos = at ? { Lat: at.Stop.Lat, Lon: at.Stop.Lon } : null;
+	const heading = pos ? meanAngle(own.filter((d) => d.Toward).map((d) => bearing(pos, d.Toward))) : null;
+	const counts = new Map();
+	for (const d of own) {
+		const name = d.Via ?? d.Toward?.Name;
+		if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+	}
+	const via = [];
+	for (const [n] of [...counts.entries()].sort((a, b) => b[1] - a[1])) {
+		const k = normalize(n).split(',')[0].trim();
+		if (!via.some((v) => normalize(v).split(',')[0].trim() === k)) via.push(n.split(',')[0].trim());
+		if (via.length === 2) break;
+	}
+	let zone = null;
+	if (center && pos && heading !== null && meters(pos, center) > 450) {
+		let diff = Math.abs(bearing(pos, center) - heading) % 360;
+		if (diff > 180) diff = 360 - diff;
+		zone = diff < 60 ? 'ToCenter' : diff > 120 ? 'FromCenter' : null;
+	}
+	return { Id: stopId, Pos: pos, Heading: heading, Via: via, Zone: zone, Platform: own[0]?.Stop?.Platform ?? null, Name: own[0]?.Stop?.Name ?? '' };
+}
+
+function arrowIcon(deg) {
+	const el = h('span', { class: 'dir-arrow', 'aria-hidden': 'true' });
+	el.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 3l6 9h-4v9h-4v-9H6z"/></svg>';
+	el.style.transform = `rotate(${Math.round(deg)}deg)`;
+	return el;
+}
+
+function platformLabel(p) {
+	const parts = [];
+	if (p.Zone) parts.push(t(p.Zone));
+	if (p.Via.length) parts.push(t('Toward', { name: p.Via.join(', ') }));
+	return parts.join(' · ') || (p.Platform ? `${t('Platform')} ${p.Platform}` : p.Name);
+}
 
 export function todayKey(offsetDays = 0) {
 	return Number(new Date((nowSec() + offsetDays * 86400) * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', ''));
@@ -80,15 +141,35 @@ export function mount(el, args, ctx) {
 		return out;
 	}
 
+	let center = null;
+	cityCenter(providerIds[0]).then((c) => {
+		center = c;
+		draw();
+	});
+	let platforms = [];
+
+	function pick(id) {
+		only = only === id ? '' : id;
+		draw();
+	}
+
+	function drawPlatforms() {
+		const sel = (p) => !only || only === p.Id;
+		const pts = platforms.filter((p) => p.Pos);
+		if (pts.length) setStops(pts.map((p) => ({ Id: p.Id, Name: platformLabel(p), Lat: p.Pos.Lat, Lon: p.Pos.Lon, Sel: sel(p), Heading: p.Heading })));
+	}
+
 	function drawChips(items) {
 		const stopIds = [...new Set(items.map((d) => d.Stop?.Id).filter(Boolean))];
+		platforms = stopIds.map((id) => platformInfo(items, id, center));
+		drawPlatforms();
 		if (stopIds.length < 2) return patch(chips);
-		patch(chips, h('div', { class: 'chips', style: { margin: '0 -16px 6px' } },
+		patch(chips, h('div', { class: 'chips dirs', style: { margin: '0 -16px 6px' } },
 			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => { only = ''; draw(); } }, t('AllDirections')),
-			stopIds.map((id) => {
-				const d = items.find((x) => x.Stop?.Id === id);
-				return h('button', { class: `chip ${only === id ? 'on' : ''}`, onclick: () => { only = id; draw(); } }, directionLabel(items, id, d?.Stop?.Platform ? `${t('Platform')} ${d.Stop.Platform}` : id));
-			})));
+			platforms.map((p) => h('button', { class: `chip dir ${only === p.Id ? 'on' : ''}`, onclick: () => pick(p.Id), title: p.Name },
+				p.Heading !== null ? arrowIcon(p.Heading) : null,
+				h('span', null, platformLabel(p)),
+			))));
 	}
 
 	function draw() {
@@ -169,8 +250,8 @@ export function mount(el, args, ctx) {
 		if (s && first && !offline) loadLines(r.Items);
 		if (s && first) {
 			first = false;
-			setStops(r.Stops.map((x) => ({ Id: x.Id, Name: x.Name, Lat: x.Lat, Lon: x.Lon, Sel: true })));
-			whenMap().then(() => flyTo(s.Lat, s.Lon, 16.5));
+			if (!platforms.some((p) => p.Pos)) setStops(r.Stops.map((x) => ({ Id: x.Id, Name: x.Name, Lat: x.Lat, Lon: x.Lon, Sel: true })));
+			whenMap().then(() => flyTo(s.Lat, s.Lon, 17));
 		}
 		filterBar.classList.toggle('hide', r.Items.length < 15);
 		patch(notes, offline ? note(t('OfflineTimetable')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
@@ -205,7 +286,11 @@ export function mount(el, args, ctx) {
 	const goOnline = () => task.Now();
 	addEventListener('online', goOnline);
 	addEventListener('offline', goOnline);
-	on('stop', (id) => id && !ids.includes(id) && ctx.go(stopHash([id]), { replace: true }));
+	on('stop', (id) => {
+		if (!id || ids.includes(id)) return;
+		if (platforms.some((p) => p.Id === id)) return pick(id);
+		ctx.go(stopHash([id]), { replace: true });
+	});
 	on('vehicle', (id) => {
 		if (!id) return;
 		const [p, r] = id.split('|');

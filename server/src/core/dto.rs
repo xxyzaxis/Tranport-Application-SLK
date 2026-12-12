@@ -43,6 +43,10 @@ pub struct StopRef {
 	pub id: String,
 	pub name: String,
 	pub platform: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub lat: Option<f64>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub lon: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +72,18 @@ pub struct DepartureDto {
 	pub delay: Option<i64>,
 	pub status: &'static str,
 	pub vehicle: Option<VehicleRef>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub toward: Option<TowardDto>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub via: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct TowardDto {
+	pub name: String,
+	pub lat: f64,
+	pub lon: f64,
 }
 
 #[derive(Debug, Clone, Serialize)]

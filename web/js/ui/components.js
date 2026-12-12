@@ -147,6 +147,7 @@ export function departureRow(d, onClick, { showStop = false } = {}) {
 			h('span', { class: 't2' },
 				d.Status === 'live' ? h('span', { class: 'livedot', title: t('Live') }) : null,
 				d.Line?.Mode === 'train' && d.Number && !String(d.Line.Name).includes(d.Number) ? h('span', null, `${t('TrainNo')} ${d.Number}`) : null,
+				d.Via ? h('span', { class: 'via' }, t('Via', { name: d.Via })) : null,
 				d.Stop?.Platform ? h('span', null, `${t('Platform')} ${d.Stop.Platform}`) : null,
 				showStop && d.Stop?.Name ? h('span', null, d.Stop.Name) : null,
 				delayTag(d),
@@ -272,7 +273,7 @@ export function dropdown({ label, value, options, onChange }) {
 }
 
 export function themeSwitch(value, onChange) {
-	const opts = [['system', 'auto', t('System')], ['light', 'sun', t('Light')], ['dark', 'moon', t('Dark')]];
+	const opts = [['system', 'auto', t('System')], ['light', 'sun', t('Light')], ['sepia', 'sun', t('Sepia')], ['dim', 'moon', t('Dim')], ['dark', 'moon', t('Dark')]];
 	const wrap = h('div', { class: 'seg theme', role: 'radiogroup', 'aria-label': t('Theme') });
 	const draw = () => patch(wrap, opts.map(([v, ic, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': v === value ? 'true' : 'false', 'aria-pressed': v === value ? 'true' : 'false', onclick: () => {
 		if (v === value) return;

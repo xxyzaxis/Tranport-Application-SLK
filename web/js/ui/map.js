@@ -117,15 +117,25 @@ function addBuildings(dark) {
 		id: 'buildings-3d',
 		type: 'fill-extrusion',
 		source: src,
-		'source-layer': 'building',
+		'source-layer': FONTS[family()].Buildings,
 		minzoom: 15,
 		paint: {
 			'fill-extrusion-color': dark ? '#1f1f22' : '#e4e4e8',
-			'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
-			'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+			'fill-extrusion-height': ['coalesce', ['get', 'render_height'], ['get', 'height'], 8],
+			'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], ['get', 'min_height'], 0],
 			'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, .85],
 		},
 	}, before);
+}
+
+function alertImage() {
+	const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><path d="M12 2.5L23 21.5H1z" fill="#ff9f0a" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 9v5.5M12 17.5v.5" stroke="#1c1c1e" stroke-width="2.4" stroke-linecap="round"/></svg>';
+	return new Promise((resolve) => {
+		const img = new Image(64, 64);
+		img.onload = () => resolve(img);
+		img.onerror = () => resolve(null);
+		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+	});
 }
 
 function majorImage(fav, dark) {
@@ -149,6 +159,9 @@ async function addModeImages(dark) {
 			const id = sel ? 'stop-sel' : 'stop';
 			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
 		})),
+		alertImage().then((img) => {
+			if (img && map && !map.hasImage('alert-pin')) map.addImage('alert-pin', img, { pixelRatio: 2 });
+		}),
 		...[true, false].map((fav) => majorImage(fav, dark).then((img) => {
 			const id = fav ? 'major-fav' : 'major';
 			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
@@ -161,7 +174,7 @@ let map = null;
 let ready = null;
 let styleUrls = { Light: null, Dark: null };
 let currentStyle = null;
-const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null, lines: [], major: [] };
+const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null, lines: [], major: [], alerts: [] };
 const handlers = { vehicle: null, stop: null, move: null, point: null, empty: null };
 let anim = 0;
 
@@ -182,19 +195,38 @@ function loadLib() {
 
 function isDark() {
 	const t = document.documentElement.dataset.theme;
-	return t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+	return t === 'dark' || t === 'dim' || (t !== 'light' && t !== 'sepia' && matchMedia('(prefers-color-scheme: dark)').matches);
 }
 
 const STYLE_BASE = 'https://tiles.openfreemap.org/styles/';
-export const MAP_STYLES = ['auto', 'positron', 'bright', 'liberty', 'dark', 'fiord'];
+const EXTRA_STYLES = {
+	voyager: { Url: 'https://basemaps.cartocdn.com/gl/voyager-gl-style/style.json', Family: 'carto' },
+	carto_light: { Url: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json', Family: 'carto' },
+	carto_dark: { Url: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json', Family: 'carto', Dark: true },
+	colorful: { Url: 'https://tiles.versatiles.org/assets/styles/colorful/style.json', Family: 'versatiles' },
+	colorful_dark: { Url: 'https://tiles.versatiles.org/assets/styles/colorful-dark/style.json', Family: 'versatiles', Dark: true },
+	gray: { Url: 'https://tiles.versatiles.org/assets/styles/gray/style.json', Family: 'versatiles' },
+};
+export const MAP_STYLES = ['auto', 'positron', 'bright', 'liberty', 'dark', 'fiord', ...Object.keys(EXTRA_STYLES)];
+const FONTS = {
+	openfreemap: { Regular: ['Noto Sans Regular'], Bold: ['Noto Sans Bold'], Buildings: 'building' },
+	carto: { Regular: ['Montserrat Medium', 'Open Sans Regular', 'Noto Sans Regular', 'Noto Sans CJK JP Regular'], Bold: ['Montserrat SemiBold', 'Open Sans Bold', 'Noto Sans Regular', 'Noto Sans CJK JP Regular'], Buildings: 'buildings' },
+	versatiles: { Regular: ['noto_sans_regular'], Bold: ['noto_sans_bold'], Buildings: 'buildings' },
+};
+
+function family() {
+	return EXTRA_STYLES[prefs.Style]?.Family ?? 'openfreemap';
+}
 let prefs = { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5 };
 
 function styleUrl() {
 	if (prefs.Style === 'auto' || !MAP_STYLES.includes(prefs.Style)) return isDark() ? styleUrls.Dark : styleUrls.Light;
+	if (EXTRA_STYLES[prefs.Style]) return EXTRA_STYLES[prefs.Style].Url;
 	return STYLE_BASE + prefs.Style;
 }
 
 function mapDark() {
+	if (EXTRA_STYLES[prefs.Style]) return !!EXTRA_STYLES[prefs.Style].Dark;
 	return prefs.Style === 'auto' || !MAP_STYLES.includes(prefs.Style) ? isDark() : prefs.Style === 'dark' || prefs.Style === 'fiord';
 }
 
@@ -268,6 +300,7 @@ function addLayers() {
 	map.addSource('stops', { type: 'geojson', data: fc([]) });
 	map.addSource('vehicles', { type: 'geojson', data: fc([]) });
 	map.addSource('major', { type: 'geojson', data: fc([]) });
+	map.addSource('alerts', { type: 'geojson', data: fc([]) });
 	map.addSource('me', { type: 'geojson', data: fc([]) });
 	const round = { 'line-join': 'round', 'line-cap': 'round' };
 	map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-opacity': .55, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 16, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
@@ -281,12 +314,21 @@ function addLayers() {
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['get', 'sel'],
 		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], ''], 16, ['get', 'name']],
-		'text-font': ['Noto Sans Regular'],
+		'text-font': FONTS[family()].Regular,
 		'text-size': 11.5,
 		'text-anchor': 'top',
 		'text-offset': [0, 1],
 		'text-optional': true,
 	}, paint: { 'text-color': dark ? '#d1d1d6' : '#3a3a3c', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.4 } });
+	if (!map.hasImage('v-arrow')) map.addImage('v-arrow', arrowImage(), { pixelRatio: 2, sdf: true });
+	map.addLayer({ id: 'stop-heading', type: 'symbol', source: 'stops', minzoom: 14, filter: ['>=', ['get', 'heading'], 0], layout: {
+		'icon-image': 'v-arrow',
+		'icon-rotate': ['get', 'heading'],
+		'icon-rotation-alignment': 'map',
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, ['case', ['==', ['get', 'sel'], 1], 1.35, 1]],
+		'icon-allow-overlap': true,
+		'icon-ignore-placement': true,
+	}, paint: { 'icon-color': ['case', ['==', ['get', 'sel'], 1], '#0a84ff', '#8e8e93'], 'icon-halo-color': dark ? '#000' : '#fff', 'icon-halo-width': 1.4 } });
 	addBuildings(dark);
 	if (map.getLayer('buildings-3d') && !prefs.Buildings) map.setLayoutProperty('buildings-3d', 'visibility', 'none');
 	const bg = dark ? '#000' : '#fff';
@@ -297,20 +339,31 @@ function addLayers() {
 		'circle-stroke-color': ['get', 'color'],
 		'circle-stroke-width': 2.2,
 	} });
-	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
+	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
 	map.addLayer({ id: 'major', type: 'symbol', source: 'major', layout: {
 		'icon-image': ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 12.5, 0.6, 13.5, 0.85, 15, 1.15, 17, 1.4],
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['-', 0, ['get', 'rank']],
 		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'fav'], 1], ['get', 'name'], ''], 11.5, ['get', 'name']],
-		'text-font': ['Noto Sans Bold'],
+		'text-font': FONTS[family()].Bold,
 		'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 13.5, 12.5, 16, 15],
 		'text-anchor': 'top',
 		'text-offset': ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
 		'text-optional': true,
 		'text-max-width': 9,
 	}, paint: { 'text-color': dark ? '#fff' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, .35] } });
+	map.addLayer({ id: 'alerts', type: 'symbol', source: 'alerts', layout: {
+		'icon-image': 'alert-pin',
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 14, 0.9, 17, 1.1],
+		'icon-allow-overlap': true,
+		'text-field': ['step', ['zoom'], '', 12, ['get', 'name']],
+		'text-font': FONTS[family()].Bold,
+		'text-size': 12,
+		'text-anchor': 'top',
+		'text-offset': [0, 1.2],
+		'text-optional': true,
+	}, paint: { 'text-color': '#ff9f0a', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.6 } });
 	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#0a84ff', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
 	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 10, paint: {
 		'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 3, 11, 5],
@@ -336,7 +389,7 @@ function addLayers() {
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
 		'text-field': prefs.Labels ? ['get', 'label'] : '',
-		'text-font': ['Noto Sans Bold'],
+		'text-font': FONTS[family()].Bold,
 		'text-anchor': 'left',
 		'text-offset': [1.5, 0],
 		'text-size': 14,
@@ -505,6 +558,7 @@ function tipText(f) {
 		return [p.head ? `${p.label} → ${p.head}` : p.label, sub];
 	}
 	if (f.layer.id === 'route-stops') return [p.name || '', p.label || ''];
+	if (f.layer.id === 'alerts') return [p.name || '', p.head || t('Disruptions')];
 	if (f.layer.id === 'major') return [p.name || '', p.fav === 1 ? t('Favorites') : t('Station')];
 	return [p.name || '', ''];
 }
@@ -550,10 +604,11 @@ function push() {
 	syncMarker();
 	if (!map?.getSource('vehicles') || !map.getSource('route-stops')) return;
 	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
-	map.getSource('stops').setData(fc(data.stops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0 } }))));
+	map.getSource('stops').setData(fc(data.stops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } }))));
 	map.getSource('route').setData(routeFeatures(data.route));
 	map.getSource('lines')?.setData(data.lines.length && data.linesFc ? data.linesFc : fc([]));
 	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
+	map.getSource('alerts')?.setData(fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
 	map.getSource('major')?.setData(fc(data.major.map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
 	map.getSource('me').setData(data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
@@ -610,12 +665,13 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			map.on('click', 'vehicles', (e) => handlers.vehicle?.(e.features[0].properties.id));
 			const under = (e, layer) => map.getLayer(layer) && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: [layer] }).length > 0;
 			map.on('click', 'stops', (e) => !handlers.point && !under(e, 'major') && handlers.stop?.(e.features[0].properties.id));
+			map.on('click', 'alerts', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
 			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && handlers.stop?.(e.features[0].properties.id));
-			for (const l of ['vehicles', 'stops', 'major']) {
+			for (const l of ['vehicles', 'stops', 'major', 'alerts']) {
 				map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 			}
-			for (const l of ['vehicles', 'stops', 'route-stops', 'major']) {
+			for (const l of ['vehicles', 'stops', 'route-stops', 'major', 'alerts']) {
 				map.on('mousemove', l, (e) => showTip(e.features[0], e.point, 16));
 				map.on('mouseleave', l, () => hideTip(0));
 				map.on('touchstart', l, (e) => showTip(e.features[0], e.point, 72));
@@ -675,6 +731,11 @@ export function fit(points, maxZoom = 15) {
 
 export function setStops(list) {
 	data.stops = list;
+	push();
+}
+
+export function setAlerts(list) {
+	data.alerts = list;
 	push();
 }
 
@@ -828,6 +889,7 @@ export function clearLayers() {
 	data.routeStops = [];
 	data.selected = null;
 	data.lines = [];
+	data.alerts = [];
 	push();
 }
 
