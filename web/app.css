@@ -27,6 +27,9 @@ svg.i.s{width:16px;height:16px}
 .view{padding-top:12px;padding-bottom:12px!important}
 .dock{left:12px;right:auto;bottom:12px;width:396px;border-radius:0 0 18px 18px;overflow:hidden}
 }
+@media (min-width:1300px){
+.sheet,.dock{width:440px}
+}
 .top{display:flex;align-items:center;gap:8px;min-height:44px;position:sticky;top:0;background:var(--bg);z-index:2;margin:0 -16px;padding:2px 16px 6px}
 .top h1{flex:1;font-size:17px;font-weight:650;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
 .top .sub{font-size:12px;color:var(--ink2);font-weight:450}
@@ -165,6 +168,23 @@ button.row:active{opacity:.6}
 .seg.theme{width:100%}
 .seg.theme button{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px}
 .ob-prefs{display:flex;align-items:center;gap:10px}
+.netbar{position:fixed;z-index:30;top:calc(var(--safe-t) + 10px);left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 20px));display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--pop);color:var(--ink);box-shadow:var(--shadow);border:1.5px solid var(--warn);animation:fd .2s}
+.netbar svg{color:var(--warn);flex:none}
+.nb-text{flex:1;min-width:0;font-size:13px}
+.nb-text b{display:block;font-size:13.5px}
+.nb-text span{color:var(--ink2)}
+.nb-btn{flex:none;padding:7px 12px;border-radius:10px;background:var(--acc);color:#fff;font-weight:600;font-size:13px}
+.bootfail{display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 12px;gap:6px}
+.bootfail svg{width:44px;height:44px;color:var(--warn)}
+.bootfail h2{margin:8px 0 0;font-size:18px}
+.bootfail p{margin:0;color:var(--ink)}
+.bootfail .muted{color:var(--ink2);font-size:13px}
+.bootfail>span{color:var(--ink2);font-size:13px;margin-top:6px}
+.scrollhint{position:fixed;left:50%;bottom:calc(var(--safe-b) + 18px);transform:translate(-50%,20px);display:flex;align-items:center;gap:6px;padding:9px 16px 9px 12px;border-radius:22px;background:var(--acc);color:#fff;font-weight:600;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;z-index:21}
+.scrollhint.show{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+.scrollhint svg{width:18px;height:18px}
+@media (prefers-reduced-motion:no-preference){.scrollhint.show svg{animation:nudge 1.2s ease-in-out infinite}}
+@keyframes nudge{0%,100%{transform:translateY(-2px)}50%{transform:translateY(4px)}}
 .ob-prefs .seg.theme{flex:1}
 .toast{position:fixed;left:50%;bottom:calc(var(--tab) + var(--safe-b) + 16px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:20px;font-size:13.5px;z-index:30;box-shadow:var(--shadow)}
 .maplibregl-ctrl-attrib{font-size:10px}

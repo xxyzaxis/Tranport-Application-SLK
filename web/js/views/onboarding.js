@@ -75,10 +75,17 @@ export function runOnboarding(catalog) {
 					} }, t('LocationAllow')),
 					h('button', { class: 'btn alt w', onclick: finish }, t('NotNow'))];
 			}
-			patch(overlay, h('div', { class: 'in fade' }, steps, step ? h('button', { class: 'ib', 'aria-label': 'Back', onclick: () => { step--; render(); } }, icon('back')) : null, content));
+			const hint = h('button', { class: 'scrollhint', type: 'button', 'aria-label': t('ScrollDown'), title: t('ScrollDown'), onclick: () => overlay.scrollBy({ top: overlay.clientHeight * 0.8, behavior: 'smooth' }) }, icon('down'), h('span', null, t('ScrollDown')));
+			patch(overlay, h('div', { class: 'in fade' }, steps, step ? h('button', { class: 'ib', 'aria-label': t('Back'), onclick: () => { step--; render(); } }, icon('back')) : null, content), hint);
+			overlay.scrollTop = 0;
 			const svg = overlay.querySelector('.in > div svg.i');
 			if (svg && step === 2) Object.assign(svg.style, { width: '64px', height: '64px', strokeWidth: '1.2' });
+			const sync = () => hint.classList.toggle('show', overlay.scrollHeight - overlay.clientHeight - overlay.scrollTop > 24);
+			overlay.onscroll = sync;
+			requestAnimationFrame(sync);
+			setTimeout(sync, 400);
 		};
+		addEventListener('resize', () => !overlay.hidden && overlay.onscroll?.());
 		render();
 	});
 }

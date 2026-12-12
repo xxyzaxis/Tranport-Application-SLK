@@ -2,6 +2,25 @@ const memo = new Map();
 
 export class ApiError extends Error {}
 
+let problem = null;
+
+function report(kind) {
+	if (problem === kind) return;
+	problem = kind;
+	dispatchEvent(new CustomEvent('net', { detail: kind }));
+}
+
+export function netProblem() {
+	return problem;
+}
+
+function withTimeout(signal, ms) {
+	const t = AbortSignal.timeout ? AbortSignal.timeout(ms) : null;
+	if (!t) return signal;
+	if (!signal) return t;
+	return AbortSignal.any ? AbortSignal.any([signal, t]) : signal;
+}
+
 export async function api(path, { signal, ttl = 0, params } = {}) {
 	let url = path;
 	if (params) {
@@ -14,15 +33,29 @@ export async function api(path, { signal, ttl = 0, params } = {}) {
 		const hit = memo.get(url);
 		if (hit && hit.Exp > Date.now()) return hit.Value;
 	}
-	const res = await fetch(url, { signal, headers: { accept: 'application/json' } });
+	let res;
+	try {
+		res = await fetch(url, { signal: withTimeout(signal, 20000), headers: { accept: 'application/json' } });
+	} catch (e) {
+		if (signal?.aborted) throw e;
+		report(!navigator.onLine ? 'offline' : e?.name === 'TimeoutError' ? 'slow' : 'server');
+		if (e?.name === 'TimeoutError') throw new ApiError('timeout');
+		throw e;
+	}
 	if (!res.ok) {
 		let body = null;
 		try { body = await res.json(); } catch {}
+		if (res.status >= 500 || res.status === 404 && !body) report('server-error');
 		throw new ApiError(body?.Message ?? `HTTP ${res.status}`);
 	}
 	const data = await res.json();
 	const cachedAt = res.headers.get('x-cached-at');
-	if (cachedAt) Object.defineProperty(data, '$Stale', { value: +cachedAt, enumerable: false });
+	if (cachedAt) {
+		Object.defineProperty(data, '$Stale', { value: +cachedAt, enumerable: false });
+		report(navigator.onLine ? 'server' : 'offline');
+	} else {
+		report(null);
+	}
 	if (ttl) {
 		memo.set(url, { Value: data, Exp: Date.now() + ttl });
 		if (memo.size > 200) memo.delete(memo.keys().next().value);

@@ -7,7 +7,7 @@ import { dateLabel, ago } from '../core/format.js';
 import { section, topBar, badge, dropdown, themeSwitch } from '../ui/components.js';
 import { providerList } from './onboarding.js';
 import { sync, notificationsSupported } from './notify.js';
-import { api } from '../core/api.js';
+import { api, post } from '../core/api.js';
 import { MAP_STYLES } from '../ui/map.js';
 
 export function mount(el, args, ctx) {
@@ -81,20 +81,32 @@ export function mount(el, args, ctx) {
 			section(t('ManageFavorites'), h('div', null,
 				fav.Stops.map((f) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name)), h('button', { class: 'ib', 'aria-label': 'Remove', onclick: () => { store.Update('favorites', (x) => { x.Stops = x.Stops.filter((y) => y.Ids.join() !== f.Ids.join()); }); draw(); } }, icon('trash')))),
 				fav.Lines.map((l) => h('div', { class: 'sw-row' }, badge(l), h('div', { class: 'main' }, h('span', { class: 't1' }, (l.Destinations ?? []).join(' ↔ '))), h('button', { class: 'ib', 'aria-label': 'Remove', onclick: () => { store.Update('favorites', (x) => { x.Lines = x.Lines.filter((y) => !(y.Provider === l.Provider && y.Id === l.Id)); }); draw(); } }, icon('trash')))),
+				(fav.Trips ?? []).map((x) => h('div', { class: 'sw-row' }, badge(x.Line), h('div', { class: 'main' }, h('span', { class: 't1' }, `${x.From} → ${x.Headsign}`), h('span', { class: 't2' }, x.Number ? `${t('TrainNo')} ${x.Number}` : x.Time)), h('button', { class: 'ib', 'aria-label': t('Remove'), onclick: () => { store.Update('favorites', (y) => { y.Trips = (y.Trips ?? []).filter((z) => !(z.Provider === x.Provider && z.TripId === x.TripId)); }); draw(); } }, icon('trash')))),
 				fav.Journeys.map((j) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, `${j.From.Label} → ${j.To.Label}`)), h('button', { class: 'ib', 'aria-label': 'Remove', onclick: () => { store.Update('favorites', (x) => { x.Journeys = x.Journeys.filter((y) => !(y.From.Spec === j.From.Spec && y.To.Spec === j.To.Spec)); }); draw(); } }, icon('trash')))),
-				!fav.Stops.length && !fav.Lines.length && !fav.Journeys.length ? h('div', { class: 'empty' }, '—') : null,
+				!fav.Stops.length && !fav.Lines.length && !fav.Journeys.length && !(fav.Trips ?? []).length ? h('div', { class: 'empty' }, '—') : null,
 			)),
 			window.__TAURI_INTERNALS__ ? null : section(t('InstallApp'), h('div', null,
 				h('a', { class: 'row', href: '/install/', style: { textDecoration: 'none', color: 'inherit' } }, icon('plus'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('InstallApp')), h('span', { class: 't2' }, t('InstallAppSub'))), icon('chev', 's')),
 			)),
-			section(t('ResetApp'), h('div', null,
-				h('button', { class: 'row', onclick: () => {
-					if (!confirm(t('ResetConfirm'))) return;
+			section(t('YourData'), h('div', null,
+				h('div', { class: 'note' }, icon('info'), h('div', null, t('DataPrivacy'))),
+				h('button', { class: 'row', onclick: async () => {
+					if (!confirm(t('DeleteConfirm'))) return;
+					try {
+						const reg = await navigator.serviceWorker?.getRegistration();
+						const sub = await reg?.pushManager?.getSubscription();
+						if (sub) {
+							await post('/api/push/unsubscribe', { Endpoint: sub.endpoint }).catch(() => {});
+							await sub.unsubscribe();
+						}
+					} catch {}
 					for (const k of Object.keys(localStorage)) if (k.startsWith('sp.')) localStorage.removeItem(k);
 					sessionStorage.clear();
-					location.hash = '';
-					location.reload();
-				} }, icon('trash'), h('div', { class: 'main' }, h('span', { class: 't1', style: { color: 'var(--bad)' } }, t('ResetApp')), h('span', { class: 't2' }, t('ResetSub')))),
+					try {
+						for (const k of await caches.keys()) await caches.delete(k);
+					} catch {}
+					location.replace('/');
+				} }, icon('trash'), h('div', { class: 'main' }, h('span', { class: 't1', style: { color: 'var(--bad)' } }, t('DeleteData')), h('span', { class: 't2' }, t('DeleteDataSub')))),
 			)),
 			section(t('About'), h('div', null,
 				h('div', { class: 'sw-row' }, h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendLive')))),

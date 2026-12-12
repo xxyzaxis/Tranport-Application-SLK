@@ -8,7 +8,7 @@ import { lastPosition, requestPosition, watchPosition, permissionState } from '.
 import { dateLabel, nowSec } from '../core/format.js';
 import { placeRow, section, skeleton, empty, note, staleNote, topBar, iconButton, badge, ticketButtons, newsItems } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
-import { stopHash, mapFeed, addRecentPlace } from './shared.js';
+import { stopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 
 export function statusNotes(providers) {
 	const out = [];
@@ -95,7 +95,8 @@ export function mount(el, args, ctx) {
 	const favTask = new LiveTask(async (signal) => {
 		const favs = store.Get('favorites').Stops.filter((s) => s.Category === category);
 		const favLines = store.Get('favorites').Lines.filter((l) => l.Category === category);
-		if (!favs.length && !favLines.length) {
+		const favTrips = (store.Get('favorites').Trips ?? []).filter((x) => x.Category === category);
+		if (!favs.length && !favLines.length && !favTrips.length) {
 			patch(live.favs);
 			return 300;
 		}
@@ -105,6 +106,7 @@ export function mount(el, args, ctx) {
 		}));
 		patch(live.favs, section(t('Favorites'), h('div', null,
 			favLines.length ? h('div', { class: 'chips', style: { margin: '2px -16px 6px' } }, favLines.map((l) => h('button', { class: 'chip', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l), l.Destinations?.[0] ?? ''))) : null,
+			favoriteTripRows(favTrips, ctx.go),
 			rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)))),
 		)));
 		return Math.min(60, ...rows.map((r) => r.Refresh ?? 60));

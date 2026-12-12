@@ -1,4 +1,7 @@
 import { api } from '../core/api.js';
+import { h, icon, toast } from '../core/dom.js';
+import { t } from '../core/i18n.js';
+import { badge } from '../ui/components.js';
 import { store } from '../core/store.js';
 import { provider, usableIds } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
@@ -16,6 +19,48 @@ export function toggleFavoriteStop(place, category) {
 		else f.Stops.unshift({ Ids: place.Stops, Name: place.Name, Category: category, Modes: place.Modes ?? [], Lat: place.Lat, Lon: place.Lon });
 	});
 	return !fav;
+}
+
+export function tripIdOf(ref) {
+	return String(ref).split('@')[0];
+}
+
+export function favoriteTrip(prov, ref) {
+	const id = tripIdOf(ref);
+	return (store.Get('favorites').Trips ?? []).find((f) => f.Provider === prov && f.TripId === id) ?? null;
+}
+
+export function toggleFavoriteTrip(entry) {
+	const existing = favoriteTrip(entry.Provider, entry.TripId);
+	store.Update('favorites', (f) => {
+		f.Trips = (f.Trips ?? []).filter((x) => !(x.Provider === entry.Provider && x.TripId === entry.TripId));
+		if (!existing) f.Trips.unshift(entry);
+	});
+	return !existing;
+}
+
+export async function openFavoriteTrip(f, go) {
+	const today = Number(new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', ''));
+	if (f.Number) {
+		const r = await api('/api/trips/search', { params: { q: f.Number, providers: [f.Provider] } }).catch(() => null);
+		const m = r?.Trips?.find((x) => x.Number === f.Number) ?? r?.Trips?.[0];
+		if (m) return go(`trip/${m.Provider}/${encodeURIComponent(m.Trip)}`), true;
+		return false;
+	}
+	const ref = `${f.TripId}@${today}`;
+	const ok = await api(`/api/trips/${encodeURIComponent(f.Provider)}/${encodeURIComponent(ref)}`).then(() => true, () => false);
+	if (ok) go(`trip/${f.Provider}/${encodeURIComponent(ref)}`);
+	return ok;
+}
+
+export function favoriteTripRows(list, go) {
+	return list.map((f) => h('button', { class: 'row', onclick: async (e) => {
+		const btn = e.currentTarget;
+		btn.disabled = true;
+		const ok = await openFavoriteTrip(f, go);
+		btn.disabled = false;
+		if (!ok) toast(t('NotToday'));
+	} }, badge(f.Line, 'big'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${f.From} → ${f.Headsign}`), h('span', { class: 't2' }, h('span', null, f.Number ? `${t('TrainNo')} ${f.Number}` : f.Time))), icon('chev', 's')));
 }
 
 export function addRecentPlace(place) {

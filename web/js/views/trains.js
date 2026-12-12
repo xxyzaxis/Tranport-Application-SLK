@@ -8,7 +8,7 @@ import { lastPosition, requestPosition, permissionState } from '../core/location
 import { hm, delayText } from '../core/format.js';
 import { placeRow, section, skeleton, empty, staleNote, topBar, iconButton, badge, note } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
-import { stopHash, mapFeed, addRecentPlace } from './shared.js';
+import { stopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 import { statusNotes } from './home.js';
 
 export function mount(el, args, ctx) {
@@ -75,10 +75,11 @@ export function mount(el, args, ctx) {
 	}, { interval: 120 }));
 
 	const favs = store.Get('favorites').Stops.filter((s) => s.Category === 'rail');
-	if (favs.length) {
+	const favTrains = (store.Get('favorites').Trips ?? []).filter((x) => x.Category === 'rail');
+	if (favs.length || favTrains.length) {
 		tasks.push(new LiveTask(async (signal) => {
 			const rows = await Promise.all(favs.map(async (f) => ({ ...f, Stops: f.Ids, Departures: (await api('/api/departures', { signal, params: { stops: f.Ids, limit: 3, window: 4 * 3600 } }).catch(() => ({ Items: [] }))).Items })));
-			patch(parts.favs, section(t('Favorites'), h('div', null, rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)))))));
+			patch(parts.favs, section(t('Favorites'), h('div', null, favoriteTripRows(favTrains, ctx.go), rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)))))));
 			return 60;
 		}, { interval: 60 }));
 	}

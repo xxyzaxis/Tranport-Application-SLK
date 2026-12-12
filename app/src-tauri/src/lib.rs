@@ -86,7 +86,7 @@ pub fn run() {
 			let url = if cfg!(any(windows, target_os = "android")) { "http://spoje.localhost/" } else { "spoje://localhost/" };
 			let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url.parse().expect("url")));
 			#[cfg(desktop)]
-			let builder = builder.title("Spoje").inner_size(430.0, 880.0).min_inner_size(360.0, 600.0);
+			let builder = builder.title("Spoje").inner_size(1280.0, 820.0).min_inner_size(380.0, 600.0).center();
 			#[cfg(desktop)]
 			let builder = match std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("icon.png"))).filter(|p| p.exists()).and_then(|p| tauri::image::Image::from_path(p).ok()) {
 				Some(img) => builder.icon(img)?,

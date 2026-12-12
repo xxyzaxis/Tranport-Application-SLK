@@ -101,11 +101,34 @@ async function boot() {
 	initSheet();
 	renderTabs();
 	let catalog;
-	try {
-		catalog = await loadCatalog();
-	} catch {
-		patch(viewEl, h('div', { class: 'empty' }, t('Error'), h('div', { style: { marginTop: '12px' } }, h('button', { class: 'btn alt', onclick: () => location.reload() }, t('Retry')))));
-		return;
+	for (let attempt = 0; !catalog; attempt++) {
+		try {
+			catalog = await loadCatalog();
+		} catch (e) {
+			const kind = !navigator.onLine ? 'offline' : String(e?.message ?? '').startsWith('HTTP 5') ? 'server-error' : String(e?.message) === 'timeout' ? 'slow' : 'server';
+			let left = 10;
+			const count = h('span');
+			const retryNow = h('button', { class: 'btn w', style: { marginTop: '14px' } }, t('Retry'));
+			patch(viewEl, h('div', { class: 'bootfail', role: 'alert' }, icon(kind === 'offline' ? 'offline' : 'alert'), h('h2', null, t('BootFail')), h('p', null, t(`Net_${kind}`)), h('p', { class: 'muted' }, t('BootFailHelp')), count, retryNow));
+			await new Promise((resolve) => {
+				const tick = () => {
+					count.textContent = t('RetryIn', { n: left });
+					if (left-- <= 0) return resolve();
+					timer = setTimeout(tick, 1000);
+				};
+				let timer = 0;
+				retryNow.onclick = () => {
+					clearTimeout(timer);
+					resolve();
+				};
+				addEventListener('online', () => {
+					clearTimeout(timer);
+					resolve();
+				}, { once: true });
+				tick();
+			});
+			patch(viewEl, h('div', { class: 'empty' }, t('Loading')));
+		}
 	}
 	window.__clockOffset = Math.round(catalog.Time - Date.now() / 1000);
 	if (Math.abs(window.__clockOffset) < 5) window.__clockOffset = 0;
@@ -129,6 +152,16 @@ async function boot() {
 	});
 	store.On('settings', (v) => {
 		document.documentElement.lang = lang();
+	});
+	const netbar = document.getElementById('netbar');
+	addEventListener('net', (e) => {
+		const kind = e.detail;
+		if (!kind) {
+			netbar.hidden = true;
+			return;
+		}
+		patch(netbar, icon(kind === 'offline' ? 'offline' : 'alert'), h('div', { class: 'nb-text' }, h('b', null, t(`Net_${kind}`)), h('span', null, t('NetRetrying'))), h('button', { class: 'nb-btn', type: 'button', onclick: () => route() }, t('Retry')));
+		netbar.hidden = false;
 	});
 	const net = () => document.documentElement.classList.toggle('offline', !navigator.onLine);
 	addEventListener('online', net);

@@ -1,6 +1,6 @@
 const defaults = {
 	settings: { City: null, Providers: [], Theme: 'system', Lang: null, Refresh: 'auto', Onboarded: false, LocationAsked: false, ShowEstimated: true, Notify: { Enabled: false, Delays: true, Disruptions: true, Threshold: 5 }, Map: { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5 }, TimeFormat: 'relative', StartTab: 'city', TextSize: 'normal' },
-	favorites: { Stops: [], Lines: [], Journeys: [] },
+	favorites: { Stops: [], Lines: [], Journeys: [], Trips: [] },
 	recent: { Places: [], Plans: [] },
 	tracked: null,
 	watches: [],

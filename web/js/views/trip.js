@@ -7,7 +7,7 @@ import { hm, nowSec, delayText, ago, dayLabel } from '../core/format.js';
 import { badge, skeleton, empty, iconButton, note, since } from '../ui/components.js';
 import { setRoute, setSelected, fit, flyTo, on, whenMap, vehicleColor } from '../ui/map.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
-import { stopHash, mapFeed } from './shared.js';
+import { stopHash, mapFeed, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { usableIds, provider } from '../core/catalog.js';
 
 function meters(a, b, c, d) {
@@ -83,6 +83,11 @@ export function mount(el, args, ctx) {
 			h('div', { class: 'top' },
 				iconButton('back', 'Back', ctx.back),
 				h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 } }, badge(tr.Line, 'big'), h('h1', null, tr.Headsign, h('div', { class: 'sub' }, [tr.Number && tr.Line.Mode === 'train' && !tr.Line.Name.includes(tr.Number) ? `${t('TrainNo')} ${tr.Number}` : null, dayLabel(tr.Stops[0].Dep)].filter(Boolean).join(' · ')))),
+				iconButton('star', t('Favorites'), () => {
+					const added = toggleFavoriteTrip({ Provider: prov, TripId: tripIdOf(ref), Number: tr.Line.Mode === 'train' ? tr.Number ?? null : null, Line: tr.Line, Headsign: tr.Headsign, From: tr.Stops[0].Name, Time: hm(tr.Stops[0].Dep), Category: provider(prov)?.Category ?? 'city' });
+					toast(added ? t('Saved') : t('Removed'));
+					render();
+				}, !!favoriteTrip(prov, ref), 'star'),
 				canNotify ? iconButton('bell', t('NotifyBefore', { n: 5 }), async (e) => {
 					const w = findWatch(watchKey);
 					if (w) {
