@@ -1,0 +1,1427 @@
+use super::dto::*;
+use super::modes::mode_of;
+use crate::config::config;
+use crate::gtfs::feed::GtfsFeed;
+use crate::gtfs::source::{fetch_feed, FeedMeta};
+use crate::realtime::gtfsrt::{index_trip_updates, index_vehicles, FeedMessage, TripDesc, TripUpdate, VehicleDesc, VehiclePosition};
+use crate::realtime::source::{RealtimeSource, RtStatus};
+use crate::util::text::{natural_cmp, normalize};
+use crate::util::time::{date_key, now, now_ms, service_day_start};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use tokio::sync::Mutex as AsyncMutex;
+
+#[derive(Debug, Clone, Default)]
+pub struct RtUrls {
+	pub trip_updates: Option<String>,
+	pub vehicle_positions: Option<String>,
+	pub alerts: Option<String>,
+	pub headers: HashMap<String, String>,
+	pub trip_updates_refresh: Option<u64>,
+	pub vehicle_positions_refresh: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Official {
+	pub website: Option<String>,
+	#[serde(rename = "Static")]
+	pub static_url: Option<String>,
+	pub realtime: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub realtime_note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ProviderDef {
+	pub id: String,
+	pub name: String,
+	pub short: String,
+	pub category: &'static str,
+	pub operator: String,
+	pub cities: Vec<String>,
+	pub regions: Vec<String>,
+	pub color: String,
+	pub attribution: String,
+	pub license: String,
+	pub notes: String,
+	pub official: Official,
+	pub static_urls: Vec<String>,
+	pub rt: RtUrls,
+	pub rail: bool,
+	pub pick_current: bool,
+	pub rt_by_number: bool,
+	pub rt_by_start: bool,
+	pub ticket: Option<SmsTicket>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SmsTicket {
+	pub number: String,
+	pub body: String,
+	pub price: f64,
+	pub currency: String,
+	pub minutes: u32,
+	pub source: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Capabilities {
+	pub schedule: bool,
+	pub realtime_departures: bool,
+	pub vehicle_positions: bool,
+	pub estimated_positions: bool,
+	pub alerts: bool,
+	pub platforms: bool,
+	pub arrivals: bool,
+	pub planner: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct Status {
+	pub state: String,
+	pub error: Option<String>,
+	pub valid_from: Option<u32>,
+	pub valid_to: Option<u32>,
+	pub service_today: Option<bool>,
+	pub expired: Option<bool>,
+	pub loaded_at: Option<u64>,
+	pub source_url: Option<String>,
+	pub fetched_at: Option<u64>,
+	pub stale: bool,
+	pub realtime: BTreeMap<&'static str, RtStatus>,
+}
+
+pub struct TuIndex {
+	pub at: u64,
+	pub ts: u64,
+	pub map: HashMap<String, Arc<TripUpdate>>,
+}
+
+pub struct VpIndex {
+	pub at: u64,
+	pub ts: u64,
+	pub map: HashMap<String, usize>,
+	pub feed: Arc<FeedMessage>,
+}
+
+impl VpIndex {
+	fn get(&self, key: &str) -> Option<&VehiclePosition> {
+		self.map.get(key).map(|&i| &self.feed.vehicles[i])
+	}
+}
+
+#[derive(Default)]
+struct Inner {
+	feed: Option<Arc<GtfsFeed>>,
+	meta: Option<FeedMeta>,
+	loaded_at: u64,
+	last_used: u64,
+	state: String,
+	error: Option<String>,
+}
+
+pub struct Pred {
+	pub scheduled: i64,
+	pub predicted: Option<i64>,
+	pub delay: Option<i64>,
+	pub status: &'static str,
+	pub vehicle: Option<VehicleDesc>,
+}
+
+impl Pred {
+	fn sched(t: i64) -> Pred {
+		Pred { scheduled: t, predicted: None, delay: None, status: "scheduled", vehicle: None }
+	}
+}
+
+pub struct Provider {
+	pub def: ProviderDef,
+	pub rt_tu: Option<Arc<RealtimeSource>>,
+	pub rt_vp: Option<Arc<RealtimeSource>>,
+	pub rt_alerts: Option<Arc<RealtimeSource>>,
+	inner: Mutex<Inner>,
+	load_gate: AsyncMutex<()>,
+	tu_index: Mutex<Option<Arc<TuIndex>>>,
+	vp_index: Mutex<Option<Arc<VpIndex>>>,
+	number_idx: Mutex<Option<(usize, Arc<HashMap<String, Vec<u32>>>)>>,
+	start_idx: Mutex<Option<(usize, Arc<HashMap<(String, i32), Vec<u32>>>)>>,
+}
+
+pub struct Resolved {
+	pub si: u32,
+	pub family: Vec<u32>,
+}
+
+fn sorted_dedup(mut v: Vec<&'static str>) -> Vec<&'static str> {
+	let mut seen = HashSet::new();
+	v.retain(|x| seen.insert(*x));
+	v
+}
+
+impl Provider {
+	pub fn new(def: ProviderDef) -> Arc<Provider> {
+		let h = def.rt.headers.clone();
+		let rt_tu = def.rt.trip_updates.clone().map(|u| Arc::new(RealtimeSource::new(u, def.rt.trip_updates_refresh.unwrap_or(20), h.clone())));
+		let rt_vp = match (&rt_tu, &def.rt.vehicle_positions) {
+			(Some(tu), Some(u)) if &tu.url == u => Some(tu.clone()),
+			_ => def.rt.vehicle_positions.clone().map(|u| Arc::new(RealtimeSource::new(u, def.rt.vehicle_positions_refresh.unwrap_or(10), h.clone()))),
+		};
+		let rt_alerts = def.rt.alerts.clone().map(|u| Arc::new(RealtimeSource::new(u, 120, h.clone())));
+		Arc::new(Provider {
+			def,
+			rt_tu,
+			rt_vp,
+			rt_alerts,
+			inner: Mutex::new(Inner { state: "idle".into(), ..Default::default() }),
+			load_gate: AsyncMutex::new(()),
+			tu_index: Mutex::new(None),
+			vp_index: Mutex::new(None),
+			number_idx: Mutex::new(None),
+			start_idx: Mutex::new(None),
+		})
+	}
+
+	pub fn id(&self) -> &str {
+		&self.def.id
+	}
+
+	pub fn has_static(&self) -> bool {
+		!self.def.static_urls.is_empty()
+	}
+
+	pub fn loaded_at(&self) -> u64 {
+		self.inner.lock().unwrap().loaded_at
+	}
+
+	pub fn feed(&self) -> Option<Arc<GtfsFeed>> {
+		self.inner.lock().unwrap().feed.clone()
+	}
+
+	pub fn is_loading(&self) -> bool {
+		self.load_gate.try_lock().is_err()
+	}
+
+	pub fn capabilities(&self) -> Capabilities {
+		let has = self.has_static();
+		Capabilities {
+			schedule: has,
+			realtime_departures: self.rt_tu.is_some(),
+			vehicle_positions: self.rt_vp.is_some(),
+			estimated_positions: has,
+			alerts: self.rt_alerts.is_some() || self.rt_tu.is_some(),
+			platforms: self.feed().map(|f| f.stop_platform.iter().any(|p| !p.is_empty())).unwrap_or(false),
+			arrivals: has,
+			planner: has,
+		}
+	}
+
+	pub fn status(&self) -> Status {
+		let i = self.inner.lock().unwrap();
+		let today = date_key(now(), crate::util::time::DEFAULT_TZ);
+		let f = i.feed.clone();
+		let mut realtime = BTreeMap::new();
+		if let Some(s) = &self.rt_tu {
+			realtime.insert("TripUpdates", s.status());
+		}
+		if let Some(s) = &self.rt_vp {
+			realtime.insert("VehiclePositions", s.status());
+		}
+		if let Some(s) = &self.rt_alerts {
+			realtime.insert("Alerts", s.status());
+		}
+		Status {
+			state: if self.has_static() { i.state.clone() } else { "unconfigured".into() },
+			error: i.error.clone(),
+			valid_from: f.as_ref().map(|f| f.valid_from),
+			valid_to: f.as_ref().map(|f| f.valid_to),
+			service_today: f.as_ref().map(|f| f.has_service_on(today)),
+			expired: f.as_ref().map(|f| f.valid_to > 0 && f.valid_to < today),
+			loaded_at: if i.loaded_at > 0 { Some(i.loaded_at) } else { None },
+			source_url: i.meta.as_ref().map(|m| m.url.clone()),
+			fetched_at: i.meta.as_ref().map(|m| m.fetched_at as u64),
+			stale: i.meta.as_ref().map(|m| m.stale).unwrap_or(false),
+			realtime,
+		}
+	}
+
+	pub fn describe(&self) -> Value {
+		json!({
+			"Id": self.def.id,
+			"Name": self.def.name,
+			"Short": self.def.short,
+			"Category": self.def.category,
+			"Operator": self.def.operator,
+			"Cities": self.def.cities,
+			"Regions": self.def.regions,
+			"Color": self.def.color,
+			"Attribution": self.def.attribution,
+			"License": self.def.license,
+			"Notes": self.def.notes,
+			"Capabilities": self.capabilities(),
+			"Official": self.def.official,
+			"Ticket": self.def.ticket,
+			"Status": self.status(),
+		})
+	}
+
+	pub async fn ensure(self: &Arc<Self>) -> Result<Arc<GtfsFeed>, String> {
+		let (feed, stale) = {
+			let mut i = self.inner.lock().unwrap();
+			i.last_used = now_ms();
+			let aged = now_ms().saturating_sub(i.loaded_at) / 1000 > config().static_refresh_sec;
+			let outdated = self.def.pick_current && now_ms().saturating_sub(i.loaded_at) > 600_000 && i.feed.as_ref().is_some_and(|f| !f.has_service_on(date_key(now(), crate::util::time::DEFAULT_TZ)));
+			(i.feed.clone(), i.feed.is_some() && (aged || outdated))
+		};
+		if let Some(f) = feed {
+			if stale && !self.is_loading() {
+				let me = self.clone();
+				tokio::spawn(async move {
+					let _ = me.reload().await;
+				});
+			}
+			return Ok(f);
+		}
+		if !self.has_static() {
+			return Err(format!("[GtfsProvider] {} has no static source configured", self.def.id));
+		}
+		self.reload().await
+	}
+
+	pub async fn reload(self: &Arc<Self>) -> Result<Arc<GtfsFeed>, String> {
+		let started = now_ms();
+		let _g = self.load_gate.lock().await;
+		{
+			let mut i = self.inner.lock().unwrap();
+			if i.loaded_at >= started {
+				if let Some(f) = &i.feed {
+					return Ok(f.clone());
+				}
+			}
+			i.state = if i.feed.is_some() { "refreshing".into() } else { "loading".into() };
+		}
+		let loaded = if self.def.pick_current && self.def.static_urls.len() > 1 { self.load_current().await } else { self.load_single().await };
+		match loaded {
+			Ok((feed, meta)) => {
+				let mut i = self.inner.lock().unwrap();
+				i.feed = Some(feed.clone());
+				i.loaded_at = now_ms();
+				i.state = if meta.stale { "stale".into() } else { "ready".into() };
+				i.error = if meta.stale { Some(meta.errors.join("; ")) } else { None };
+				i.meta = Some(meta);
+				*self.tu_index.lock().unwrap() = None;
+				*self.vp_index.lock().unwrap() = None;
+				Ok(feed)
+			}
+			Err(e) => self.fail(e),
+		}
+	}
+
+	async fn load_single(&self) -> Result<(Arc<GtfsFeed>, FeedMeta), String> {
+		let fetched = fetch_feed(&self.def.id, &self.def.static_urls, config().static_refresh_sec).await?;
+		let (cur, cur_meta) = {
+			let i = self.inner.lock().unwrap();
+			(i.feed.clone(), i.meta.clone())
+		};
+		let reparse = cur.is_none() || !fetched.from_cache || cur_meta.as_ref().map(|m| m.fetched_at != fetched.meta.fetched_at || m.url != fetched.meta.url).unwrap_or(true);
+		if !reparse {
+			return Ok((cur.unwrap(), fetched.meta));
+		}
+		let id = self.def.id.clone();
+		let bytes = fetched.bytes;
+		let feed = tokio::task::spawn_blocking(move || GtfsFeed::parse(&bytes, &id)).await.map_err(|e| e.to_string())??;
+		Ok((Arc::new(feed), fetched.meta))
+	}
+
+	async fn load_current(&self) -> Result<(Arc<GtfsFeed>, FeedMeta), String> {
+		let today = date_key(now(), crate::util::time::DEFAULT_TZ);
+		let mut first: Option<(Arc<GtfsFeed>, FeedMeta)> = None;
+		let mut errors = vec![];
+		for (k, url) in self.def.static_urls.iter().enumerate() {
+			let cache_id = format!("{}-{k}", self.def.id);
+			let fetched = match fetch_feed(&cache_id, std::slice::from_ref(url), config().static_refresh_sec).await {
+				Ok(f) => f,
+				Err(e) => {
+					errors.push(e);
+					continue;
+				}
+			};
+			let id = self.def.id.clone();
+			let bytes = fetched.bytes;
+			let feed = match tokio::task::spawn_blocking(move || GtfsFeed::parse(&bytes, &id)).await {
+				Ok(Ok(f)) => Arc::new(f),
+				Ok(Err(e)) => {
+					errors.push(e);
+					continue;
+				}
+				Err(e) => {
+					errors.push(e.to_string());
+					continue;
+				}
+			};
+			if feed.has_service_on(today) {
+				return Ok((feed, fetched.meta));
+			}
+			if first.is_none() {
+				first = Some((feed, fetched.meta));
+			}
+		}
+		first.ok_or_else(|| errors.join("; "))
+	}
+
+	fn fail(&self, e: String) -> Result<Arc<GtfsFeed>, String> {
+		let mut i = self.inner.lock().unwrap();
+		i.error = Some(e.clone());
+		match i.feed.clone() {
+			Some(f) => {
+				i.state = "stale".into();
+				Ok(f)
+			}
+			None => {
+				i.state = "error".into();
+				Err(e)
+			}
+		}
+	}
+
+	pub fn release(&self) {
+		{
+			let mut i = self.inner.lock().unwrap();
+			if i.feed.is_some() && now_ms().saturating_sub(i.last_used) > config().provider_idle_sec * 1000 {
+				i.feed = None;
+				i.state = "idle".into();
+				*self.tu_index.lock().unwrap() = None;
+				*self.vp_index.lock().unwrap() = None;
+			}
+		}
+		for s in [&self.rt_tu, &self.rt_vp, &self.rt_alerts].into_iter().flatten() {
+			s.release();
+		}
+	}
+
+	pub async fn trip_updates(&self) -> Option<Arc<TuIndex>> {
+		self.trip_updates_when(true).await
+	}
+
+	pub async fn vehicle_positions(&self) -> Option<Arc<VpIndex>> {
+		self.vehicle_positions_when(true).await
+	}
+
+	pub fn live_pending(&self) -> bool {
+		[&self.rt_tu, &self.rt_vp].into_iter().flatten().any(|s| s.fetched_at() == 0)
+	}
+
+	async fn trip_updates_when(&self, wait: bool) -> Option<Arc<TuIndex>> {
+		let src = self.rt_tu.as_ref()?;
+		let feed = if wait { src.get().await? } else { src.peek()? };
+		let at = src.fetched_at();
+		if let Some(ix) = self.tu_index.lock().unwrap().as_ref() {
+			if ix.at == at {
+				return Some(ix.clone());
+			}
+		}
+		let feed = self.remap(feed)?;
+		let ix = Arc::new(TuIndex { at, ts: feed.timestamp, map: index_trip_updates(&feed) });
+		*self.tu_index.lock().unwrap() = Some(ix.clone());
+		Some(ix)
+	}
+
+	async fn vehicle_positions_when(&self, wait: bool) -> Option<Arc<VpIndex>> {
+		let src = self.rt_vp.as_ref()?;
+		let feed = if wait { src.get().await? } else { src.peek()? };
+		let at = src.fetched_at();
+		if let Some(ix) = self.vp_index.lock().unwrap().as_ref() {
+			if ix.at == at {
+				return Some(ix.clone());
+			}
+		}
+		let feed = self.remap(feed)?;
+		let ix = Arc::new(VpIndex { at, ts: feed.timestamp, map: index_vehicles(&feed), feed });
+		*self.vp_index.lock().unwrap() = Some(ix.clone());
+		Some(ix)
+	}
+
+	fn remap(&self, feed: Arc<FeedMessage>) -> Option<Arc<FeedMessage>> {
+		if self.def.rt_by_number {
+			Some(Arc::new(self.remap_by_number(&feed)?))
+		} else if self.def.rt_by_start {
+			Some(Arc::new(self.remap_by_start(&feed)?))
+		} else {
+			Some(feed)
+		}
+	}
+
+	fn start_index(&self, f: &Arc<GtfsFeed>) -> Arc<HashMap<(String, i32), Vec<u32>>> {
+		let key = Arc::as_ptr(f) as usize;
+		let mut slot = self.start_idx.lock().unwrap();
+		if let Some((k, ix)) = slot.as_ref() {
+			if *k == key {
+				return ix.clone();
+			}
+		}
+		let mut map: HashMap<(String, i32), Vec<u32>> = HashMap::new();
+		for ti in 0..f.trip_ids.len() {
+			let ri = f.trip_route[ti] as usize;
+			map.entry((f.route_short[ri].clone(), f.trip_first[ti])).or_default().push(ti as u32);
+		}
+		let ix = Arc::new(map);
+		*slot = Some((key, ix.clone()));
+		ix
+	}
+
+	fn link_by_start(&self, f: &GtfsFeed, starts: &HashMap<(String, i32), Vec<u32>>, trip: &TripDesc, pos: Option<(f64, f64)>, seq: Option<i64>) -> Option<(u32, u32)> {
+		let line = trip.route_id.as_deref()?.trim().to_string();
+		let secs = crate::util::time::parse_gtfs_time(trip.start_time.as_deref()?);
+		if secs < 0 {
+			return None;
+		}
+		let today = date_key(now(), f.tz);
+		for (date, s) in [(today, secs), (crate::util::time::add_days(today, -1), secs + 86400)] {
+			let Some(cands) = starts.get(&(line.clone(), s)) else { continue };
+			let active = f.active_for(date);
+			let mut best: Option<(u32, f64)> = None;
+			for &ti in cands.iter().filter(|&&ti| active[f.trip_service[ti as usize] as usize]) {
+				let d = match pos {
+					Some((la, lo)) => {
+						let st = seq.and_then(|q| self.st_of_seq(f, ti, q as i32)).unwrap_or(f.trip_start[ti as usize] as usize);
+						let si = f.st_stop[st] as usize;
+						crate::util::geo::distance(la, lo, f.stop_lat[si], f.stop_lon[si])
+					}
+					None => 0.0,
+				};
+				if best.map(|b| d < b.1).unwrap_or(true) {
+					best = Some((ti, d));
+				}
+			}
+			if let Some((ti, d)) = best {
+				if d < 2500.0 {
+					return Some((ti, date));
+				}
+			}
+		}
+		None
+	}
+
+	fn remap_by_start(&self, feed: &FeedMessage) -> Option<FeedMessage> {
+		let f = self.feed()?;
+		let starts = self.start_index(&f);
+		let mut out = FeedMessage { timestamp: feed.timestamp, alerts: feed.alerts.clone(), ..Default::default() };
+		let mut linked: HashMap<String, (u32, u32)> = HashMap::new();
+		for vp in &feed.vehicles {
+			let mut v = vp.clone();
+			let hit = vp.trip.as_ref().and_then(|t| self.link_by_start(&f, &starts, t, vp.lat.zip(vp.lon), vp.seq));
+			match hit {
+				Some((ti, date)) => {
+					v.trip = Some(TripDesc { trip_id: Some(f.trip_ids[ti as usize].clone()), start_date: Some(date.to_string()), ..Default::default() });
+					linked.insert(vp.id.clone(), (ti, date));
+				}
+				None => {
+					v.trip = None;
+					v.seq = None;
+				}
+			}
+			out.vehicles.push(v);
+		}
+		for tu in &feed.trip_updates {
+			let Some(&(ti, date)) = linked.get(&tu.id) else { continue };
+			let mut t = tu.clone();
+			t.trip = TripDesc { trip_id: Some(f.trip_ids[ti as usize].clone()), start_date: Some(date.to_string()), ..Default::default() };
+			out.trip_updates.push(t);
+		}
+		Some(out)
+	}
+
+	fn number_index(&self, f: &Arc<GtfsFeed>) -> Arc<HashMap<String, Vec<u32>>> {
+		let key = Arc::as_ptr(f) as usize;
+		let mut slot = self.number_idx.lock().unwrap();
+		if let Some((k, ix)) = slot.as_ref() {
+			if *k == key {
+				return ix.clone();
+			}
+		}
+		let mut map: HashMap<String, Vec<u32>> = HashMap::new();
+		for ti in 0..f.trip_ids.len() {
+			let ri = f.trip_route[ti] as usize;
+			if let Some(n) = train_number(&f.trip_short[ti]).or_else(|| train_number(&f.route_short[ri])) {
+				map.entry(n).or_default().push(ti as u32);
+			}
+		}
+		let ix = Arc::new(map);
+		*slot = Some((key, ix.clone()));
+		ix
+	}
+
+	fn remap_by_number(&self, feed: &FeedMessage) -> Option<FeedMessage> {
+		let f = self.feed()?;
+		let numbers = self.number_index(&f);
+		let today = date_key(now(), f.tz);
+		let find = |vehicle: Option<&VehicleDesc>, start_date: Option<&String>| -> Option<(u32, u32)> {
+			let v = vehicle?;
+			let n = v.id.as_deref().and_then(train_number).or_else(|| v.label.as_deref().and_then(train_number))?;
+			let date = start_date.and_then(|d| d.parse().ok()).unwrap_or(today);
+			let active = f.active_for(date);
+			let ti = numbers.get(&n)?.iter().copied().find(|&ti| active[f.trip_service[ti as usize] as usize])?;
+			Some((ti, date))
+		};
+		let mut out = FeedMessage { timestamp: feed.timestamp, alerts: feed.alerts.clone(), ..Default::default() };
+		for tu in &feed.trip_updates {
+			let Some((ti, date)) = find(tu.vehicle.as_ref(), tu.trip.start_date.as_ref()) else { continue };
+			let len = (f.trip_end[ti as usize] - f.trip_start[ti as usize]) as i64;
+			let mut t = tu.clone();
+			t.trip.trip_id = Some(f.trip_ids[ti as usize].clone());
+			t.trip.start_date = Some(date.to_string());
+			t.stops.retain(|s| s.seq.map(|q| q >= 0 && q < len).unwrap_or(false));
+			for s in &mut t.stops {
+				let st = f.trip_start[ti as usize] as usize + s.seq.unwrap() as usize;
+				s.seq = Some(f.st_seq[st] as i64);
+				s.stop_id = None;
+			}
+			out.trip_updates.push(t);
+		}
+		for vp in &feed.vehicles {
+			let mut v = vp.clone();
+			match find(vp.vehicle.as_ref(), vp.trip.as_ref().and_then(|t| t.start_date.as_ref())) {
+				Some((ti, date)) => {
+					v.trip = Some(TripDesc { trip_id: Some(f.trip_ids[ti as usize].clone()), start_date: Some(date.to_string()), ..Default::default() });
+					v.seq = None;
+					v.stop_id = None;
+				}
+				None => v.trip = None,
+			}
+			out.vehicles.push(v);
+		}
+		Some(out)
+	}
+
+	pub fn line_of(&self, f: &GtfsFeed, ti: u32) -> LineDto {
+		let ri = f.trip_route[ti as usize] as usize;
+		LineDto {
+			id: f.route_ids[ri].clone(),
+			name: self.line_name(f, ti),
+			long: f.route_long[ri].clone(),
+			color: non_empty(&f.route_color[ri]).unwrap_or(&self.def.color).to_string(),
+			text_color: non_empty(&f.route_text_color[ri]).unwrap_or("#ffffff").to_string(),
+			mode: mode_of(f.route_type[ri]),
+		}
+	}
+
+	pub fn line_name(&self, f: &GtfsFeed, ti: u32) -> String {
+		let ri = f.trip_route[ti as usize] as usize;
+		let short = &f.route_short[ri];
+		let ts = &f.trip_short[ti as usize];
+		if !short.is_empty() {
+			return short.clone();
+		}
+		if !ts.is_empty() {
+			return ts.clone();
+		}
+		if self.def.rail {
+			return String::new();
+		}
+		f.route_long[ri].clone()
+	}
+
+	pub fn headsign(&self, f: &GtfsFeed, ti: u32) -> String {
+		let h = &f.trip_headsign[ti as usize];
+		if !h.is_empty() {
+			return h.clone();
+		}
+		let end = f.trip_end[ti as usize];
+		if end == 0 {
+			return String::new();
+		}
+		f.stop_names[f.st_stop[end as usize - 1] as usize].clone()
+	}
+
+	pub fn trip_ref(&self, f: &GtfsFeed, ti: u32, date: u32) -> String {
+		format!("{}@{}", f.trip_ids[ti as usize], date)
+	}
+
+	pub fn parse_trip_ref(&self, f: &GtfsFeed, r: &str) -> Option<(u32, u32)> {
+		let (tid, date) = match r.rfind('@') {
+			Some(at) => (&r[..at], r[at + 1..].parse().ok()?),
+			None => (r, date_key(now(), f.tz)),
+		};
+		f.trip_idx.get(tid).map(|&ti| (ti, date))
+	}
+
+	fn seq_of_stop(&self, f: &GtfsFeed, ti: u32, stop_id: Option<&str>) -> Option<i32> {
+		let si = *f.stop_idx.get(stop_id?)?;
+		(f.trip_start[ti as usize]..f.trip_end[ti as usize]).find(|&k| f.st_stop[k as usize] == si).map(|k| f.st_seq[k as usize])
+	}
+
+	fn st_of_seq(&self, f: &GtfsFeed, ti: u32, seq: i32) -> Option<usize> {
+		(f.trip_start[ti as usize]..f.trip_end[ti as usize]).find(|&k| f.st_seq[k as usize] == seq).map(|k| k as usize)
+	}
+
+	pub fn predict(&self, f: &GtfsFeed, rt: Option<&TuIndex>, ti: u32, date: u32, st: usize, arr: bool) -> Pred {
+		let base = service_day_start(date, f.tz);
+		let sched = base + if arr { f.st_arr[st] } else { f.st_dep[st] } as i64;
+		let Some(rt) = rt else { return Pred::sched(sched) };
+		let tid = &f.trip_ids[ti as usize];
+		let Some(tu) = rt.map.get(&format!("{tid}@{date}")).or_else(|| rt.map.get(tid)) else { return Pred::sched(sched) };
+		if let Some(sd) = &tu.trip.start_date {
+			if sd.parse::<u32>().ok() != Some(date) {
+				return Pred::sched(sched);
+			}
+		}
+		if tu.trip.relationship == Some(3) {
+			return Pred { status: "cancelled", vehicle: tu.vehicle.clone(), ..Pred::sched(sched) };
+		}
+		let seq = f.st_seq[st];
+		let stop_id = &f.stop_ids[f.st_stop[st] as usize];
+		let mut best = None;
+		for u in &tu.stops {
+			let useq = match u.seq {
+				Some(s) => Some(s as i32),
+				None => self.seq_of_stop(f, ti, u.stop_id.as_deref()),
+			};
+			let Some(useq) = useq else { continue };
+			if useq <= seq {
+				best = Some((u, useq));
+			} else {
+				break;
+			}
+		}
+		let mut delay = None;
+		let mut predicted = None;
+		if let Some((u, useq)) = best {
+			let exact = useq == seq || u.stop_id.as_deref() == Some(stop_id.as_str());
+			if exact && u.relationship == Some(1) {
+				return Pred { status: "skipped", vehicle: tu.vehicle.clone(), ..Pred::sched(sched) };
+			}
+			let (ev, is_arr) = if arr {
+				match (&u.arr, &u.dep) {
+					(Some(a), _) => (Some(a), true),
+					(None, Some(d)) => (Some(d), false),
+					_ => (None, false),
+				}
+			} else {
+				match (&u.dep, &u.arr) {
+					(Some(d), _) => (Some(d), false),
+					(None, Some(a)) => (Some(a), true),
+					_ => (None, false),
+				}
+			};
+			if let Some(ev) = ev {
+				if exact && ev.time.is_some_and(|t| t != 0) {
+					predicted = ev.time;
+					delay = Some(ev.time.unwrap() - sched);
+				} else if let Some(d) = ev.delay {
+					delay = Some(d);
+				} else if let Some(t) = ev.time.filter(|&t| t != 0) {
+					if let Some(ust) = self.st_of_seq(f, ti, useq) {
+						delay = Some(t - (base + if is_arr { f.st_arr[ust] } else { f.st_dep[ust] } as i64));
+					}
+				}
+			}
+		} else if let Some(d) = tu.delay {
+			delay = Some(d);
+		}
+		let Some(d) = delay else { return Pred { vehicle: tu.vehicle.clone(), ..Pred::sched(sched) } };
+		Pred { scheduled: sched, predicted: Some(predicted.unwrap_or(sched + d)), delay: Some(d), status: "live", vehicle: tu.vehicle.clone() }
+	}
+
+	pub fn stop_dto(&self, f: &GtfsFeed, si: u32, dist: Option<f64>) -> StopDto {
+		let s = si as usize;
+		StopDto {
+			id: format!("{}:{}", self.def.id, f.stop_ids[s]),
+			provider: self.def.id.clone(),
+			name: f.stop_names[s].clone(),
+			lat: f.stop_lat[s],
+			lon: f.stop_lon[s],
+			platform: non_empty(&f.stop_platform[s]).map(String::from),
+			dist: dist.map(|d| d.round() as i64),
+			modes: None,
+			lines: None,
+		}
+	}
+
+	pub fn stop_modes(&self, f: &GtfsFeed, si: u32) -> Vec<&'static str> {
+		let mut v = vec![];
+		for s in f.stop_family(si) {
+			for &ri in &f.stop_routes[s as usize] {
+				v.push(mode_of(f.route_type[ri as usize]));
+			}
+		}
+		sorted_dedup(v)
+	}
+
+	pub fn stop_lines(&self, f: &GtfsFeed, si: u32, max: usize) -> Vec<LineBadge> {
+		let mut seen: Vec<LineBadge> = vec![];
+		for s in f.stop_family(si) {
+			for &ri in &f.stop_routes[s as usize] {
+				let ri = ri as usize;
+				let name = non_empty(&f.route_short[ri]).unwrap_or(&f.route_long[ri]).to_string();
+				if seen.iter().any(|l| l.name == name) {
+					continue;
+				}
+				seen.push(LineBadge {
+					name,
+					color: non_empty(&f.route_color[ri]).unwrap_or(&self.def.color).to_string(),
+					text_color: non_empty(&f.route_text_color[ri]).unwrap_or("#ffffff").to_string(),
+					mode: mode_of(f.route_type[ri]),
+				});
+			}
+		}
+		seen.sort_by(|a, b| natural_cmp(&a.name, &b.name));
+		seen.truncate(max);
+		seen
+	}
+
+	pub fn public_stop(&self, f: &GtfsFeed, si: u32) -> u32 {
+		let p = f.stop_parent[si as usize];
+		if p >= 0 { p as u32 } else { si }
+	}
+
+	pub async fn nearby(self: &Arc<Self>, lat: f64, lon: f64, radius: f64, limit: usize) -> Result<Vec<StopDto>, String> {
+		let f = self.ensure().await?;
+		let mut out: HashMap<u32, f64> = HashMap::new();
+		for (si, d) in f.grid.within(&f.stop_lat, &f.stop_lon, lat, lon, radius, limit * 6) {
+			if !f.stop_served[si as usize] {
+				continue;
+			}
+			let ps = self.public_stop(&f, si);
+			let e = out.entry(ps).or_insert(d);
+			if *e > d {
+				*e = d;
+			}
+		}
+		let mut v: Vec<(u32, f64)> = out.into_iter().collect();
+		v.sort_by(|a, b| a.1.total_cmp(&b.1));
+		v.truncate(limit);
+		Ok(v.into_iter()
+			.map(|(si, d)| {
+				let mut s = self.stop_dto(&f, si, Some(d));
+				s.modes = Some(self.stop_modes(&f, si));
+				s.lines = Some(self.stop_lines(&f, si, 12));
+				s
+			})
+			.collect())
+	}
+
+	pub async fn in_box(self: &Arc<Self>, s: f64, w: f64, n: f64, e: f64, limit: usize) -> Result<Vec<StopDto>, String> {
+		let f = self.ensure().await?;
+		let mut seen = HashSet::new();
+		let mut out = vec![];
+		for si in f.grid.in_box(&f.stop_lat, &f.stop_lon, s, w, n, e, limit * 3) {
+			if !f.stop_served[si as usize] {
+				continue;
+			}
+			let ps = self.public_stop(&f, si);
+			if !seen.insert(ps) {
+				continue;
+			}
+			let mut d = self.stop_dto(&f, ps, None);
+			d.modes = Some(self.stop_modes(&f, ps));
+			out.push(d);
+			if out.len() >= limit {
+				break;
+			}
+		}
+		Ok(out)
+	}
+
+	pub async fn search(self: &Arc<Self>, q: &str, limit: usize) -> Result<Vec<StopDto>, String> {
+		let f = self.ensure().await?;
+		let nq = normalize(q);
+		if nq.is_empty() {
+			return Ok(vec![]);
+		}
+		let words: Vec<&str> = nq.split(' ').collect();
+		let mut hits: Vec<(u32, f64)> = vec![];
+		let mut seen = HashSet::new();
+		let first_word = format!(" {}", words[0]);
+		for si in 0..f.stop_ids.len() {
+			if !f.stop_served[si] {
+				continue;
+			}
+			let name = &f.stop_norm[si];
+			if !words.iter().all(|w| name.contains(w)) {
+				continue;
+			}
+			let ps = self.public_stop(&f, si as u32);
+			if !seen.insert(f.stop_norm[ps as usize].as_str()) {
+				continue;
+			}
+			let score = (if name.starts_with(&nq) { 0.0 } else if name.contains(&first_word) { 1.0 } else { 2.0 }) + name.len() as f64 / 1000.0;
+			hits.push((ps, score));
+		}
+		hits.sort_by(|a, b| a.1.total_cmp(&b.1));
+		hits.truncate(limit);
+		Ok(hits
+			.into_iter()
+			.map(|(si, _)| {
+				let mut s = self.stop_dto(&f, si, None);
+				s.modes = Some(self.stop_modes(&f, si));
+				s.lines = Some(self.stop_lines(&f, si, 8));
+				s
+			})
+			.collect())
+	}
+
+	pub fn resolve_stop(&self, f: &GtfsFeed, stop_id: &str) -> Option<Resolved> {
+		let si = *f.stop_idx.get(stop_id)?;
+		let mut family: Vec<u32> = f.stop_family(si);
+		let name = &f.stop_norm[si as usize];
+		for (o, _) in f.grid.within(&f.stop_lat, &f.stop_lon, f.stop_lat[si as usize], f.stop_lon[si as usize], 120.0, usize::MAX) {
+			if &f.stop_norm[o as usize] == name {
+				for x in f.stop_family(o) {
+					if !family.contains(&x) {
+						family.push(x);
+					}
+				}
+			}
+		}
+		Some(Resolved { si, family })
+	}
+
+	pub async fn departures(self: &Arc<Self>, stop_id: &str, from: i64, limit: usize, window_sec: i64, arrivals: bool) -> Result<DeparturesResult, String> {
+		let f = self.ensure().await?;
+		let Some(stop) = self.resolve_stop(&f, stop_id) else { return Ok(DeparturesResult { stop: None, items: vec![], realtime: None }) };
+		let rt = self.trip_updates().await;
+		let lookback = if rt.is_some() { 1800 } else { 60 };
+		let raw = f.departures(&stop.family, from, window_sec, limit * 3 + 40, lookback, arrivals);
+		let mut items = vec![];
+		for d in raw {
+			let p = self.predict(&f, rt.as_deref(), d.trip, d.date, d.st as usize, arrivals);
+			let t = p.predicted.unwrap_or(p.scheduled);
+			if t < from - 30 && p.status != "cancelled" {
+				continue;
+			}
+			if p.status == "cancelled" && p.scheduled < from - 60 {
+				continue;
+			}
+			items.push(self.departure_dto(&f, d.trip, d.st as usize, d.date, p, arrivals));
+			if items.len() >= limit {
+				break;
+			}
+		}
+		items.sort_by_key(|d| d.predicted.unwrap_or(d.scheduled));
+		let mut sd = self.stop_dto(&f, stop.si, None);
+		sd.modes = Some(self.stop_modes(&f, stop.si));
+		Ok(DeparturesResult { stop: Some(sd), items, realtime: rt.map(|r| RtInfo { ts: r.ts, fetched_at: r.at / 1000, has_trip: None, provider: None }) })
+	}
+
+	pub fn departure_dto(&self, f: &GtfsFeed, ti: u32, st: usize, date: u32, p: Pred, arrivals: bool) -> DepartureDto {
+		let t = ti as usize;
+		let stop = f.st_stop[st] as usize;
+		DepartureDto {
+			id: format!("{}:{}@{}:{}", self.def.id, f.trip_ids[t], date, f.st_seq[st]),
+			provider: self.def.id.clone(),
+			trip: self.trip_ref(f, ti, date),
+			line: self.line_of(f, ti),
+			headsign: if arrivals { f.stop_names[f.st_stop[f.trip_start[t] as usize] as usize].clone() } else { self.headsign(f, ti) },
+			number: non_empty(&f.trip_short[t]).map(String::from),
+			stop: StopRef { id: format!("{}:{}", self.def.id, f.stop_ids[stop]), name: f.stop_names[stop].clone(), platform: non_empty(&f.stop_platform[stop]).map(String::from) },
+			seq: f.st_seq[st],
+			scheduled: p.scheduled,
+			predicted: p.predicted,
+			delay: p.delay,
+			status: p.status,
+			vehicle: p.vehicle.map(|v| VehicleRef { id: v.id, label: v.label }),
+		}
+	}
+
+	pub async fn trip(self: &Arc<Self>, r: &str) -> Result<Option<TripDto>, String> {
+		let f = self.ensure().await?;
+		let Some((ti, date)) = self.parse_trip_ref(&f, r) else { return Ok(None) };
+		let rt = self.trip_updates().await;
+		let vp = self.vehicle_positions().await;
+		let base = service_day_start(date, f.tz);
+		let t = ti as usize;
+		let mut stops = vec![];
+		for k in f.trip_start[t] as usize..f.trip_end[t] as usize {
+			let a = self.predict(&f, rt.as_deref(), ti, date, k, true);
+			let d = self.predict(&f, rt.as_deref(), ti, date, k, false);
+			let status = if d.status == "skipped" || d.status == "cancelled" {
+				d.status
+			} else if d.status == "live" || a.status == "live" {
+				"live"
+			} else {
+				"scheduled"
+			};
+			stops.push(TripStopDto {
+				stop: self.stop_dto(&f, f.st_stop[k], None),
+				seq: f.st_seq[k],
+				arr: base + f.st_arr[k] as i64,
+				dep: base + f.st_dep[k] as i64,
+				pred_arr: a.predicted,
+				pred_dep: d.predicted,
+				delay: d.delay.or(a.delay),
+				status,
+			});
+		}
+		let tid = &f.trip_ids[t];
+		let live = vp.as_ref().and_then(|v| v.get(&format!("{tid}@{date}")).or_else(|| v.get(tid)));
+		let vehicle = match live {
+			Some(v) if v.lat.is_some_and(|x| x != 0.0) => Some(self.live_vehicle_dto(&f, v, Some(ti), date, rt.as_deref())),
+			_ => self.estimate_vehicle(&f, ti, date, base, rt.as_deref(), now()),
+		};
+		let cancelled = !stops.is_empty() && stops.iter().all(|s| s.status == "cancelled");
+		let has_trip = stops.iter().any(|s| s.status != "scheduled");
+		Ok(Some(TripDto {
+			provider: self.def.id.clone(),
+			trip: self.trip_ref(&f, ti, date),
+			line: self.line_of(&f, ti),
+			headsign: self.headsign(&f, ti),
+			number: non_empty(&f.trip_short[t]).map(String::from),
+			date,
+			cancelled,
+			stops,
+			vehicle,
+			shape: self.shape_of(&f, ti),
+			shape_exact: self.shape_exact(&f, ti),
+			realtime: rt.map(|r| RtInfo { ts: r.ts, fetched_at: r.at / 1000, has_trip: Some(has_trip), provider: None }),
+		}))
+	}
+
+	pub fn shape_of(&self, f: &GtfsFeed, ti: u32) -> Vec<[f64; 2]> {
+		let t = ti as usize;
+		let mut out = vec![];
+		if f.trip_shape[t] >= 0 {
+			if let Some(sh) = f.shapes.get(&(f.trip_shape[t] as u32)) {
+				if sh.len() >= 4 {
+					let n = sh.len() / 2;
+					let step = (n / 600).max(1);
+					let mut i = 0;
+					while i < n {
+						out.push([round5(sh[i * 2] as f64), round5(sh[i * 2 + 1] as f64)]);
+						i += step;
+					}
+					out.push([round5(sh[(n - 1) * 2] as f64), round5(sh[(n - 1) * 2 + 1] as f64)]);
+					return out;
+				}
+			}
+		}
+		for k in f.trip_start[t] as usize..f.trip_end[t] as usize {
+			let s = f.st_stop[k] as usize;
+			out.push([round5(f.stop_lat[s]), round5(f.stop_lon[s])]);
+		}
+		out
+	}
+
+	pub fn live_vehicle_dto(&self, f: &GtfsFeed, v: &VehiclePosition, ti: Option<u32>, date: u32, rt: Option<&TuIndex>) -> VehicleDto {
+		let mut delay = None;
+		let mut next = None;
+		if let Some(ti) = ti {
+			let t = now();
+			for k in f.trip_start[ti as usize] as usize..f.trip_end[ti as usize] as usize {
+				let p = self.predict(f, rt, ti, date, k, true);
+				if p.predicted.unwrap_or(p.scheduled) >= t - 20 || v.seq.is_some_and(|s| f.st_seq[k] as i64 >= s) {
+					delay = p.delay;
+					next = Some(f.stop_names[f.st_stop[k] as usize].clone());
+					break;
+				}
+			}
+		}
+		let vid = v.vehicle.as_ref().and_then(|x| x.id.clone());
+		let label = v.vehicle.as_ref().and_then(|x| x.label.clone());
+		let key = vid.clone().or_else(|| if v.id.is_empty() { None } else { Some(v.id.clone()) }).or_else(|| v.trip.as_ref().and_then(|t| t.trip_id.clone())).unwrap_or_default();
+		VehicleDto {
+			id: format!("{}:{}", self.def.id, key),
+			provider: self.def.id.clone(),
+			kind: "live",
+			basis: None,
+			trip: ti.map(|ti| self.trip_ref(f, ti, date)),
+			line: match ti {
+				Some(ti) => self.line_of(f, ti),
+				None => LineDto { id: String::new(), name: label.clone().unwrap_or_default(), long: String::new(), color: self.def.color.clone(), text_color: "#fff".into(), mode: "bus" },
+			},
+			headsign: ti.map(|ti| self.headsign(f, ti)),
+			lat: round6(v.lat.unwrap_or(0.0)),
+			lon: round6(v.lon.unwrap_or(0.0)),
+			bearing: v.bearing,
+			speed: v.speed,
+			ts: v.timestamp.map(|x| x as i64),
+			delay,
+			next_stop: next,
+			label,
+			vehicle_id: vid,
+			features: v.features.clone(),
+			continues_as: v.continues_as.clone(),
+		}
+	}
+
+	pub fn shape_exact(&self, f: &GtfsFeed, ti: u32) -> bool {
+		let s = f.trip_shape[ti as usize];
+		s >= 0 && f.shapes.get(&(s as u32)).is_some_and(|sh| sh.len() >= 8)
+	}
+
+	pub fn estimate_vehicle(&self, f: &GtfsFeed, ti: u32, date: u32, base: i64, rt: Option<&TuIndex>, at: i64) -> Option<VehicleDto> {
+		let t = ti as usize;
+		let (a, b) = (f.trip_start[t] as usize, f.trip_end[t] as usize);
+		let mut delay = 0i64;
+		let mut has_rt = false;
+		let mut times: Vec<(i64, i64)> = Vec::with_capacity(b - a);
+		for k in a..b {
+			let p = self.predict(f, rt, ti, date, k, false);
+			if p.status == "cancelled" {
+				return None;
+			}
+			if let Some(d) = p.delay {
+				delay = d;
+				has_rt = true;
+			}
+			times.push((base + f.st_arr[k] as i64 + delay, base + f.st_dep[k] as i64 + delay));
+		}
+		if times.is_empty() || at < times[0].1 - 60 || at > times[times.len() - 1].0 + 60 {
+			return None;
+		}
+		let s0 = f.st_stop[a] as usize;
+		let (mut lat, mut lon, mut bearing, mut next) = (f.stop_lat[s0], f.stop_lon[s0], None, f.stop_names[s0].clone());
+		for i in 0..times.len() {
+			let k = a + i;
+			let s = f.st_stop[k] as usize;
+			if at <= times[i].1 {
+				next = f.stop_names[s].clone();
+				if at >= times[i].0 || i == 0 {
+					lat = f.stop_lat[s];
+					lon = f.stop_lon[s];
+				} else {
+					let p = f.st_stop[k - 1] as usize;
+					let (t0, t1) = (times[i - 1].1, times[i].0);
+					let r = if t1 > t0 { ((at - t0) as f64 / (t1 - t0) as f64).clamp(0.0, 1.0) } else { 1.0 };
+					let (la0, lo0, la1, lo1) = (f.stop_lat[p], f.stop_lon[p], f.stop_lat[s], f.stop_lon[s]);
+					lat = la0 + (la1 - la0) * r;
+					lon = lo0 + (lo1 - lo0) * r;
+					bearing = Some((((lo1 - lo0) * (la0 * std::f64::consts::PI / 180.0).cos()).atan2(la1 - la0) * 180.0 / std::f64::consts::PI + 360.0) % 360.0);
+				}
+				break;
+			}
+			lat = f.stop_lat[s];
+			lon = f.stop_lon[s];
+		}
+		Some(VehicleDto {
+			id: format!("{}:est:{}@{}", self.def.id, f.trip_ids[t], date),
+			provider: self.def.id.clone(),
+			kind: "estimated",
+			basis: Some(if has_rt { "realtime-delay" } else { "schedule" }),
+			trip: Some(self.trip_ref(f, ti, date)),
+			line: self.line_of(f, ti),
+			headsign: Some(self.headsign(f, ti)),
+			lat: round6(lat),
+			lon: round6(lon),
+			bearing,
+			speed: None,
+			ts: Some(at),
+			delay: if has_rt { Some(delay) } else { None },
+			next_stop: Some(next),
+			label: None,
+			vehicle_id: None,
+			features: vec![],
+			continues_as: None,
+		})
+	}
+
+	pub async fn vehicles(self: &Arc<Self>, bbox: [f64; 4], estimated: bool, limit: usize) -> Result<Vec<VehicleDto>, String> {
+		let f = self.ensure().await?;
+		let [s, w, n, e] = bbox;
+		let in_box = |la: f64, lo: f64| la >= s && la <= n && lo >= w && lo <= e;
+		let mut out = vec![];
+		let rt = self.trip_updates_when(false).await;
+		let vp = self.vehicle_positions_when(false).await;
+		let mut live_trips = HashSet::new();
+		if let Some(vp) = &vp {
+			let today = date_key(now(), f.tz);
+			for v in &vp.feed.vehicles {
+				let (Some(la), Some(lo)) = (v.lat, v.lon) else { continue };
+				if la == 0.0 || !in_box(la, lo) {
+					continue;
+				}
+				let ti = v.trip.as_ref().and_then(|t| t.trip_id.as_ref()).and_then(|id| f.trip_idx.get(id).copied());
+				let date = v.trip.as_ref().and_then(|t| t.start_date.as_ref()).and_then(|d| d.parse().ok()).unwrap_or(today);
+				if let Some(ti) = ti {
+					live_trips.insert(ti);
+				}
+				out.push(self.live_vehicle_dto(&f, v, ti, date, rt.as_deref()));
+				if out.len() >= limit {
+					break;
+				}
+			}
+		}
+		if estimated {
+			let t = now();
+			for a in f.active_trips(t, &|ti| live_trips.contains(&ti)) {
+				if let Some(v) = self.estimate_vehicle(&f, a.trip, a.date, a.base, rt.as_deref(), t) {
+					if in_box(v.lat, v.lon) {
+						out.push(v);
+					}
+				}
+				if out.len() >= limit {
+					break;
+				}
+			}
+		}
+		Ok(out)
+	}
+
+	pub async fn alerts(self: &Arc<Self>) -> Vec<Value> {
+		let mut out = vec![];
+		let Some(src) = &self.rt_alerts else { return out };
+		let Some(feed) = src.get().await else { return out };
+		let f = self.feed();
+		let t = now() as u64;
+		for a in &feed.alerts {
+			let active = a.periods.is_empty() || a.periods.iter().any(|p| p.start.map(|s| s == 0 || s <= t + 3600).unwrap_or(true) && p.end.map(|e| e == 0 || e >= t).unwrap_or(true));
+			if !active {
+				continue;
+			}
+			let pick = |arr: &Vec<crate::realtime::gtfsrt::Translated>| arr.iter().find(|x| x.lang.starts_with("sk")).or(arr.first()).map(|x| x.text.clone());
+			let mut lines: Vec<String> = vec![];
+			let mut stops: Vec<String> = vec![];
+			if let Some(f) = &f {
+				for e in &a.entities {
+					if let Some(ri) = e.route_id.as_ref().and_then(|r| f.route_idx.get(r)) {
+						let ri = *ri as usize;
+						push_unique(&mut lines, non_empty(&f.route_short[ri]).unwrap_or(&f.route_long[ri]).to_string());
+					}
+					if let Some(ti) = e.trip.as_ref().and_then(|t| t.trip_id.as_ref()).filter(|_| !self.def.rt_by_number).and_then(|id| f.trip_idx.get(id)) {
+						push_unique(&mut lines, self.line_name(f, *ti));
+					}
+					if let Some(si) = e.stop_id.as_ref().and_then(|s| f.stop_idx.get(s)) {
+						push_unique(&mut stops, f.stop_names[*si as usize].clone());
+					}
+				}
+			}
+			let effect = match a.effect.unwrap_or(8) {
+				1 => "no-service",
+				2 => "reduced-service",
+				3 => "delays",
+				4 => "detour",
+				5 => "additional-service",
+				6 => "modified-service",
+				7 => "other",
+				9 => "stop-moved",
+				10 => "no-effect",
+				11 => "accessibility",
+				_ => "unknown",
+			};
+			out.push(json!({
+				"Id": format!("{}:{}", self.def.id, a.id),
+				"Provider": self.def.id,
+				"Kind": "alert",
+				"Effect": effect,
+				"Header": pick(&a.header).unwrap_or_default(),
+				"Description": pick(&a.description).unwrap_or_default(),
+				"Url": pick(&a.url),
+				"Start": a.periods.first().and_then(|p| p.start),
+				"End": a.periods.first().and_then(|p| p.end),
+				"Lines": lines,
+				"Stops": stops,
+			}));
+		}
+		out
+	}
+
+	pub async fn disruptions(self: &Arc<Self>, delay_threshold_sec: i64) -> Result<Vec<Value>, String> {
+		let f = self.ensure().await?;
+		let mut out = self.alerts().await;
+		let Some(rt) = self.trip_updates().await else { return Ok(out) };
+		let t = now();
+		let mut cancelled: BTreeMap<String, Vec<(i64, Value)>> = BTreeMap::new();
+		let mut delayed: BTreeMap<String, Vec<(i64, Value)>> = BTreeMap::new();
+		let mut seen = HashSet::new();
+		for tu in rt.map.values() {
+			if !seen.insert(Arc::as_ptr(tu)) {
+				continue;
+			}
+			let Some(ti) = tu.trip.trip_id.as_ref().and_then(|id| f.trip_idx.get(id)).copied() else { continue };
+			let date = tu.trip.start_date.as_ref().and_then(|d| d.parse().ok()).unwrap_or_else(|| date_key(t, f.tz));
+			let base = service_day_start(date, f.tz);
+			let ts = ti as usize;
+			if base + (f.trip_last[ts] as i64) < t - 600 {
+				continue;
+			}
+			let name = self.line_name(&f, ti);
+			if tu.trip.relationship == Some(3) {
+				if base + (f.trip_first[ts] as i64) > t + 6 * 3600 {
+					continue;
+				}
+				let time = base + f.trip_first[ts] as i64;
+				cancelled.entry(name).or_default().push((time, json!({ "Trip": self.trip_ref(&f, ti, date), "Time": time, "Headsign": self.headsign(&f, ti) })));
+				continue;
+			}
+			let mut max = tu.delay;
+			for u in &tu.stops {
+				let d = u.dep.as_ref().and_then(|e| e.delay).or_else(|| u.arr.as_ref().and_then(|e| e.delay));
+				if let Some(d) = d {
+					if max.map(|m| d > m).unwrap_or(true) {
+						max = Some(d);
+					}
+				}
+			}
+			if let Some(m) = max {
+				if m >= delay_threshold_sec && base + (f.trip_first[ts] as i64) <= t + 1800 {
+					delayed.entry(name).or_default().push((m, json!({ "Trip": self.trip_ref(&f, ti, date), "Delay": m, "Headsign": self.headsign(&f, ti), "Number": non_empty(&f.trip_short[ts]) })));
+				}
+			}
+		}
+		for (name, mut list) in cancelled {
+			list.sort_by_key(|x| x.0);
+			let count = list.len();
+			out.push(json!({ "Id": format!("{}:cancel:{}", self.def.id, name), "Provider": self.def.id, "Kind": "cancelled", "Lines": [name], "Items": list.into_iter().take(20).map(|x| x.1).collect::<Vec<_>>(), "Count": count }));
+		}
+		for (name, mut list) in delayed {
+			list.sort_by_key(|x| -x.0);
+			let count = list.len();
+			let max = list.first().map(|x| x.0).unwrap_or(0);
+			out.push(json!({ "Id": format!("{}:delay:{}", self.def.id, name), "Provider": self.def.id, "Kind": "delayed", "Lines": [name], "Items": list.into_iter().take(20).map(|x| x.1).collect::<Vec<_>>(), "Count": count, "MaxDelay": max }));
+		}
+		Ok(out)
+	}
+
+	pub async fn lines(self: &Arc<Self>) -> Result<Vec<LineSummary>, String> {
+		let f = self.ensure().await?;
+		let active = f.active_for(date_key(now(), f.tz));
+		let mut map: HashMap<u32, (HashMap<String, u32>, u32)> = HashMap::new();
+		for ti in 0..f.trip_ids.len() {
+			let ri = f.trip_route[ti];
+			let e = map.entry(ri).or_default();
+			*e.0.entry(self.headsign(&f, ti as u32)).or_insert(0) += 1;
+			if active[f.trip_service[ti] as usize] {
+				e.1 += 1;
+			}
+		}
+		let mut out: Vec<LineSummary> = map
+			.into_iter()
+			.map(|(ri, (heads, today))| {
+				let r = ri as usize;
+				let mut h: Vec<(String, u32)> = heads.into_iter().collect();
+				h.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+				LineSummary {
+					id: f.route_ids[r].clone(),
+					name: non_empty(&f.route_short[r]).unwrap_or(&f.route_long[r]).to_string(),
+					long: f.route_long[r].clone(),
+					color: non_empty(&f.route_color[r]).unwrap_or(&self.def.color).to_string(),
+					text_color: non_empty(&f.route_text_color[r]).unwrap_or("#ffffff").to_string(),
+					mode: mode_of(f.route_type[r]),
+					destinations: h.into_iter().take(2).map(|x| x.0).collect(),
+					trips_today: today,
+					provider: Some(self.def.id.clone()),
+				}
+			})
+			.collect();
+		out.sort_by(|a, b| natural_cmp(&a.name, &b.name));
+		Ok(out)
+	}
+
+	pub async fn line(self: &Arc<Self>, route_id: &str) -> Result<Option<Value>, String> {
+		let f = self.ensure().await?;
+		let Some(&ri) = f.route_idx.get(route_id) else { return Ok(None) };
+		let active = f.active_for(date_key(now(), f.tz));
+		let mut patterns: HashMap<&[u32], (u32, u32, u32)> = HashMap::new();
+		let mut order: Vec<&[u32]> = vec![];
+		for ti in 0..f.trip_ids.len() {
+			if f.trip_route[ti] != ri {
+				continue;
+			}
+			let key = &f.st_stop[f.trip_start[ti] as usize..f.trip_end[ti] as usize];
+			let e = patterns.entry(key).or_insert_with(|| {
+				order.push(key);
+				(ti as u32, 0, 0)
+			});
+			e.1 += 1;
+			if active[f.trip_service[ti] as usize] {
+				e.2 += 1;
+			}
+		}
+		let mut list: Vec<(u32, u32, u32)> = order.iter().map(|k| patterns[k]).collect();
+		list.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
+		list.truncate(6);
+		let r = ri as usize;
+		Ok(Some(json!({
+			"Id": route_id,
+			"Provider": self.def.id,
+			"Name": non_empty(&f.route_short[r]).unwrap_or(&f.route_long[r]),
+			"Long": f.route_long[r],
+			"Color": non_empty(&f.route_color[r]).unwrap_or(&self.def.color),
+			"TextColor": non_empty(&f.route_text_color[r]).unwrap_or("#ffffff"),
+			"Mode": mode_of(f.route_type[r]),
+			"Patterns": list.iter().map(|&(ti, _, today)| json!({
+				"Headsign": self.headsign(&f, ti),
+				"Direction": f.trip_dir[ti as usize],
+				"TripsToday": today,
+				"Stops": (f.trip_start[ti as usize]..f.trip_end[ti as usize]).map(|k| self.stop_dto(&f, f.st_stop[k as usize], None)).collect::<Vec<_>>(),
+				"Shape": self.shape_of(&f, ti),
+				"ShapeExact": self.shape_exact(&f, ti),
+			})).collect::<Vec<_>>(),
+		})))
+	}
+
+	pub async fn search_trips(self: &Arc<Self>, q: &str, limit: usize) -> Result<Vec<TripSearchDto>, String> {
+		let f = self.ensure().await?;
+		let nq: String = normalize(q).chars().filter(|c| !c.is_whitespace()).collect();
+		if nq.is_empty() {
+			return Ok(vec![]);
+		}
+		let numeric = nq.chars().all(|c| c.is_ascii_digit());
+		let date = date_key(now(), f.tz);
+		let active = f.active_for(date);
+		let base = service_day_start(date, f.tz);
+		let mut out = vec![];
+		for ti in 0..f.trip_ids.len() {
+			if !active[f.trip_service[ti] as usize] {
+				continue;
+			}
+			let ri = f.trip_route[ti] as usize;
+			let a: String = normalize(&f.trip_short[ti]).chars().filter(|c| !c.is_whitespace()).collect();
+			let b: String = normalize(&f.route_short[ri]).chars().filter(|c| !c.is_whitespace()).collect();
+			let digits: String = b.chars().filter(|c| c.is_ascii_digit()).collect();
+			let hit = a == nq || b == nq || (b.ends_with(&nq) && numeric && digits == nq) || (b.starts_with(&nq) && nq.len() >= 3);
+			if !hit {
+				continue;
+			}
+			let t = ti as u32;
+			out.push(TripSearchDto {
+				provider: self.def.id.clone(),
+				trip: self.trip_ref(&f, t, date),
+				line: self.line_of(&f, t),
+				number: non_empty(&f.trip_short[ti]).map(String::from),
+				headsign: self.headsign(&f, t),
+				from: f.stop_names[f.st_stop[f.trip_start[ti] as usize] as usize].clone(),
+				departure: base + f.trip_first[ti] as i64,
+				arrival: base + f.trip_last[ti] as i64,
+			});
+			if out.len() >= limit {
+				break;
+			}
+		}
+		out.sort_by_key(|x| x.departure);
+		Ok(out)
+	}
+}
+
+fn push_unique(v: &mut Vec<String>, s: String) {
+	if !v.contains(&s) {
+		v.push(s);
+	}
+}
+
+pub fn train_number(s: &str) -> Option<String> {
+	let digits: String = s.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+	let trimmed = digits.trim_start_matches('0');
+	if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
+}
+
+pub fn non_empty(s: &str) -> Option<&str> {
+	if s.is_empty() { None } else { Some(s) }
+}
+
+#[cfg(test)]
+mod tests {
+	use super::train_number;
+
+	#[test]
+	fn train_numbers() {
+		assert_eq!(train_number("120").as_deref(), Some("120"));
+		assert_eq!(train_number("EC 120 VALAŠSKÝ EXPRES Púchov -> Praha").as_deref(), Some("120"));
+		assert_eq!(train_number("Os 07552").as_deref(), Some("7552"));
+		assert_eq!(train_number("REX"), None);
+	}
+}

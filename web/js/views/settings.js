@@ -1,0 +1,119 @@
+import { h, icon, patch, toast } from '../core/dom.js';
+import { t, lang, LANGUAGES } from '../core/i18n.js';
+import { store } from '../core/store.js';
+import { getCatalog, loadCatalog, enabled } from '../core/catalog.js';
+import { requestPosition, permissionState } from '../core/location.js';
+import { dateLabel, ago } from '../core/format.js';
+import { section, topBar, badge, dropdown, themeSwitch } from '../ui/components.js';
+import { providerList } from './onboarding.js';
+import { sync, notificationsSupported } from './notify.js';
+import { api } from '../core/api.js';
+import { MAP_STYLES } from '../ui/map.js';
+
+export function mount(el, args, ctx) {
+	const catalog = getCatalog();
+	const draw = async () => {
+		const s = store.Get('settings');
+		const fav = store.Get('favorites');
+		const selRow = (label, value, opts, onChange) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, label)), dropdown({ label, value, options: opts, onChange }));
+		const tgRow = (label, sub, checked, onChange, disabled) => h('label', { class: `sw-row ${disabled ? 'dis' : ''}` }, h('div', { class: 'main' }, h('span', { class: 't1' }, label), sub ? h('span', { class: 't2' }, sub) : null), h('input', { type: 'checkbox', class: 'tg', checked: checked ? true : null, disabled: disabled ? true : null, onchange: (e) => onChange(e.target.checked) }));
+		const selected = new Set(s.Providers);
+		const perm = await permissionState();
+		const status = await api('/api/status', { params: { providers: s.Providers } }).catch(() => []);
+		const statusOf = (id) => status.find((x) => x.Id === id);
+
+		patch(el,
+			topBar({ title: t('Settings'), back: ctx.back }),
+			section(t('CityAndProviders'), h('div', null,
+				selRow(t('City'), s.City, catalog.Cities.map((c) => [c.Id, c.Name]), (v) => {
+					const c = catalog.Cities.find((x) => x.Id === v);
+					store.Update('settings', (x) => {
+						x.City = v;
+						x.Providers = c.Suggested.filter((id) => catalog.Providers.find((p) => p.Id === id)?.Capabilities.Schedule);
+					});
+					draw();
+				}),
+				providerList(catalog, s.City, selected, () => store.Update('settings', (x) => { x.Providers = [...selected]; })),
+			)),
+			section(t('Theme'), h('div', null,
+				h('div', { class: 'sw-row' }, themeSwitch(s.Theme, (v) => store.Update('settings', (x) => { x.Theme = v; }))),
+				selRow(t('Language'), lang(), LANGUAGES.map(([code, name]) => [code, name]), (v) => {
+					store.Update('settings', (x) => { x.Lang = v; });
+					location.reload();
+				}),
+			)),
+			section(t('Map'), h('div', null,
+				selRow(t('MapStyle'), s.Map.Style, MAP_STYLES.map((k) => [k, t(`Style_${k}`)]), (v) => store.Update('settings', (x) => { x.Map.Style = v; })),
+				tgRow(t('Buildings3D'), t('Buildings3DSub'), s.Map.Buildings, (v) => store.Update('settings', (x) => { x.Map.Buildings = v; })),
+				selRow(t('VehicleColors'), s.Map.Colors, [['line', t('ColorsLine')], ['mode', t('ColorsMode')], ['mono', t('ColorsMono')]], (v) => store.Update('settings', (x) => { x.Map.Colors = v; })),
+				tgRow(t('VehicleLabels'), null, s.Map.Labels, (v) => store.Update('settings', (x) => { x.Map.Labels = v; })),
+				selRow(t('LateHighlight'), String(s.Map.LateMin), [['0', t('Off')], ...[3, 5, 10, 15].map((n) => [String(n), t('FromMin', { n })])], (v) => store.Update('settings', (x) => { x.Map.LateMin = +v; })),
+			)),
+			section(t('Display'), h('div', null,
+				selRow(t('TimeFormat'), s.TimeFormat, [['relative', t('TimeRelative')], ['clock', t('TimeClock')]], (v) => store.Update('settings', (x) => { x.TimeFormat = v; })),
+				selRow(t('StartScreen'), s.StartTab, [['city', t('City')], ['trains', t('Trains')], ['sad', t('SAD')], ['planner', t('Planner')]], (v) => store.Update('settings', (x) => { x.StartTab = v; })),
+				selRow(t('TextSize'), s.TextSize, [['normal', t('TextNormal')], ['large', t('TextLarge')]], (v) => store.Update('settings', (x) => { x.TextSize = v; })),
+			)),
+			section(t('Location'), h('div', null, perm === 'granted' ? h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Location'))), icon('locate', 's')) : perm === 'denied' ? h('div', { class: 'sw-row dis' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('LocationDenied')))) : h('button', { class: 'row', onclick: async () => { try { await requestPosition(); } catch {} draw(); } }, icon('locate'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('LocationAllow')))))),
+			section(t('Notifications'), h('div', null,
+				!notificationsSupported() ? h('div', { class: 'note' }, icon('info'), h('div', null, t('NotifyUnsupported'))) : null,
+				tgRow(t('Notifications'), null, s.Notify.Enabled, async (v) => {
+					store.Update('settings', (x) => { x.Notify.Enabled = v; });
+					if (v) {
+						const ok = await sync(true).catch(() => false);
+						if (!ok) {
+							store.Update('settings', (x) => { x.Notify.Enabled = false; });
+							toast(t('NotifyBlocked'));
+						}
+					} else {
+						await sync(false).catch(() => {});
+					}
+					draw();
+				}, !notificationsSupported()),
+				tgRow(t('NotifyDelays'), null, s.Notify.Delays, (v) => { store.Update('settings', (x) => { x.Notify.Delays = v; }); sync(false).catch(() => {}); }, !s.Notify.Enabled),
+				tgRow(t('NotifyDisruptions'), null, s.Notify.Disruptions, (v) => { store.Update('settings', (x) => { x.Notify.Disruptions = v; }); sync(false).catch(() => {}); }, !s.Notify.Enabled),
+				selRow(t('NotifyThreshold'), String(s.Notify.Threshold), [3, 5, 10, 15].map((n) => [String(n), `${n} ${t('Min')}`]), (v) => { store.Update('settings', (x) => { x.Notify.Threshold = +v; }); sync(false).catch(() => {}); }),
+			)),
+			section(t('Refresh'), h('div', null,
+				selRow(t('Refresh'), s.Refresh, [['auto', t('RefreshAuto')], ['saver', t('RefreshSaver')], ['fast', t('RefreshFast')]], (v) => store.Update('settings', (x) => { x.Refresh = v; })),
+				tgRow(t('ShowEstimated'), t('LegendEst'), s.ShowEstimated, (v) => store.Update('settings', (x) => { x.ShowEstimated = v; })),
+			)),
+			section(t('ManageFavorites'), h('div', null,
+				fav.Stops.map((f) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name)), h('button', { class: 'ib', 'aria-label': 'Remove', onclick: () => { store.Update('favorites', (x) => { x.Stops = x.Stops.filter((y) => y.Ids.join() !== f.Ids.join()); }); draw(); } }, icon('trash')))),
+				fav.Lines.map((l) => h('div', { class: 'sw-row' }, badge(l), h('div', { class: 'main' }, h('span', { class: 't1' }, (l.Destinations ?? []).join(' ↔ '))), h('button', { class: 'ib', 'aria-label': 'Remove', onclick: () => { store.Update('favorites', (x) => { x.Lines = x.Lines.filter((y) => !(y.Provider === l.Provider && y.Id === l.Id)); }); draw(); } }, icon('trash')))),
+				fav.Journeys.map((j) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, `${j.From.Label} → ${j.To.Label}`)), h('button', { class: 'ib', 'aria-label': 'Remove', onclick: () => { store.Update('favorites', (x) => { x.Journeys = x.Journeys.filter((y) => !(y.From.Spec === j.From.Spec && y.To.Spec === j.To.Spec)); }); draw(); } }, icon('trash')))),
+				!fav.Stops.length && !fav.Lines.length && !fav.Journeys.length ? h('div', { class: 'empty' }, '—') : null,
+			)),
+			section(t('ResetApp'), h('div', null,
+				h('button', { class: 'row', onclick: () => {
+					if (!confirm(t('ResetConfirm'))) return;
+					for (const k of Object.keys(localStorage)) if (k.startsWith('sp.')) localStorage.removeItem(k);
+					sessionStorage.clear();
+					location.hash = '';
+					location.reload();
+				} }, icon('trash'), h('div', { class: 'main' }, h('span', { class: 't1', style: { color: 'var(--bad)' } }, t('ResetApp')), h('span', { class: 't2' }, t('ResetSub')))),
+			)),
+			section(t('About'), h('div', null,
+				h('div', { class: 'sw-row' }, h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendLive')))),
+				h('div', { class: 'sw-row' }, h('span', { class: 'pill est' }, t('Estimated')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendEst')))),
+				h('div', { class: 'sw-row' }, h('span', { class: 'pill' }, t('Scheduled')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendSched')))),
+			)),
+			section(t('DataSources'), h('div', null, enabled().map((p) => {
+				const st = statusOf(p.Id);
+				const rt = Object.entries(st?.Realtime ?? {}).filter(([, v]) => v);
+				return h('div', { class: 'sw-row' }, h('div', { class: 'main' },
+					h('span', { class: 't1' }, p.Short),
+					h('span', { class: 't2' }, [
+						st?.ValidTo ? t('ValidUntil', { date: dateLabel(st.ValidTo) }) : st?.State === 'unconfigured' ? t('NoData') : null,
+						st?.Stale ? t('Offline') : null,
+						rt.length ? `${t('Live')}${p.Official?.RealtimeNote ? ` (${t('Unofficial')})` : ''}${rt[0][1].FetchedAt ? ' · ' + ago(rt[0][1].FetchedAt) : ''}` : null,
+						p.License || null,
+					].filter(Boolean).join(' · ')),
+					p.Attribution ? h('span', { class: 't2' }, p.Attribution) : null,
+				));
+			}))),
+		);
+	};
+	draw();
+	return () => {};
+}

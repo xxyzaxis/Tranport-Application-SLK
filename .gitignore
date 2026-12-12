@@ -1,0 +1,14 @@
+node_modules
+data
+server/target
+app/src-tauri/target
+app/src-tauri/gen
+*.jks
+*.keystore
+scripts.env
+.env
+dist
+CLAUDE.md
+.claude
+.vscode
+*.log

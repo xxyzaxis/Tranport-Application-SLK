@@ -1,0 +1,199 @@
+use super::network::Network;
+use std::collections::HashMap;
+
+pub const INF: i32 = i32::MAX;
+
+#[derive(Debug, Clone)]
+pub enum Leg {
+	Ride { pattern: usize, trip: usize, from: usize, to: usize },
+	Transfer { from: u32, to: u32, dur: i32 },
+}
+
+#[derive(Debug, Clone)]
+pub struct Journey {
+	pub arrival: i32,
+	pub egress: (u32, i32),
+	pub access: (u32, i32),
+	pub legs: Vec<Leg>,
+}
+
+#[derive(Clone, Copy)]
+struct TripParent {
+	p: usize,
+	t: usize,
+	from: usize,
+	to: usize,
+}
+
+#[derive(Clone, Copy)]
+struct WalkParent {
+	from: u32,
+	dur: i32,
+}
+
+pub fn raptor(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], depart: i32, max_rounds: usize, min_transfer: i32) -> Vec<Journey> {
+	let n = net.n;
+	let mut tau: Vec<Vec<i32>> = vec![];
+	let mut best = vec![INF; n];
+	let mut trip_parent: Vec<Vec<Option<TripParent>>> = vec![vec![]];
+	let mut walk_parent: Vec<Vec<Option<WalkParent>>> = vec![vec![]];
+	let mut r0 = vec![INF; n];
+	let mut marked = vec![false; n];
+	for &(s, w) in access {
+		let t = depart.saturating_add(w);
+		if t < r0[s as usize] {
+			r0[s as usize] = t;
+			best[s as usize] = best[s as usize].min(t);
+			marked[s as usize] = true;
+		}
+	}
+	tau.push(r0);
+	let egress_map: HashMap<u32, i32> = egress.iter().copied().collect();
+	let mut target_best = INF;
+	for &(s, w) in egress {
+		if tau[0][s as usize] < INF {
+			target_best = target_best.min(tau[0][s as usize] + w);
+		}
+	}
+	let mut queue_pos = vec![u32::MAX; net.patterns.len()];
+	let mut queue: Vec<usize> = vec![];
+	for k in 1..=max_rounds {
+		let mut cur = vec![INF; n];
+		let mut tp: Vec<Option<TripParent>> = vec![None; n];
+		let mut wp: Vec<Option<WalkParent>> = vec![None; n];
+		queue.clear();
+		for s in 0..n {
+			if !marked[s] {
+				continue;
+			}
+			for i in net.sp_offsets[s] as usize..net.sp_offsets[s + 1] as usize {
+				let (p, pos) = (net.sp_pattern[i] as usize, net.sp_pos[i]);
+				if queue_pos[p] == u32::MAX {
+					queue.push(p);
+					queue_pos[p] = pos;
+				} else if pos < queue_pos[p] {
+					queue_pos[p] = pos;
+				}
+			}
+		}
+		let mut next_marked = vec![false; n];
+		let mut any = false;
+		{
+			let prev = &tau[k - 1];
+			let prev_walk = &walk_parent[k - 1];
+			for &pi in &queue {
+				let start = queue_pos[pi] as usize;
+				queue_pos[pi] = u32::MAX;
+				let p = &net.patterns[pi];
+				let l = p.stops.len();
+				let mut trip: Option<usize> = None;
+				let mut board = 0usize;
+				for i in start..l {
+					let s = p.stops[i] as usize;
+					if let Some(t) = trip {
+						if p.flags[i] & 2 == 0 {
+							let arr = p.trips[t].times[i * 2];
+							if arr < best[s] && arr < target_best {
+								cur[s] = arr;
+								best[s] = arr;
+								tp[s] = Some(TripParent { p: pi, t, from: board, to: i });
+								wp[s] = None;
+								next_marked[s] = true;
+								any = true;
+								if let Some(e) = egress_map.get(&(s as u32)) {
+									if arr + e < target_best {
+										target_best = arr + e;
+									}
+								}
+							}
+						}
+					}
+					let ready = prev[s];
+					if ready == INF || p.flags[i] & 1 != 0 || i == l - 1 {
+						continue;
+					}
+					let walked = k > 1 && prev_walk.get(s).map(|x| x.is_some()).unwrap_or(false);
+					let need = ready.saturating_add(if k > 1 && !walked { min_transfer } else { 0 });
+					let limit = trip.unwrap_or(p.trips.len());
+					if let Some(t) = trip {
+						if p.trips[t].times[i * 2 + 1] < need {
+							continue;
+						}
+					}
+					let lo = p.trips[..limit].partition_point(|r| r.times[i * 2 + 1] < need);
+					if let Some(found) = (lo..limit).find(|&t| p.trips[t].times[i * 2 + 1] >= need) {
+						trip = Some(found);
+						board = i;
+					}
+				}
+			}
+		}
+		if !any {
+			break;
+		}
+		let mut walk_marked = vec![];
+		for s in 0..n {
+			if !next_marked[s] {
+				continue;
+			}
+			for i in net.foot_offsets[s] as usize..net.foot_offsets[s + 1] as usize {
+				let m = net.foot_to[i] as usize;
+				let t = cur[s].saturating_add(net.foot_dur[i]);
+				if t < best[m] && t < target_best {
+					cur[m] = t;
+					best[m] = t;
+					wp[m] = Some(WalkParent { from: s as u32, dur: net.foot_dur[i] });
+					tp[m] = None;
+					walk_marked.push(m);
+					if let Some(e) = egress_map.get(&(m as u32)) {
+						if t + e < target_best {
+							target_best = t + e;
+						}
+					}
+				}
+			}
+		}
+		for m in walk_marked {
+			next_marked[m] = true;
+		}
+		tau.push(cur);
+		trip_parent.push(tp);
+		walk_parent.push(wp);
+		marked = next_marked;
+	}
+	let mut journeys = vec![];
+	let mut last_arr = INF;
+	for k in 1..tau.len() {
+		let (mut best_s, mut best_t) = (None, INF);
+		for &(s, w) in egress {
+			let v = tau[k][s as usize];
+			if v < INF && v + w < best_t {
+				best_t = v + w;
+				best_s = Some(s);
+			}
+		}
+		let Some(bs) = best_s else { continue };
+		if best_t >= last_arr {
+			continue;
+		}
+		last_arr = best_t;
+		let mut legs = vec![];
+		let mut s = bs;
+		let mut round = k;
+		let mut guard = 0;
+		while round > 0 && guard < 50 {
+			guard += 1;
+			if let Some(w) = walk_parent[round][s as usize] {
+				legs.insert(0, Leg::Transfer { from: w.from, to: s, dur: w.dur });
+				s = w.from;
+			}
+			let Some(t) = trip_parent[round][s as usize] else { break };
+			legs.insert(0, Leg::Ride { pattern: t.p, trip: t.t, from: t.from, to: t.to });
+			s = net.patterns[t.p].stops[t.from];
+			round -= 1;
+		}
+		let acc = access.iter().find(|a| a.0 == s).map(|a| a.1).unwrap_or(0);
+		journeys.push(Journey { arrival: best_t, egress: (bs, egress_map[&bs]), access: (s, acc), legs });
+	}
+	journeys
+}

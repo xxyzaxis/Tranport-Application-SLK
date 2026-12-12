@@ -1,0 +1,17 @@
+{
+  "name": "slovak-transit",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/cargo.js run --release",
+    "build": "node scripts/cargo.js build --release",
+    "test": "node scripts/cargo.js test",
+    "vendor": "node scripts/vendor.js",
+    "app:windows": "cd app && tauri build --bundles nsis"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "maplibre-gl": "4.7.1"
+  }
+}

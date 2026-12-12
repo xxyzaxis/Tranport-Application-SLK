@@ -1,0 +1,627 @@
+import { t } from '../core/i18n.js';
+import { delayText } from '../core/format.js';
+import { iconPath } from '../core/dom.js';
+
+const MODES = ['bus', 'trolleybus', 'tram', 'train', 'metro', 'ferry', 'cable'];
+
+const glyphs = {};
+let glyphsReady = null;
+
+function loadGlyphs() {
+	glyphsReady ??= Promise.all(MODES.map((mode) => new Promise((resolve) => {
+		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 36 36"><g transform="translate(7 7) scale(.917)" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${iconPath(mode)}</g></svg>`;
+		const img = new Image(72, 72);
+		img.onload = () => {
+			glyphs[mode] = img;
+			resolve();
+		};
+		img.onerror = () => resolve();
+		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+	})));
+	return glyphsReady;
+}
+
+function vehicleImage(id) {
+	const [, mode, kind, theme, color] = id.split('|');
+	const glyph = glyphs[mode] ?? glyphs.bus;
+	if (!glyph) return null;
+	const live = kind === 'l';
+	const bg = theme === 'd' ? '#000' : '#fff';
+	const c = document.createElement('canvas');
+	c.width = c.height = 72;
+	const g = c.getContext('2d');
+	g.beginPath();
+	g.arc(36, 36, 32, 0, Math.PI * 2);
+	g.fillStyle = live ? color : bg;
+	g.fill();
+	g.lineWidth = live ? 4 : 5;
+	g.strokeStyle = live ? bg : color;
+	if (!live) g.setLineDash([8, 6]);
+	g.stroke();
+	if (live) {
+		g.drawImage(glyph, 0, 0);
+	} else {
+		const tint = document.createElement('canvas');
+		tint.width = tint.height = 72;
+		const tg = tint.getContext('2d');
+		tg.drawImage(glyph, 0, 0);
+		tg.globalCompositeOperation = 'source-in';
+		tg.fillStyle = color;
+		tg.fillRect(0, 0, 72, 72);
+		g.drawImage(tint, 0, 0);
+	}
+	return g.getImageData(0, 0, 72, 72);
+}
+
+const PALETTE = { bus: '#0a84ff', trolleybus: '#00a99d', tram: '#e5332a', train: '#ff8a00', metro: '#af52de', ferry: '#30b0c7', cable: '#a2845e' };
+
+export function vehicleColor(mode, lineColor, providerColor) {
+	if (prefs.Colors === 'mono') return '#8e8e93';
+	if (prefs.Colors === 'mode') return PALETTE[mode] ?? PALETTE.bus;
+	const own = /^#[0-9a-f]{6}$/i.test(lineColor ?? '') && lineColor.toLowerCase() !== (providerColor ?? '').toLowerCase() ? lineColor : null;
+	return (own ?? PALETTE[mode] ?? PALETTE.bus).toLowerCase();
+}
+
+function stopImage(sel, dark) {
+	const face = sel ? '#0a84ff' : dark ? '#2c2c2e' : '#fff';
+	const ink = sel ? '#fff' : dark ? '#d1d1d6' : '#3a3a3c';
+	const edge = sel ? '#fff' : dark ? '#8e8e93' : '#636366';
+	const s = sel ? 34 : 24;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${s * 2}" height="${s * 2}" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="${face}" stroke="${edge}" stroke-width="1.6"/><g transform="translate(5 5) scale(.583)" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8M12 3v14M8 21h8"/><rect x="7" y="5" width="10" height="7" rx="2"/></g></svg>`;
+	return new Promise((resolve) => {
+		const img = new Image(s * 2, s * 2);
+		img.onload = () => resolve(img);
+		img.onerror = () => resolve(null);
+		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+	});
+}
+
+function addBuildings(dark) {
+	const src = Object.entries(map.getStyle().sources ?? {}).find(([, s]) => s.type === 'vector')?.[0];
+	if (!src || map.getLayer('buildings-3d')) return;
+	const before = map.getStyle().layers.find((l) => l.type === 'symbol')?.id;
+	map.addLayer({
+		id: 'buildings-3d',
+		type: 'fill-extrusion',
+		source: src,
+		'source-layer': 'building',
+		minzoom: 15,
+		paint: {
+			'fill-extrusion-color': dark ? '#1f1f22' : '#e4e4e8',
+			'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+			'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+			'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 16, .85],
+		},
+	}, before);
+}
+
+async function addModeImages(dark) {
+	await Promise.all([true, false].map((sel) => stopImage(sel, dark).then((img) => {
+		const id = sel ? 'stop-sel' : 'stop';
+		if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+	})));
+}
+
+let lib = null;
+let map = null;
+let ready = null;
+let styleUrls = { Light: null, Dark: null };
+let currentStyle = null;
+const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null };
+const handlers = { vehicle: null, stop: null, move: null, point: null, empty: null };
+let anim = 0;
+
+function loadLib() {
+	if (lib) return Promise.resolve(lib);
+	return new Promise((resolve, reject) => {
+		const css = document.createElement('link');
+		css.rel = 'stylesheet';
+		css.href = '/vendor/maplibre-gl.css';
+		document.head.append(css);
+		const s = document.createElement('script');
+		s.src = '/vendor/maplibre-gl.js';
+		s.onload = () => resolve(lib = window.maplibregl);
+		s.onerror = reject;
+		document.head.append(s);
+	});
+}
+
+function isDark() {
+	const t = document.documentElement.dataset.theme;
+	return t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+}
+
+const STYLE_BASE = 'https://tiles.openfreemap.org/styles/';
+export const MAP_STYLES = ['auto', 'positron', 'bright', 'liberty', 'dark', 'fiord'];
+let prefs = { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5 };
+
+function styleUrl() {
+	if (prefs.Style === 'auto' || !MAP_STYLES.includes(prefs.Style)) return isDark() ? styleUrls.Dark : styleUrls.Light;
+	return STYLE_BASE + prefs.Style;
+}
+
+function mapDark() {
+	return prefs.Style === 'auto' || !MAP_STYLES.includes(prefs.Style) ? isDark() : prefs.Style === 'dark' || prefs.Style === 'fiord';
+}
+
+export function setMapPrefs(p) {
+	const old = prefs;
+	prefs = { ...prefs, ...p };
+	if (!map) return;
+	if (old.Style !== prefs.Style) return themeChanged();
+	if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d', 'visibility', prefs.Buildings ? 'visible' : 'none');
+	if (map.getLayer('vehicles')) map.setLayoutProperty('vehicles', 'text-field', prefs.Labels ? ['get', 'label'] : '');
+	push();
+}
+
+let pingAnim = 0;
+
+function pingLate() {
+	cancelAnimationFrame(pingAnim);
+	if (!map?.getLayer('vehicle-late-ping') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+	const start = performance.now();
+	const step = (now) => {
+		const k = Math.min(1, (now - start) / 1300);
+		if (!map.getLayer('vehicle-late-ping')) return;
+		map.setPaintProperty('vehicle-late-ping', 'circle-radius', 17 + 22 * k);
+		map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', .85 * (1 - k));
+		if (k < 1) pingAnim = requestAnimationFrame(step);
+	};
+	pingAnim = requestAnimationFrame(step);
+}
+
+function fc(features) {
+	return { type: 'FeatureCollection', features };
+}
+
+function vehicleFeatures(list) {
+	const sel = data.selected?.Key;
+	return fc(list.filter((v) => v.Key !== sel).map((v) => ({
+		type: 'Feature',
+		id: v.Key,
+		geometry: { type: 'Point', coordinates: [v.Lon, v.Lat] },
+		properties: { id: v.Id, mode: MODES.includes(v.Mode) ? v.Mode : 'bus', color: v.Color || PALETTE.bus, label: v.Label || '', live: v.Kind === 'live' ? 1 : 0, late: prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60 ? 1 : 0, head: v.Headsign || '', delay: v.Delay ?? '', next: v.NextStop || '' },
+	})));
+}
+
+function routeFeatures(route) {
+	if (!route?.Shape?.length) return fc([]);
+	const line = route.Shape.map(([a, b]) => [b, a]);
+	const feature = (coords, part) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { color: route.Color, part } });
+	if (route.Done) return fc([feature(line, 'past')]);
+	if (!route.At) return fc([feature(line, 'future')]);
+	const [la, lo] = route.At;
+	let best = 0, bestD = Infinity;
+	for (let i = 0; i < route.Shape.length; i++) {
+		const d = (route.Shape[i][0] - la) ** 2 + ((route.Shape[i][1] - lo) * Math.cos(la * Math.PI / 180)) ** 2;
+		if (d < bestD) {
+			bestD = d;
+			best = i;
+		}
+	}
+	const at = [lo, la];
+	const past = [...line.slice(0, best + 1), at];
+	const future = [at, ...line.slice(best + 1)];
+	return fc([past.length > 1 ? feature(past, 'past') : null, future.length > 1 ? feature(future, 'future') : null].filter(Boolean));
+}
+
+function addLayers() {
+	const dark = mapDark();
+	map.addSource('route', { type: 'geojson', data: fc([]) });
+	map.addSource('route-stops', { type: 'geojson', data: fc([]) });
+	map.addSource('stops', { type: 'geojson', data: fc([]) });
+	map.addSource('vehicles', { type: 'geojson', data: fc([]) });
+	map.addSource('me', { type: 'geojson', data: fc([]) });
+	const round = { 'line-join': 'round', 'line-cap': 'round' };
+	map.addLayer({ id: 'route-casing', type: 'line', source: 'route', paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': 8, 'line-opacity': .9 }, layout: round });
+	map.addLayer({ id: 'route-past', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'past'], paint: { 'line-color': dark ? '#636366' : '#a1a1a8', 'line-width': 4, 'line-dasharray': [1.2, 1.6] }, layout: { 'line-join': 'round' } });
+	map.addLayer({ id: 'route', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'future'], paint: { 'line-color': ['get', 'color'], 'line-width': 4.5 }, layout: round });
+	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, layout: {
+		'icon-image': ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.6, 17, 1],
+		'icon-allow-overlap': true,
+		'symbol-sort-key': ['get', 'sel'],
+		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], ''], 16, ['get', 'name']],
+		'text-font': ['Noto Sans Regular'],
+		'text-size': 11.5,
+		'text-anchor': 'top',
+		'text-offset': [0, 1],
+		'text-optional': true,
+	}, paint: { 'text-color': dark ? '#d1d1d6' : '#3a3a3c', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.4 } });
+	addBuildings(dark);
+	if (map.getLayer('buildings-3d') && !prefs.Buildings) map.setLayoutProperty('buildings-3d', 'visibility', 'none');
+	const bg = dark ? '#000' : '#fff';
+	const gray = '#8e8e93';
+	map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: {
+		'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 16, 6],
+		'circle-color': ['case', ['==', ['get', 'past'], 1], ['get', 'color'], bg],
+		'circle-stroke-color': ['get', 'color'],
+		'circle-stroke-width': 2.2,
+	} });
+	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
+	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#0a84ff', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 11, paint: {
+		'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 3, 11, 5],
+		'circle-color': ['case', ['==', ['get', 'live'], 1], ['get', 'color'], bg],
+		'circle-stroke-color': ['case', ['==', ['get', 'late'], 1], '#ff3b30', ['==', ['get', 'live'], 1], bg, ['get', 'color']],
+		'circle-stroke-width': ['case', ['==', ['get', 'late'], 1], 2.5, ['==', ['get', 'live'], 1], 1.2, 2],
+	} });
+	const lateFilter = ['==', ['get', 'late'], 1];
+	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 11, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
+	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 11, filter: lateFilter, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 17, 15, 21], 'circle-color': 'rgba(255,59,48,.15)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3 } });
+	map.addLayer({ id: 'vehicles', type: 'symbol', source: 'vehicles', minzoom: 11, layout: {
+		'icon-image': ['concat', 'v|', ['get', 'mode'], '|', ['case', ['==', ['get', 'live'], 1], 'l', 'e'], '|', dark ? 'd' : 'l', '|', ['get', 'color']],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 15, 1],
+		'icon-allow-overlap': true,
+		'icon-ignore-placement': true,
+		'text-field': prefs.Labels ? ['get', 'label'] : '',
+		'text-font': ['Noto Sans Bold'],
+		'text-anchor': 'left',
+		'text-offset': [1.5, 0],
+		'text-size': 14,
+		'text-optional': true,
+	}, paint: { 'text-color': ['get', 'color'], 'text-halo-color': bg, 'text-halo-width': 2 } });
+	addModeImages(dark);
+	push();
+}
+
+let marker = null;
+let markerEl = null;
+
+function syncMarker() {
+	const v = data.selected;
+	if (!map || !lib) return;
+	if (!v) {
+		marker?.remove();
+		marker = null;
+		return;
+	}
+	if (!markerEl) {
+		markerEl = document.createElement('div');
+		markerEl.className = 'vsel';
+		markerEl.innerHTML = '<div class="vcard" hidden><div class="vc1"><span class="vcline"></span><span class="vchead"></span></div><div class="vc2"><span class="vcdelay"></span><span class="vcnext"></span></div><div class="vc3"></div></div><div class="vin"><span class="vmark"><span class="vping"></span><span class="vdot"></span></span><span class="vlabel"></span></div>';
+	}
+	const card = markerEl.querySelector('.vcard');
+	const c = v.Card;
+	card.hidden = !c;
+	if (c) {
+		const line = markerEl.querySelector('.vcline');
+		line.textContent = c.Line ?? '';
+		line.style.background = c.Color || '#555';
+		line.style.color = c.TextColor || '#fff';
+		markerEl.querySelector('.vchead').textContent = c.Headsign ? `→ ${c.Headsign}` : '';
+		const d = markerEl.querySelector('.vcdelay');
+		d.textContent = c.DelayText ?? '';
+		d.className = `vcdelay ${c.DelayClass ?? ''}`;
+		markerEl.querySelector('.vcnext').textContent = c.Next ?? '';
+		const foot = markerEl.querySelector('.vc3');
+		foot.textContent = c.Foot ?? '';
+		if (c.Ts) {
+			const s = document.createElement('span');
+			s.dataset.since = c.Ts;
+			s.textContent = t('UpdatedAgo', { t: '…' });
+			foot.append(c.Foot ? ' · ' : '', s);
+		}
+	}
+	markerEl.classList.toggle('est', v.Kind !== 'live');
+	const mode = MODES.includes(v.Mode) ? v.Mode : 'bus';
+	const dot = markerEl.querySelector('.vdot');
+	if (dot.dataset.mode !== mode) {
+		dot.dataset.mode = mode;
+		dot.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${iconPath(mode)}</svg>`;
+	}
+	markerEl.querySelector('.vlabel').textContent = v.Label || '';
+	markerEl.title = v.Kind === 'live' ? '' : 'estimated';
+	if (!marker) marker = new lib.Marker({ element: markerEl, anchor: 'left', offset: [-13, 0] }).setLngLat([v.Lon, v.Lat]).addTo(map);
+	else marker.setLngLat([v.Lon, v.Lat]);
+}
+
+let tipEl = null;
+let tipTimer = 0;
+
+function tipText(f) {
+	const p = f.properties;
+	if (f.layer.id === 'vehicles') {
+		const sub = [p.live === 1 ? t('Live') : t('Estimated'), p.delay !== '' && p.delay !== undefined ? delayText(+p.delay) : '', p.next ? `${t('NextStop')}: ${p.next}` : ''].filter(Boolean).join(' · ');
+		return [p.head ? `${p.label} → ${p.head}` : p.label, sub];
+	}
+	if (f.layer.id === 'route-stops') return [p.name || '', p.label || ''];
+	return [p.name || '', ''];
+}
+
+function showTip(f, point, lift) {
+	if (!f || !map) return;
+	clearTimeout(tipTimer);
+	const [a, b] = tipText(f);
+	if (!a) return;
+	if (!tipEl) {
+		tipEl = document.createElement('div');
+		tipEl.className = 'mtip';
+		tipEl.setAttribute('role', 'tooltip');
+		map.getContainer().append(tipEl);
+	}
+	tipEl.innerHTML = '';
+	const top = document.createElement('b');
+	top.textContent = a;
+	tipEl.append(top);
+	if (b) {
+		const s = document.createElement('span');
+		s.textContent = b;
+		tipEl.append(s);
+	}
+	tipEl.style.left = `${point.x}px`;
+	tipEl.style.top = `${Math.max(4, point.y - lift)}px`;
+	tipEl.hidden = false;
+}
+
+function hideTip(delay) {
+	clearTimeout(tipTimer);
+	tipTimer = setTimeout(() => tipEl && (tipEl.hidden = true), delay);
+}
+
+function ping() {
+	if (!markerEl) return;
+	markerEl.classList.remove('ping');
+	void markerEl.offsetWidth;
+	markerEl.classList.add('ping');
+}
+
+function push() {
+	syncMarker();
+	if (!map?.getSource('vehicles') || !map.getSource('route-stops')) return;
+	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
+	map.getSource('stops').setData(fc(data.stops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0 } }))));
+	map.getSource('route').setData(routeFeatures(data.route));
+	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
+	map.getSource('me').setData(data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
+}
+
+export function initMap(el, { center, zoom = 13, styles }) {
+	styleUrls = styles;
+	if (ready) return ready;
+	ready = (async () => {
+		try {
+			await loadLib();
+			if (!lib.supported?.({ failIfMajorPerformanceCaveat: false }) && lib.supported) throw new Error('webgl');
+			currentStyle = styleUrl();
+			map = new lib.Map({ container: el, style: currentStyle, center: [center.Lon, center.Lat], zoom, attributionControl: { compact: true }, pitchWithRotate: true, dragRotate: false, maxPitch: 60, fadeDuration: 0, renderWorldCopies: false });
+			map.touchZoomRotate.disableRotation();
+			const tilt = document.createElement('button');
+			tilt.className = 'map3d';
+			tilt.type = 'button';
+			tilt.textContent = '3D';
+			tilt.setAttribute('aria-pressed', 'false');
+			tilt.addEventListener('click', () => {
+				const on = map.getPitch() < 5;
+				map.easeTo({ pitch: on ? 55 : 0, zoom: on ? Math.max(map.getZoom(), 16) : map.getZoom(), duration: 600 });
+				tilt.setAttribute('aria-pressed', on ? 'true' : 'false');
+			});
+			map.on('pitchend', () => tilt.setAttribute('aria-pressed', map.getPitch() >= 5 ? 'true' : 'false'));
+			el.append(tilt);
+			map.on('style.load', addLayers);
+			map.on('styleimagemissing', (e) => {
+				if (!e.id?.startsWith('v|') || map.hasImage(e.id)) return;
+				const img = vehicleImage(e.id);
+				if (img) map.addImage(e.id, img, { pixelRatio: 2 });
+			});
+			loadGlyphs().then(() => push());
+			map.on('error', (e) => {
+				if (String(e?.error?.message ?? '').includes('style') && currentStyle !== styleUrls.Light) map.setStyle(currentStyle = styleUrls.Light);
+			});
+			let moveTimer = 0;
+			map.on('moveend', () => {
+				clearTimeout(moveTimer);
+				moveTimer = setTimeout(() => handlers.move?.(bounds(), map.getZoom()), 250);
+			});
+			map.on('click', (e) => {
+				const box = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
+				if (!handlers.point) {
+					const layers = ['vehicles', 'vehicle-dots', 'stops', 'route-stops'].filter((l) => map.getLayer(l));
+					if (handlers.empty && !map.queryRenderedFeatures(box, { layers }).length) handlers.empty();
+					return;
+				}
+				if (map.getLayer('vehicles') && map.queryRenderedFeatures(box, { layers: ['vehicles'] }).length) return;
+				const stop = map.getLayer('stops') ? map.queryRenderedFeatures(box, { layers: ['stops'] })[0] : null;
+				const at = stop ? stop.geometry.coordinates : [e.lngLat.lng, e.lngLat.lat];
+				handlers.point({ Lat: at[1], Lon: at[0], Stop: stop ? { Id: stop.properties.id, Name: stop.properties.name } : null });
+			});
+			map.on('click', 'vehicles', (e) => handlers.vehicle?.(e.features[0].properties.id));
+			map.on('click', 'stops', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
+			for (const l of ['vehicles', 'stops']) {
+				map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
+				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
+			}
+			for (const l of ['vehicles', 'stops', 'route-stops']) {
+				map.on('mousemove', l, (e) => showTip(e.features[0], e.point, 16));
+				map.on('mouseleave', l, () => hideTip(0));
+				map.on('touchstart', l, (e) => showTip(e.features[0], e.point, 72));
+			}
+			map.on('touchend', () => hideTip(900));
+			map.on('touchcancel', () => hideTip(0));
+			map.on('dragstart', () => hideTip(0));
+			await new Promise((r) => map.once('load', r));
+			return map;
+		} catch (e) {
+			console.warn('[map] unavailable', e.message);
+			map = null;
+			return null;
+		}
+	})();
+	return ready;
+}
+
+export function themeChanged() {
+	if (!map) return;
+	const next = styleUrl();
+	if (next === currentStyle) return;
+	currentStyle = next;
+	map.setStyle(next, { diff: false });
+}
+
+export function bounds() {
+	if (!map) return null;
+	const b = map.getBounds();
+	return [b.getSouth(), b.getWest(), b.getNorth(), b.getEast()];
+}
+
+export function zoom() {
+	return map?.getZoom() ?? 0;
+}
+
+export function on(kind, fn) {
+	handlers[kind] = fn;
+}
+
+export function setPadding(p) {
+	map?.setPadding(p);
+}
+
+export function flyTo(lat, lon, z) {
+	map?.easeTo({ center: [lon, lat], zoom: z ?? Math.max(map.getZoom(), 14), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 });
+}
+
+export function fit(points, maxZoom = 15) {
+	if (!map || !points.length) return;
+	let s = 90, w = 180, n = -90, e = -180;
+	for (const [la, lo] of points) {
+		s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo);
+	}
+	map.fitBounds([[w, s], [e, n]], { padding: 50, maxZoom, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 });
+}
+
+export function setStops(list) {
+	data.stops = list;
+	push();
+}
+
+export function setRoute(route, stops = []) {
+	data.route = route;
+	data.routeStops = stops;
+	push();
+}
+
+export function setMe(p) {
+	data.me = p;
+	push();
+}
+
+export function setVehicles(list) {
+	cancelAnimationFrame(anim);
+	if (prefs.LateMin > 0 && list.some((v) => v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60)) setTimeout(pingLate, 50);
+	const prev = new Map(data.vehicles.map((v) => [v.Key, v]));
+	const next = list.map((v) => ({ ...v }));
+	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const moving = !reduce && next.length <= 400 && document.visibilityState === 'visible' ? next.filter((v) => {
+		const p = prev.get(v.Key);
+		return p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02;
+	}) : [];
+	if (!moving.length) {
+		data.vehicles = next;
+		push();
+		return;
+	}
+	const from = new Map(moving.map((v) => [v.Key, [prev.get(v.Key).Lat, prev.get(v.Key).Lon, v.Lat, v.Lon]]));
+	const start = performance.now();
+	const step = (now) => {
+		const k = Math.min(1, (now - start) / 1200);
+		const e = 1 - (1 - k) ** 3;
+		for (const v of next) {
+			const f = from.get(v.Key);
+			if (!f) continue;
+			v.Lat = f[0] + (f[2] - f[0]) * e;
+			v.Lon = f[1] + (f[3] - f[1]) * e;
+		}
+		data.vehicles = next;
+		if (map?.getSource('vehicles')) map.getSource('vehicles').setData(vehicleFeatures(next));
+		if (k < 1) anim = requestAnimationFrame(step);
+	};
+	anim = requestAnimationFrame(step);
+}
+
+let selAnim = 0;
+
+export function setSelected(v) {
+	cancelAnimationFrame(selAnim);
+	const prev = data.selected;
+	if (!v) {
+		data.selected = null;
+		push();
+		return;
+	}
+	const same = prev && prev.Key === v.Key;
+	const updated = !same || prev.Ts !== v.Ts;
+	const jump = !same || matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(prev.Lat - v.Lat) + Math.abs(prev.Lon - v.Lon) > .02;
+	if (jump) {
+		data.selected = { ...v };
+		push();
+		if (updated) ping();
+		return;
+	}
+	if (updated) ping();
+	const [la0, lo0] = [prev.Lat, prev.Lon];
+	const start = performance.now();
+	const step = (now) => {
+		const k = Math.min(1, (now - start) / 1200);
+		const e = 1 - (1 - k) ** 3;
+		data.selected = { ...v, Lat: la0 + (v.Lat - la0) * e, Lon: lo0 + (v.Lon - lo0) * e };
+		syncMarker();
+		if (k < 1) selAnim = requestAnimationFrame(step);
+	};
+	data.selected = { ...prev, ...v, Lat: la0, Lon: lo0 };
+	push();
+	selAnim = requestAnimationFrame(step);
+}
+
+export function clearLayers() {
+	cancelAnimationFrame(anim);
+	cancelAnimationFrame(selAnim);
+	data.vehicles = [];
+	data.stops = [];
+	data.route = null;
+	data.routeStops = [];
+	data.selected = null;
+	push();
+}
+
+let popupRef = null;
+
+export function popup(lat, lon, element) {
+	closePopup();
+	if (!map || !lib) return;
+	popupRef = new lib.Popup({ closeButton: false, closeOnClick: true, offset: 12, className: 'mpop', maxWidth: '280px' }).setLngLat([lon, lat]).setDOMContent(element).addTo(map);
+}
+
+export function closePopup() {
+	popupRef?.remove();
+	popupRef = null;
+}
+
+const pins = {};
+
+export function setPin(kind, p) {
+	if (!lib || !map) return;
+	if (!p) {
+		pins[kind]?.remove();
+		delete pins[kind];
+		return;
+	}
+	if (!pins[kind]) {
+		const el = document.createElement('div');
+		el.className = `pin-${kind}`;
+		pins[kind] = new lib.Marker({ element: el }).setLngLat([p.Lon, p.Lat]).addTo(map);
+	} else {
+		pins[kind].setLngLat([p.Lon, p.Lat]);
+	}
+}
+
+export function setCursor(c) {
+	if (map) map.getCanvas().style.cursor = c;
+}
+
+export function whenMap() {
+	return ready ?? Promise.resolve(null);
+}
+
+export function hasMap() {
+	return !!map;
+}

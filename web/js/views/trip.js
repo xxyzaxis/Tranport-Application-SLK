@@ -1,0 +1,168 @@
+import { h, icon, patch, toast } from '../core/dom.js';
+import { t } from '../core/i18n.js';
+import { api } from '../core/api.js';
+import { store } from '../core/store.js';
+import { LiveTask } from '../core/live.js';
+import { hm, nowSec, delayText, ago, dayLabel } from '../core/format.js';
+import { badge, skeleton, empty, iconButton, note, since } from '../ui/components.js';
+import { setRoute, setSelected, fit, flyTo, on, whenMap, vehicleColor } from '../ui/map.js';
+import { addWatch, removeWatch, findWatch } from './notify.js';
+import { stopHash, mapFeed } from './shared.js';
+import { usableIds, provider } from '../core/catalog.js';
+
+export function position(trip) {
+	const t0 = nowSec();
+	const stops = trip.Stops;
+	let idx = -1;
+	for (let i = 0; i < stops.length; i++) {
+		const dep = stops[i].PredDep ?? stops[i].Dep;
+		if (dep <= t0) idx = i;
+	}
+	const atStop = idx >= 0 && (stops[idx].PredArr ?? stops[idx].Arr) <= t0 && (stops[idx].PredDep ?? stops[idx].Dep) >= t0 - 20;
+	return { Passed: idx, AtStop: atStop, Next: Math.min(stops.length - 1, idx + 1), Done: idx === stops.length - 1 };
+}
+
+export function mount(el, args, ctx) {
+	const [prov, ref, seqArg] = args;
+	const seq = seqArg !== undefined ? +seqArg : null;
+	let fitted = false;
+	let data = null;
+	const head = h('div');
+	const body = h('div', null, skeleton(8));
+	patch(el, head, body);
+
+	function isTracked() {
+		const tr = store.Get('tracked');
+		return tr && tr.Legs.some((l) => l.Provider === prov && l.Trip === ref);
+	}
+
+	function render() {
+		if (!data) return;
+		const offline = !!data.$Stale || !navigator.onLine;
+		const tr = offline ? { ...data, Vehicle: null, Realtime: null, Stops: data.Stops.map((s) => ({ ...s, PredArr: null, PredDep: null, Delay: null })) } : data;
+		const pos = position(tr);
+		const color = vehicleColor(tr.Line.Mode, tr.Line.Color, provider(prov)?.Color);
+		const from = seq !== null ? tr.Stops.find((s) => s.Seq === seq) : null;
+		const watchKey = { Type: 'departure', Provider: prov, Trip: ref, Seq: from?.Seq ?? tr.Stops[0].Seq };
+		const v = tr.Vehicle;
+		const pills = [];
+		if (offline) pills.push(h('span', { class: 'pill' }, icon('offline', 's'), t('Offline')), h('span', { class: 'pill' }, t('Scheduled')));
+		else if (tr.Cancelled) pills.push(h('span', { class: 'pill bad' }, t('Cancelled')));
+		else if (v?.Kind === 'live') pills.push(h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('LivePosition'), v.Ts ? [' · ', since(v.Ts)] : null));
+		else if (v?.Kind === 'estimated') pills.push(h('span', { class: 'pill est' }, v.Basis === 'realtime-delay' ? t('EstimatedDelay') : t('Estimated')));
+		else if (tr.Realtime?.HasTrip) pills.push(h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live')));
+		else pills.push(h('span', { class: 'pill' }, t('Scheduled')));
+		const cur = tr.Stops[pos.Next];
+		if (cur?.Delay !== null && cur?.Delay !== undefined && !tr.Cancelled) pills.push(h('span', { class: `pill ${cur.Delay >= 600 ? 'bad' : cur.Delay >= 60 ? 'warn' : 'live'}` }, delayText(cur.Delay)));
+		const vlab = v?.Label ?? v?.VehicleId;
+		if (vlab && !vlab.includes(tr.Line.Name) && !(tr.Number && vlab.includes(tr.Number))) pills.push(h('span', { class: 'pill' }, `${t('Vehicle')} ${vlab}`));
+		for (const f of v?.Features ?? []) pills.push(h('span', { class: 'pill' }, t(`Feat_${f}`)));
+		if (v?.ContinuesAs) pills.push(h('span', { class: 'pill' }, t('ContinuesAs', { line: v.ContinuesAs })));
+
+		const tracked = isTracked();
+		const depAt = from ? from.PredDep ?? from.Dep : tr.Stops[0].Dep;
+		const canNotify = depAt > nowSec() && !tr.Cancelled;
+		patch(head,
+			h('div', { class: 'top' },
+				iconButton('back', 'Back', ctx.back),
+				h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 } }, badge(tr.Line, 'big'), h('h1', null, tr.Headsign, h('div', { class: 'sub' }, [tr.Number && tr.Line.Mode === 'train' && !tr.Line.Name.includes(tr.Number) ? `${t('TrainNo')} ${tr.Number}` : null, dayLabel(tr.Stops[0].Dep)].filter(Boolean).join(' · ')))),
+				canNotify ? iconButton('bell', t('NotifyBefore', { n: 5 }), async (e) => {
+					const w = findWatch(watchKey);
+					if (w) {
+						await removeWatch(w);
+						toast(t('NotifyOff'));
+					} else if (await addWatch({ ...watchKey, LeadMin: 5, ThresholdMin: store.Get('settings').Notify.Threshold, Label: `${tr.Line.Name} ${tr.Headsign}`, Expires: depAt + 3600 })) {
+						toast(t('NotifySet'));
+					}
+					render();
+				}, !!findWatch(watchKey)) : null,
+			),
+			h('div', { class: 'kv' }, pills),
+			tr.Cancelled || pos.Done ? null : h('button', { class: `btn ${tracked ? 'alt' : ''} w`, style: { margin: '2px 0 6px' }, onclick: () => {
+				if (tracked) store.Set('tracked', null);
+				else store.Set('tracked', { Label: `${tr.Line.Name} → ${tr.Headsign}`, Legs: [{ Provider: prov, Trip: ref, FromSeq: from?.Seq ?? null, ToSeq: null, Line: tr.Line, Headsign: tr.Headsign }] });
+				render();
+			} }, icon('track'), tracked ? t('StopTracking') : t('Track')),
+		);
+
+		const fromIdx = from ? tr.Stops.indexOf(from) : 0;
+		patch(body, offline ? note(t('OfflineTimetable')) : null, h('ol', { class: 'tl', style: { '--c': color } }, tr.Stops.map((s, i) => {
+			const past = i <= pos.Passed && !(pos.AtStop && i === pos.Passed);
+			const here = pos.AtStop && i === pos.Passed;
+			const moving = !pos.AtStop && i === pos.Next && pos.Passed >= 0 && !pos.Done;
+			const time = i === 0 ? s.PredDep ?? s.Dep : s.PredArr ?? s.Arr;
+			const sched = i === 0 ? s.Dep : s.Arr;
+			const late = s.Delay !== null && s.Delay !== undefined && Math.abs(s.Delay) >= 60;
+			const vehCls = v?.Kind === 'live' ? '' : 'est';
+			return h('li', { class: `${past ? 'past' : ''} ${here ? 'cur' : ''}`.trim(), style: i < fromIdx ? { opacity: .55 } : null },
+				h('span', { class: 'tt' }, s.Status === 'skipped' || s.Status === 'cancelled' ? h('s', null, hm(sched)) : [hm(time), late ? h('s', null, hm(sched)) : null]),
+				h('span', { class: 'dot' }),
+				h('button', { class: 'nm', style: { textAlign: 'left', fontWeight: i === fromIdx && from ? 600 : 400 }, onclick: () => ctx.go(stopHash([s.Id])) }, s.Name),
+				h('span', { class: 'pf' }, s.Platform ? `${t('Platform')} ${s.Platform}` : s.Status === 'skipped' ? t('Skipped') : ''),
+				here || moving ? h('span', { class: `veh ${moving ? 'mid' : ''} ${vehCls}`.trim() }, icon(tr.Line.Mode === 'train' ? 'train' : tr.Line.Mode === 'tram' ? 'tram' : 'bus')) : null,
+			);
+		})));
+
+		const lastPassed = pos.Passed >= 0 ? tr.Stops[pos.Passed] : null;
+		const at = v ? [v.Lat, v.Lon] : lastPassed && !pos.Done ? [lastPassed.Lat, lastPassed.Lon] : null;
+		setRoute(tr.ShapeExact && tr.Shape?.length ? { Shape: tr.Shape, Color: color, At: at, Done: pos.Done && !v } : null, tr.Stops.map((s, i) => {
+			const past = i <= pos.Passed && !(pos.AtStop && i === pos.Passed);
+			const time = i === 0 ? s.PredDep ?? s.Dep : s.PredArr ?? s.Arr;
+			return { Id: s.Id, Name: s.Name, Lat: s.Lat, Lon: s.Lon, Color: color, Past: past, Label: s.Status === 'skipped' || s.Status === 'cancelled' ? '×' : hm(time) };
+		}));
+		const nextStop = pos.Done ? null : tr.Stops[pos.AtStop ? pos.Passed : pos.Next];
+		const dly = nextStop?.Delay ?? cur?.Delay;
+		const hasDelay = dly !== null && dly !== undefined && v?.Kind === 'live';
+		const card = v ? {
+			Line: tr.Line.Name,
+			Color: color,
+			TextColor: '#fff',
+			Headsign: tr.Headsign,
+			DelayText: hasDelay ? delayText(dly) : v.Kind === 'live' ? t('LivePosition') : t('Estimated'),
+			DelayClass: !hasDelay ? (v.Kind === 'live' ? '' : 'est') : dly >= 600 ? 'bad' : dly >= 60 ? 'warn' : '',
+			Next: nextStop ? `${pos.AtStop ? '' : `${t('NextStop')}: `}${nextStop.Name} ${hm(nextStop.PredArr ?? nextStop.Arr)}` : '',
+			Foot: [vlab && !vlab.includes(tr.Line.Name) ? `${t('Vehicle')} ${vlab}` : '', ...(v.Features ?? []).map((f) => t(`Feat_${f}`)), v.ContinuesAs ? t('ContinuesAs', { line: v.ContinuesAs }) : ''].filter(Boolean).join(' · '),
+			Ts: v.Kind === 'live' ? v.Ts ?? data.Time : null,
+		} : null;
+		setSelected(v ? { Key: `${prov}|${ref}`, Lat: v.Lat, Lon: v.Lon, Kind: v.Kind, Mode: tr.Line.Mode, Label: tr.Line.Name, Ts: v.Ts ?? data.Time, Card: card } : null);
+		if (!fitted) {
+			fitted = true;
+			whenMap().then(() => (v ? flyTo(v.Lat, v.Lon, 14) : fit(tr.Shape?.length ? tr.Shape : tr.Stops.map((s) => [s.Lat, s.Lon]), 15)));
+		}
+	}
+
+	const task = new LiveTask(async (signal) => {
+		try {
+			data = await api(`/api/trips/${encodeURIComponent(prov)}/${encodeURIComponent(ref)}`, { signal });
+		} catch (e) {
+			if (e.name === 'AbortError') throw e;
+			if (!data) patch(body, note(t('Error')));
+			throw e;
+		}
+		render();
+		const pos = position(data);
+		return pos.Done && !data.Vehicle ? 300 : data.Refresh ?? 30;
+	}, { interval: 20, min: 8 });
+	const tick = setInterval(() => document.visibilityState === 'visible' && render(), 15000);
+	const off = store.On('tracked', () => render());
+	const feed = mapFeed(usableIds(null), { estimatedZoom: 13, withStops: false });
+	on('vehicle', (id) => {
+		if (!id) return;
+		const [p, r] = id.split('|');
+		if (p === prov && r === ref) return;
+		ctx.go(`trip/${p}/${encodeURIComponent(r)}`, { replace: true });
+	});
+
+	on('empty', () => ctx.back());
+
+	return () => {
+		task.Stop();
+		clearInterval(tick);
+		off();
+		feed();
+		on('vehicle', null);
+		on('empty', null);
+		setRoute(null, []);
+		setSelected(null);
+	};
+}

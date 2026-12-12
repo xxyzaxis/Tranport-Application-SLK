@@ -1,0 +1,80 @@
+const SHELL = 'shell-v2';
+const API = 'api-v1';
+const shell = ['/', '/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/js/app.js', '/js/core/dom.js', '/js/core/i18n.js', '/js/core/store.js', '/js/core/api.js', '/js/core/live.js', '/js/core/location.js', '/js/core/format.js', '/js/core/catalog.js', '/js/core/text.js', '/js/ui/map.js', '/js/ui/sheet.js', '/js/ui/components.js', '/js/views/home.js', '/js/views/shared.js', '/js/views/tracker.js', '/js/views/notify.js', '/js/views/stop.js', '/js/views/timetable.js', '/js/views/trip.js', '/js/views/trains.js', '/js/views/planner.js', '/js/views/lines.js', '/js/views/line.js', '/js/views/disruptions.js', '/js/views/settings.js', '/js/views/onboarding.js'];
+
+self.addEventListener('install', (e) => {
+	e.waitUntil(caches.open(SHELL).then((c) => c.addAll(shell)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+	e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== API).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+
+async function trim() {
+	const c = await caches.open(API);
+	const keys = await c.keys();
+	for (const k of keys.slice(0, Math.max(0, keys.length - 300))) await c.delete(k);
+}
+
+async function networkFirst(req) {
+	const c = await caches.open(API);
+	try {
+		const res = await fetch(req, { signal: AbortSignal.timeout(8000) });
+		if (res.ok) {
+			const copy = new Response(await res.clone().blob(), { headers: new Headers({ 'content-type': res.headers.get('content-type') ?? 'application/json', 'x-stored-at': String(Date.now()) }) });
+			c.put(req, copy).then(trim);
+		}
+		return res;
+	} catch (e) {
+		const hit = await c.match(req);
+		if (!hit) throw e;
+		const headers = new Headers(hit.headers);
+		headers.set('x-cached-at', hit.headers.get('x-stored-at') ?? '0');
+		return new Response(await hit.blob(), { headers });
+	}
+}
+
+async function staleWhileRevalidate(req) {
+	const c = await caches.open(SHELL);
+	const hit = await c.match(req, { ignoreSearch: true });
+	const fresh = fetch(req).then((res) => {
+		if (res.ok) c.put(req, res.clone());
+		return res;
+	}).catch(() => hit);
+	return hit ?? fresh;
+}
+
+self.addEventListener('fetch', (e) => {
+	const url = new URL(e.request.url);
+	if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+	if (url.pathname.startsWith('/api/')) {
+		if (url.pathname.startsWith('/api/vehicles') || url.pathname.startsWith('/api/push')) return;
+		e.respondWith(networkFirst(e.request));
+		return;
+	}
+	if (e.request.mode === 'navigate') {
+		e.respondWith(fetch(e.request).catch(() => caches.match('/')));
+		return;
+	}
+	e.respondWith(staleWhileRevalidate(e.request));
+});
+
+self.addEventListener('push', (e) => {
+	let d = {};
+	try { d = e.data.json(); } catch {}
+	e.waitUntil(self.registration.showNotification(d.title ?? 'Spoje', { body: d.body ?? '', tag: d.tag, icon: '/icons/icon.svg', badge: '/icons/icon.svg', data: { url: d.url ?? '/' } }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+	e.notification.close();
+	const url = e.notification.data?.url ?? '/';
+	e.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => {
+		for (const c of list) {
+			if ('focus' in c) {
+				c.navigate(url);
+				return c.focus();
+			}
+		}
+		return self.clients.openWindow(url);
+	}));
+});

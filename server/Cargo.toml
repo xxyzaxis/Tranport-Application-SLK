@@ -1,0 +1,44 @@
+[package]
+name = "slovak-transit"
+version = "2.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "slovak-transit"
+path = "src/main.rs"
+
+[lib]
+name = "transit"
+path = "src/lib.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "time", "sync", "signal", "net"] }
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "query", "tokio"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+csv = "1"
+futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+chrono-tz = "0.10"
+unicode-normalization = "0.1"
+flate2 = "1"
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+aes-gcm = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+rand = "0.8"
+
+[dev-dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true

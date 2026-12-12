@@ -1,0 +1,153 @@
+import { h, icon, patch, toast } from './core/dom.js';
+import { t, lang } from './core/i18n.js';
+import { store } from './core/store.js';
+import { loadCatalog, city, getCatalog } from './core/catalog.js';
+import { initMap, themeChanged, clearLayers, setMapPrefs } from './ui/map.js';
+import { initSheet, setSnap, reapply } from './ui/sheet.js';
+import { startTracker } from './views/tracker.js';
+
+const tabsEl = document.getElementById('tabs');
+const viewEl = document.getElementById('view');
+const tabs = [
+	{ Id: 'city', Icon: 'city', Label: 'City' },
+	{ Id: 'trains', Icon: 'train', Label: 'Trains' },
+	{ Id: 'sad', Icon: 'bus', Label: 'SAD' },
+	{ Id: 'planner', Icon: 'route', Label: 'Planner' },
+];
+const loaders = {
+	city: () => import('./views/home.js'),
+	sad: () => import('./views/home.js'),
+	trains: () => import('./views/trains.js'),
+	planner: () => import('./views/planner.js'),
+	stop: () => import('./views/stop.js'),
+	timetable: () => import('./views/timetable.js'),
+	trip: () => import('./views/trip.js'),
+	line: () => import('./views/line.js'),
+	lines: () => import('./views/lines.js'),
+	disruptions: () => import('./views/disruptions.js'),
+	settings: () => import('./views/settings.js'),
+};
+
+let current = null;
+let currentTab = sessionStorage.getItem('sp.tab') || store.Get('settings').StartTab || 'city';
+let depth = 0;
+let mountId = 0;
+
+function applyTheme() {
+	const s = store.Get('settings');
+	const th = s.Theme;
+	if (th === 'system') delete document.documentElement.dataset.theme;
+	else document.documentElement.dataset.theme = th;
+	document.documentElement.lang = lang();
+	document.documentElement.classList.toggle('large', s.TextSize === 'large');
+	setMapPrefs({ Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, ...s.Map });
+	themeChanged();
+}
+
+function renderTabs() {
+	patch(tabsEl, tabs.map((tb) => h('button', { role: 'tab', 'aria-selected': tb.Id === currentTab ? 'true' : 'false', onclick: () => go(tb.Id, { root: true }) }, icon(tb.Icon), t(tb.Label))));
+}
+
+export function go(hash, { root = false, replace = false } = {}) {
+	const target = '#' + hash.replace(/^#/, '');
+	if (root) depth = 0;
+	else if (!replace) depth++;
+	if (location.hash === target) return route();
+	if (replace || root) history.replaceState(null, '', target);
+	else history.pushState(null, '', target);
+	route();
+}
+
+export function back() {
+	if (depth > 0) {
+		depth--;
+		history.back();
+	} else {
+		go(currentTab, { root: true });
+	}
+}
+
+function parse() {
+	const raw = location.hash.replace(/^#/, '') || currentTab;
+	const [name, ...rest] = raw.split('/');
+	return { Name: loaders[name] ? name : 'city', Args: rest.map(decodeURIComponent) };
+}
+
+async function route() {
+	const { Name, Args } = parse();
+	if (tabs.some((tb) => tb.Id === Name)) {
+		currentTab = Name;
+		sessionStorage.setItem('sp.tab', Name);
+	}
+	renderTabs();
+	const id = ++mountId;
+	try {
+		current?.();
+	} catch {}
+	current = null;
+	clearLayers();
+	const mod = await loaders[Name]();
+	if (id !== mountId) return;
+	viewEl.scrollTop = 0;
+	patch(viewEl);
+	const ctx = { go, back, Tab: currentTab, Name, setSnap, Refresh: () => route() };
+	current = mod.mount(viewEl, Args, ctx) ?? null;
+}
+
+async function boot() {
+	applyTheme();
+	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+	store.On('settings', applyTheme);
+	initSheet();
+	renderTabs();
+	let catalog;
+	try {
+		catalog = await loadCatalog();
+	} catch {
+		patch(viewEl, h('div', { class: 'empty' }, t('Error'), h('div', { style: { marginTop: '12px' } }, h('button', { class: 'btn alt', onclick: () => location.reload() }, t('Retry')))));
+		return;
+	}
+	window.__clockOffset = Math.round(catalog.Time - Date.now() / 1000);
+	if (Math.abs(window.__clockOffset) < 5) window.__clockOffset = 0;
+	const s = store.Get('settings');
+	if (!s.Onboarded || !s.City) {
+		const { runOnboarding } = await import('./views/onboarding.js');
+		await runOnboarding(catalog);
+	} else if ((s.Scope ?? 1) < 2) {
+		const suggested = catalog.Cities.find((x) => x.Id === s.City)?.Suggested;
+		store.Update('settings', (x) => {
+			if (suggested) x.Providers = suggested;
+			x.Scope = 2;
+		});
+	}
+	const c = city() ?? catalog.Cities[0];
+	const pos = store.Get('position');
+	initMap(document.getElementById('map'), { center: pos && Date.now() - pos.At < 3600000 ? pos : c, zoom: 13, styles: catalog.Map }).then(reapply);
+	window.addEventListener('popstate', () => {
+		if (depth > 0) depth--;
+		route();
+	});
+	store.On('settings', (v) => {
+		document.documentElement.lang = lang();
+	});
+	const net = () => document.documentElement.classList.toggle('offline', !navigator.onLine);
+	addEventListener('online', net);
+	addEventListener('offline', () => {
+		net();
+		toast(t('OfflineTimetable'));
+	});
+	net();
+	startTracker(go);
+	if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+	route();
+}
+
+export function setTabs() {
+	renderTabs();
+}
+
+export function notify(text) {
+	toast(text);
+}
+
+boot();

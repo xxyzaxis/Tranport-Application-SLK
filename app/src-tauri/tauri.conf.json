@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Spoje",
+  "version": "2.0.0",
+  "identifier": "sk.spoje.transit",
+  "build": {
+    "frontendDist": "../../web"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "category": "Travel",
+    "shortDescription": "Public transport in Slovakia",
+    "longDescription": "City transport, regional buses and trains in Slovakia, with live data where operators publish it.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Slovak", "Czech", "German", "Hungarian", "Polish", "Ukrainian"],
+        "displayLanguageSelector": true
+      }
+    },
+    "android": {
+      "minSdkVersion": 26
+    },
+    "iOS": {
+      "minimumSystemVersion": "15.0"
+    }
+  }
+}

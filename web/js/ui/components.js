@@ -1,0 +1,231 @@
+import { h, icon, patch } from '../core/dom.js';
+import { t, locale } from '../core/i18n.js';
+import { hm, until, delayText, dist, dayLabel, nowSec, ago } from '../core/format.js';
+
+export function badge(line, cls = '') {
+	if (!line) return null;
+	const train = line.Mode === 'train';
+	return h('span', { class: `badge ${train ? 'train' : ''} ${cls}`.trim(), style: train ? null : { '--c': line.Color || '#555', '--tc': line.TextColor || '#fff' } }, line.Name);
+}
+
+export function modeIcons(modes, cls = 's') {
+	return (modes ?? []).slice(0, 3).map((m) => icon(m, cls));
+}
+
+export function depTime(d) {
+	const tm = d.Predicted ?? d.Scheduled;
+	if (d.Status === 'cancelled') return h('span', { class: 'min cancel' }, t('Cancelled'));
+	if (d.Status === 'skipped') return h('span', { class: 'min cancel' }, t('Skipped'));
+	return h('span', { class: `min ${d.Status === 'live' ? 'live' : ''}` }, until(tm));
+}
+
+export function depSub(d) {
+	const tm = d.Predicted ?? d.Scheduled;
+	const late = d.Delay !== null && d.Delay !== undefined && Math.abs(d.Delay) >= 60;
+	return h('span', { class: 'tm' },
+		late ? h('s', null, hm(d.Scheduled)) : null,
+		hm(tm),
+		dayLabel(tm) ? ` ${dayLabel(tm)}` : '',
+	);
+}
+
+export function delayTag(d) {
+	if (d.Status !== 'live' || d.Delay === null) return null;
+	const m = Math.round(d.Delay / 60);
+	return h('span', { class: `dl ${m <= 0 ? 'ok' : m >= 10 ? 'bad' : ''}` }, delayText(d.Delay));
+}
+
+export function departureRow(d, onClick, { showStop = false } = {}) {
+	return h('button', { class: 'row', onclick: onClick },
+		badge(d.Line, 'big'),
+		h('div', { class: 'main' },
+			h('span', { class: 't1' }, d.Headsign || ''),
+			h('span', { class: 't2' },
+				d.Status === 'live' ? h('span', { class: 'livedot', title: t('Live') }) : null,
+				d.Line?.Mode === 'train' && d.Number && !String(d.Line.Name).includes(d.Number) ? h('span', null, `${t('TrainNo')} ${d.Number}`) : null,
+				d.Stop?.Platform ? h('span', null, `${t('Platform')} ${d.Stop.Platform}`) : null,
+				showStop && d.Stop?.Name ? h('span', null, d.Stop.Name) : null,
+				delayTag(d),
+			),
+		),
+		h('span', { class: 'end' }, depTime(d), depSub(d)),
+	);
+}
+
+export function placeRow(p, onClick, { departures = true } = {}) {
+	return h('button', { class: 'row', onclick: onClick },
+		h('div', { class: 'main' },
+			h('span', { class: 't1' }, p.Name),
+			h('span', { class: 't2' },
+				...modeIcons(p.Modes),
+				p.Dist !== undefined && p.Dist !== null ? dist(p.Dist) : null,
+				departures && p.Departures?.length ? null : h('span', { class: 'lines' }, (p.Lines ?? []).slice(0, 8).map((l) => badge(l))),
+			),
+			departures && p.Departures?.length ? h('span', { class: 't2' }, p.Departures.slice(0, 3).map((d) => h('span', { style: { display: 'inline-flex', gap: '4px', alignItems: 'center', marginRight: '6px' } }, badge(d.Line), h('span', { class: d.Status === 'live' ? 'dl ok' : d.Status === 'cancelled' ? 'dl bad' : '' }, d.Status === 'cancelled' ? '×' : until(d.Predicted ?? d.Scheduled))))) : null,
+		),
+		icon('chev', 's'),
+	);
+}
+
+export function section(title, content, more) {
+	return h('section', { class: 'sec fade' }, h('h2', null, title, more ? h('button', { class: 'more', onclick: more.onClick }, more.Label) : null), content);
+}
+
+export function skeleton(n = 4) {
+	return h('div', null, Array.from({ length: n }, () => h('div', { class: 'skel' })));
+}
+
+export function empty(text) {
+	return h('div', { class: 'empty' }, text);
+}
+
+export function staleNote(data) {
+	if (!data?.$Stale) return null;
+	return h('div', { class: 'stale' }, icon('offline', 's'), `${t('Offline')} · ${t('OutdatedFrom', { time: hm(Math.floor(data.$Stale / 1000)) })}`);
+}
+
+export function note(text, sub, kind = '') {
+	return h('div', { class: `note ${kind}`.trim() }, icon(kind === 'warn' ? 'alert' : 'info'), h('div', null, h('b', null, text), sub ? h('div', null, sub) : null));
+}
+
+export function topBar({ title, sub, back, actions = [] }) {
+	return h('div', { class: 'top' },
+		back ? h('button', { class: 'ib', 'aria-label': 'Back', onclick: back }, icon('back')) : null,
+		h('h1', null, title, sub ? h('div', { class: 'sub' }, sub) : null),
+		...actions,
+	);
+}
+
+export function iconButton(name, label, onClick, on = false, cls = '') {
+	return h('button', { class: `ib ${cls} ${on ? 'on' : ''}`.trim(), 'aria-label': label, 'aria-pressed': on ? 'true' : 'false', title: label, onclick: onClick }, icon(name));
+}
+
+let openMenu = null;
+
+function closeMenu(focusBack = false) {
+	if (!openMenu) return;
+	const { menu, button, cleanup } = openMenu;
+	openMenu = null;
+	cleanup();
+	menu.remove();
+	button.setAttribute('aria-expanded', 'false');
+	if (focusBack) button.focus();
+}
+
+export function dropdown({ label, value, options, onChange }) {
+	const current = () => options.find((o) => o[0] === value) ?? options[0];
+	const text = h('span', null, current()?.[1] ?? '');
+	const button = h('button', { class: 'dd', type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-label': label }, text, icon('down', 's'));
+	button.addEventListener('click', (e) => {
+		e.stopPropagation();
+		if (openMenu?.button === button) return closeMenu();
+		closeMenu();
+		const items = options.map(([v, l], i) => h('button', { type: 'button', role: 'option', 'aria-selected': v === value ? 'true' : 'false', 'data-i': i, onclick: () => {
+			closeMenu(true);
+			if (v === value) return;
+			value = v;
+			text.textContent = l;
+			onChange(v);
+		} }, h('span', null, l), v === value ? icon('check', 's ck') : null));
+		const menu = h('div', { class: 'dd-menu', role: 'listbox', 'aria-label': label }, items);
+		const r = button.getBoundingClientRect();
+		menu.style.minWidth = `${Math.max(180, r.width)}px`;
+		menu.style.maxWidth = `${innerWidth - 16}px`;
+		document.body.append(menu);
+		const mh = menu.offsetHeight, mw = menu.offsetWidth;
+		const below = innerHeight - r.bottom - 8 >= mh || r.top < mh;
+		menu.style.left = `${Math.max(8, Math.min(innerWidth - mw - 8, r.right - mw))}px`;
+		menu.style.top = below ? `${Math.min(r.bottom + 6, innerHeight - mh - 8)}px` : `${Math.max(8, r.top - mh - 6)}px`;
+		menu.style.transformOrigin = below ? 'top right' : 'bottom right';
+		button.setAttribute('aria-expanded', 'true');
+		let act = Math.max(0, options.findIndex((o) => o[0] === value));
+		const focus = (i) => {
+			act = (i + items.length) % items.length;
+			items[act].focus();
+		};
+		const onKey = (e) => {
+			if (e.key === 'Escape') { e.preventDefault(); closeMenu(true); }
+			else if (e.key === 'ArrowDown') { e.preventDefault(); focus(act + 1); }
+			else if (e.key === 'ArrowUp') { e.preventDefault(); focus(act - 1); }
+			else if (e.key === 'Tab') closeMenu();
+		};
+		const onDown = (e) => { if (!menu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeMenu(); };
+		const opened = performance.now();
+		const onScroll = (e) => { if (performance.now() - opened > 350 && !menu.contains(e.target)) closeMenu(); };
+		document.addEventListener('keydown', onKey, true);
+		document.addEventListener('pointerdown', onDown, true);
+		document.addEventListener('scroll', onScroll, true);
+		addEventListener('resize', onScroll);
+		openMenu = { menu, button, cleanup: () => {
+			document.removeEventListener('keydown', onKey, true);
+			document.removeEventListener('pointerdown', onDown, true);
+			document.removeEventListener('scroll', onScroll, true);
+			removeEventListener('resize', onScroll);
+		} };
+		focus(act);
+	});
+	return button;
+}
+
+export function themeSwitch(value, onChange) {
+	const opts = [['system', 'auto', t('System')], ['light', 'sun', t('Light')], ['dark', 'moon', t('Dark')]];
+	const wrap = h('div', { class: 'seg theme', role: 'radiogroup', 'aria-label': t('Theme') });
+	const draw = () => patch(wrap, opts.map(([v, ic, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': v === value ? 'true' : 'false', 'aria-pressed': v === value ? 'true' : 'false', onclick: () => {
+		if (v === value) return;
+		value = v;
+		draw();
+		onChange(v);
+	} }, icon(ic, 's'), l)));
+	draw();
+	return wrap;
+}
+
+export function since(ts) {
+	return h('span', { class: 'since', 'data-since': ts }, t('UpdatedAgo', { t: ago(ts) }));
+}
+
+setInterval(() => {
+	if (document.visibilityState !== 'visible') return;
+	for (const el of document.querySelectorAll('[data-since]')) el.textContent = t('UpdatedAgo', { t: ago(+el.dataset.since) });
+}, 1000);
+
+function smsHref(number, body) {
+	const sep = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? '&' : '?';
+	return `sms:${number}${sep}body=${encodeURIComponent(body)}`;
+}
+
+export function ticketDialog(p) {
+	const tk = p.Ticket;
+	const price = new Intl.NumberFormat(locale(), { style: 'currency', currency: tk.Currency || 'EUR' }).format(tk.Price);
+	const close = () => {
+		removeEventListener('keydown', onKey);
+		wrap.remove();
+	};
+	const onKey = (e) => e.key === 'Escape' && close();
+	const wrap = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('TicketTitle', { name: p.Short }), onclick: (e) => e.target === wrap && close() },
+		h('div', null,
+			h('div', { style: { display: 'flex', alignItems: 'center' } }, h('h2', { style: { flex: 1 } }, t('TicketTitle', { name: p.Short })), iconButton('close', t('Done'), close)),
+			h('div', { class: 'price' }, price),
+			h('div', null, t('TicketPrice', { price, min: tk.Minutes })),
+			h('ul', null, h('li', null, t('TicketWarn')), h('li', null, t('TicketBoard'))),
+			h('a', { class: 'btn', href: smsHref(tk.Number, tk.Body), onclick: () => setTimeout(close, 400) }, icon('ticket'), t('TicketSend', { number: tk.Number })),
+			tk.Source ? h('a', { class: 'lnk', href: tk.Source, target: '_blank', rel: 'noopener' }, t('TicketSource')) : null,
+		));
+	addEventListener('keydown', onKey);
+	document.body.append(wrap);
+	wrap.querySelector('a.btn').focus();
+}
+
+export function ticketButtons(providers) {
+	return providers.filter((p) => p?.Ticket).map((p) => h('button', { class: 'ticket', onclick: () => ticketDialog(p) }, icon('ticket'), h('span', { style: { flex: 1 } }, `${t('BuyTicket')} · ${p.Short}`), h('span', { style: { color: 'var(--ink2)', fontWeight: 500 } }, `SMS ${p.Ticket.Number}`)));
+}
+
+export function newsItems(items, onOpen) {
+	return items.filter((x) => x.Kind === 'alert').slice(0, 3).map((x) => h('button', { class: 'news', onclick: onOpen }, h('b', null, x.Header || x.Lines.join(', ')), x.Description && x.Description !== x.Header ? h('span', null, x.Description.length > 220 ? `${x.Description.slice(0, 220)}…` : x.Description) : null));
+}
+
+export function freshness(sec) {
+	if (!sec) return '';
+	const s = Math.max(0, nowSec() - sec);
+	return s < 60 ? `${s} s` : `${Math.floor(s / 60)} ${t('Min')}`;
+}
