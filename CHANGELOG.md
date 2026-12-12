@@ -1,5 +1,20 @@
 # Changelog
 
+## v2.4.1
+
+### New
+- Automatic updates in the apps. The app checks for a new version on its own, compares every file with what it already has and downloads only what changed, usually a few kilobytes. Then it offers "Apply now" with "See what's new…". No installer is needed.
+- When a version also changes the app's engine, Windows downloads just the new app file in the background and swaps it in on restart; Android downloads the new APK, which installs over the current app.
+
+### Improved
+- Stops sit exactly where the map shows them: each stop and platform snaps to the matching bus stop drawn on the map.
+- Stops are squares again, so they are easy to tell apart from vehicles.
+- Every bus and train on the map can be tapped, including small dots when zoomed out and vehicles not running a trip we can match.
+
+### Fixed
+- Night buses that started before midnight (for example line 50 after 23:45) are matched to their trip again and show their line instead of the vehicle number.
+- After an update the app no longer keeps showing the previous version's screens until the next start.
+
 ## v2.4.0
 
 ### New design

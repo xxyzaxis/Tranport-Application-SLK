@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -25,6 +26,33 @@ cpSync(join(root, 'web'), pub, { recursive: true });
 
 run('wasm-bindgen', ['--target', 'web', '--no-typescript', '--out-dir', join(pub, 'engine'), join(root, 'engine', 'target', 'wasm32-unknown-unknown', 'release', 'spoje_engine.wasm')]);
 cpSync(join(root, 'site', 'worker.js'), join(pub, 'engine', 'worker.js'));
+
+function walk(dir, base, out, filter) {
+	for (const name of readdirSync(dir, { withFileTypes: true })) {
+		const p = join(dir, name.name);
+		const rel = base ? `${base}/${name.name}` : name.name;
+		if (name.isDirectory()) walk(p, rel, out, filter);
+		else if (!filter || filter(rel)) out.push([rel, p]);
+	}
+	return out;
+}
+
+function engineFingerprint() {
+	const files = ['server/src', 'app/src-tauri/src'].flatMap((d) => walk(join(root, d), d, [], (r) => r.endsWith('.rs')));
+	files.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+	const h = createHash('sha256');
+	for (const [rel, p] of files) h.update(`${rel}\n${readFileSync(p, 'utf8').replace(/\r/g, '')}\n`);
+	return h.digest('hex').slice(0, 16);
+}
+
+const version = readFileSync(join(root, 'web', 'js', 'core', 'version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
+const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+const section = changelog.split(/^## /m).find((s) => s.startsWith(`v${version}`)) ?? '';
+const files = {};
+for (const [rel, p] of walk(join(root, 'web'), '', [])) files[rel] = createHash('sha256').update(readFileSync(p)).digest('hex');
+mkdirSync(join(pub, 'app'), { recursive: true });
+cpSync(join(root, 'web', 'index.html'), join(pub, 'app', 'index.html'));
+writeFileSync(join(pub, 'app', 'manifest.json'), JSON.stringify({ Version: version, Engine: engineFingerprint(), Notes: section.split('\n').slice(1).join('\n').trim(), Files: files, Sources: { 'index.html': 'app/index.html' } }));
 
 const index = join(pub, 'index.html');
 writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', '<head>\n\t<meta name="spoje-engine" content="browser">'));

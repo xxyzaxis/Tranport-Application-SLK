@@ -1,3 +1,5 @@
+mod update;
+
 use include_dir::{include_dir, Dir};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -7,14 +9,14 @@ use tower::ServiceExt;
 use transit::config::{set_config, Config};
 use transit::core::registry::Registry;
 use transit::http::routes::AppState;
-use transit::http::server::{app, set_embedded_web};
+use transit::http::server::app;
 use transit::util::time::set_clock_offset;
 
 static WEB: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../web");
 
-fn collect(dir: &'static Dir<'static>, out: &mut HashMap<String, &'static [u8]>) {
+fn collect(dir: &'static Dir<'static>, out: &mut HashMap<String, Arc<Vec<u8>>>) {
 	for f in dir.files() {
-		out.insert(f.path().to_string_lossy().replace('\\', "/"), f.contents());
+		out.insert(f.path().to_string_lossy().replace('\\', "/"), Arc::new(f.contents().to_vec()));
 	}
 	for d in dir.dirs() {
 		collect(d, out);
@@ -49,13 +51,11 @@ async fn handle(router: axum::Router, req: Request<Vec<u8>>) -> Response<Vec<u8>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-	let mut files = HashMap::new();
-	collect(&WEB, &mut files);
-	set_embedded_web(files);
 	let router: Arc<std::sync::OnceLock<axum::Router>> = Arc::new(std::sync::OnceLock::new());
 	let r2 = router.clone();
 	tauri::Builder::default()
 		.plugin(tauri_plugin_opener::init())
+		.invoke_handler(tauri::generate_handler![update::update_check, update::update_web, update::update_activate, update::update_engine, update::update_restart])
 		.register_asynchronous_uri_scheme_protocol("spoje", move |_ctx, request, responder| {
 			let router = r2.clone();
 			tauri::async_runtime::spawn(async move {
@@ -69,6 +69,9 @@ pub fn run() {
 		.setup(move |app| {
 			let data_dir = app.path().app_data_dir()?;
 			std::fs::create_dir_all(&data_dir)?;
+			let mut files = HashMap::new();
+			collect(&WEB, &mut files);
+			update::init(files, &data_dir);
 			let mut cfg = Config::from_env();
 			cfg.data_dir = data_dir;
 			cfg.web_dir = std::path::PathBuf::from("embedded");

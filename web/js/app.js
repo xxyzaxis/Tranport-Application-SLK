@@ -195,7 +195,12 @@ async function boot() {
 	net();
 	startTracker(go);
 	import('./core/sync.js').then((m) => m.startSync()).catch(() => {});
-	if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('/sw.js').catch(() => {});
+	if ('serviceWorker' in navigator && window.__TAURI_INTERNALS__) {
+		navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
+		if ('caches' in window) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
+	} else if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+		navigator.serviceWorker.register('/sw.js').catch(() => {});
+	}
 	route();
 	setTimeout(() => import('./views/update.js').then((m) => m.checkForUpdate()).catch(() => {}), 4000);
 }

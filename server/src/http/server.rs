@@ -96,21 +96,26 @@ fn json_error(headers: &HeaderMap, status: StatusCode, code: &str) -> Response {
 	send(headers, status, serde_json::to_vec(&serde_json::json!({ "Error": code })).unwrap(), "application/json; charset=utf-8", "no-store", None, None, false)
 }
 
-static EMBEDDED: OnceLock<HashMap<String, &'static [u8]>> = OnceLock::new();
+static EMBEDDED: std::sync::RwLock<Option<Arc<HashMap<String, Arc<Vec<u8>>>>>> = std::sync::RwLock::new(None);
 
-pub fn set_embedded_web(files: HashMap<String, &'static [u8]>) {
-	let _ = EMBEDDED.set(files);
+pub fn set_embedded_web(files: HashMap<String, Arc<Vec<u8>>>) {
+	*EMBEDDED.write().unwrap() = Some(Arc::new(files));
+	file_cache().lock().unwrap().retain(|k, _| !k.starts_with("embedded"));
+}
+
+fn embedded() -> Option<Arc<HashMap<String, Arc<Vec<u8>>>>> {
+	EMBEDDED.read().unwrap().clone()
 }
 
 fn embedded_entry(rel: &str) -> Option<(String, Arc<FileEntry>)> {
-	let files = EMBEDDED.get()?;
+	let files = embedded()?;
 	let dir_index = format!("{}/index.html", rel.trim_end_matches('/'));
 	let key = if files.contains_key(rel) && !rel.is_empty() { rel.to_string() } else if !rel.is_empty() && files.contains_key(&dir_index) { dir_index } else { "index.html".to_string() };
 	let path = PathBuf::from(format!("embedded/{key}"));
 	if let Some(e) = file_cache().lock().unwrap().get(&path).cloned() {
 		return Some((key, e));
 	}
-	let body = files.get(&key)?.to_vec();
+	let body = files.get(&key)?.as_ref().clone();
 	let e = Arc::new(FileEntry { mtime: SystemTime::UNIX_EPOCH, etag: etag_of(&body), gz: Arc::new(gzip(&body, 9)), body });
 	file_cache().lock().unwrap().insert(path, e.clone());
 	Some((key, e))
@@ -131,7 +136,7 @@ async fn serve_static(req: Request) -> Response {
 	if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
 		return json_error(&headers, StatusCode::NOT_FOUND, "not-found");
 	}
-	if EMBEDDED.get().is_some() {
+	if embedded().is_some() {
 		let Some((key, entry)) = embedded_entry(&decoded) else { return json_error(&headers, StatusCode::NOT_FOUND, "not-found") };
 		let cache = if key.starts_with("vendor/") { "public, max-age=31536000, immutable" } else { "no-cache" };
 		return send(&headers, StatusCode::OK, entry.body.clone(), content_type(Path::new(&key)), cache, Some(entry.etag.clone()), Some(entry.gz.clone()), head);

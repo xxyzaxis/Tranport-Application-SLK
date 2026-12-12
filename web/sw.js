@@ -1,4 +1,4 @@
-const SHELL = 'shell-v7';
+const SHELL = 'shell-v8';
 const API = 'api-v1';
 const shell = ['/', '/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/js/app.js', '/js/core/dom.js', '/js/core/i18n.js', '/js/core/store.js', '/js/core/api.js', '/js/core/live.js', '/js/core/location.js', '/js/core/format.js', '/js/core/catalog.js', '/js/core/text.js', '/js/ui/map.js', '/js/ui/sheet.js', '/js/ui/components.js', '/js/views/home.js', '/js/views/shared.js', '/js/views/tracker.js', '/js/views/notify.js', '/js/views/stop.js', '/js/views/timetable.js', '/js/views/update.js', '/js/core/version.js', '/js/views/trip.js', '/js/views/trains.js', '/js/views/planner.js', '/js/views/lines.js', '/js/views/line.js', '/js/views/disruptions.js', '/js/views/settings.js', '/js/views/onboarding.js'];
 
@@ -34,14 +34,29 @@ async function networkFirst(req) {
 	}
 }
 
-async function staleWhileRevalidate(req) {
+async function cacheFirst(req) {
 	const c = await caches.open(SHELL);
-	const hit = await c.match(req, { ignoreSearch: true });
-	const fresh = fetch(req).then((res) => {
+	const hit = await c.match(req);
+	if (hit) {
+		fetch(req).then((res) => res.ok && c.put(req, res.clone())).catch(() => {});
+		return hit;
+	}
+	const res = await fetch(req);
+	if (res.ok) c.put(req, res.clone());
+	return res;
+}
+
+async function freshFirst(req) {
+	const c = await caches.open(SHELL);
+	try {
+		const res = await fetch(req, { cache: 'no-cache', signal: AbortSignal.timeout(4000) });
 		if (res.ok) c.put(req, res.clone());
 		return res;
-	}).catch(() => hit);
-	return hit ?? fresh;
+	} catch (e) {
+		const hit = await c.match(req, { ignoreSearch: true });
+		if (hit) return hit;
+		throw e;
+	}
 }
 
 self.addEventListener('fetch', (e) => {
@@ -57,7 +72,7 @@ self.addEventListener('fetch', (e) => {
 		e.respondWith(fetch(e.request).catch(() => caches.match('/')));
 		return;
 	}
-	e.respondWith(staleWhileRevalidate(e.request));
+	e.respondWith(url.pathname.startsWith('/vendor/') ? cacheFirst(e.request) : freshFirst(e.request));
 });
 
 self.addEventListener('push', (e) => {

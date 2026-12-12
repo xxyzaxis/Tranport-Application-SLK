@@ -4054,10 +4054,12 @@ dependencies = [
 
 [[package]]
 name = "spoje"
-version = "2.1.0"
+version = "2.4.0"
 dependencies = [
  "axum",
  "include_dir",
+ "serde_json",
+ "sha2 0.10.9",
  "slovak-transit",
  "tauri",
  "tauri-build",

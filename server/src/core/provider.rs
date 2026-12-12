@@ -476,8 +476,12 @@ impl Provider {
 		if secs < 0 {
 			return None;
 		}
-		let today = date_key(now(), f.tz);
-		for (date, s) in [(today, secs), (crate::util::time::add_days(today, -1), secs + 86400)] {
+		let t = now();
+		let today = date_key(t, f.tz);
+		let yesterday = crate::util::time::add_days(today, -1);
+		let of_day = (t - service_day_start(today, f.tz)) as i32;
+		let order = if secs <= of_day + 3600 { [(today, secs), (yesterday, secs + 86400), (yesterday, secs)] } else { [(yesterday, secs), (yesterday, secs + 86400), (today, secs)] };
+		for (date, s) in order {
 			let Some(cands) = starts.get(&(line.clone(), s)) else { continue };
 			let active = f.active_for(date);
 			let mut best: Option<(u32, f64)> = None;
@@ -517,7 +521,7 @@ impl Provider {
 					linked.insert(vp.id.clone(), (ti, date));
 				}
 				None => {
-					v.trip = None;
+					v.trip = vp.trip.as_ref().and_then(|t| t.route_id.clone()).map(|r| TripDesc { route_id: Some(r), ..Default::default() });
 					v.seq = None;
 				}
 			}
@@ -1124,7 +1128,13 @@ impl Provider {
 			trip: ti.map(|ti| self.trip_ref(f, ti, date)),
 			line: match ti {
 				Some(ti) => self.line_of(f, ti),
-				None => LineDto { id: String::new(), name: label.clone().unwrap_or_default(), long: String::new(), color: self.def.color.clone(), text_color: "#fff".into(), mode: "bus" },
+				None => match v.trip.as_ref().and_then(|t| t.route_id.as_deref()).map(|r| r.trim()).filter(|r| !r.is_empty()) {
+					Some(r) => match (0..f.trip_ids.len()).find(|&ti| non_empty(&f.route_short[f.trip_route[ti] as usize]).map(|s| s.trim()) == Some(r)) {
+						Some(ti) => self.line_of(f, ti as u32),
+						None => LineDto { id: String::new(), name: r.to_string(), long: String::new(), color: self.def.color.clone(), text_color: "#fff".into(), mode: "bus" },
+					},
+					None => LineDto { id: String::new(), name: label.clone().unwrap_or_default(), long: String::new(), color: self.def.color.clone(), text_color: "#fff".into(), mode: "bus" },
+				},
 			},
 			headsign: ti.map(|ti| self.headsign(f, ti)),
 			lat: round6(v.lat.unwrap_or(0.0)),

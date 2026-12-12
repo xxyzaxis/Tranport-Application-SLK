@@ -1,29 +1,10 @@
 import { h, icon, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
-import { APP_VERSION, RELEASE_REPO } from '../core/version.js';
+import { RELEASE_REPO } from '../core/version.js';
 
 export function isNative() {
 	return !!window.__TAURI_INTERNALS__;
-}
-
-function parts(v) {
-	return String(v ?? '').replace(/^v/i, '').split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-}
-
-export function newer(a, b) {
-	const x = parts(a), y = parts(b);
-	for (let i = 0; i < Math.max(x.length, y.length); i++) {
-		if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
-	}
-	return false;
-}
-
-async function latest() {
-	const res = await fetch(`https://api.github.com/repos/${RELEASE_REPO}/releases/latest`, { headers: { accept: 'application/vnd.github+json' } });
-	if (!res.ok) throw new Error(`HTTP ${res.status}`);
-	const r = await res.json();
-	return { Version: String(r.tag_name ?? '').replace(/^v/i, ''), Notes: r.body ?? '', Url: r.html_url, Assets: (r.assets ?? []).map((a) => ({ Name: a.name, Url: a.browser_download_url })) };
 }
 
 function notesView(text) {
@@ -45,61 +26,87 @@ function openExternal(url) {
 	window.open(url, '_blank', 'noopener');
 }
 
-async function downloadUrl(rel) {
-	const name = /Android/i.test(navigator.userAgent) ? 'Spoje-Android.apk' : 'Spoje-Windows.exe';
-	return rel.Assets.find((a) => a.Name === name)?.Url ?? rel.Url;
-}
+const RELEASES = `https://github.com/${RELEASE_REPO}/releases/download`;
 
-export function showUpdate(rel) {
+function dialog({ title, sub, notes, primary, onPrimary }) {
 	const close = () => {
 		removeEventListener('keydown', onKey);
 		wrap.remove();
 	};
 	const onKey = (e) => e.key === 'Escape' && close();
-	const notes = notesView(rel.Notes || '—');
-	notes.hidden = true;
+	const list = notesView(notes || '—');
+	list.hidden = true;
 	const more = h('button', { class: 'whatsnew', type: 'button', 'aria-expanded': 'false', onclick: () => {
-		notes.hidden = !notes.hidden;
-		more.setAttribute('aria-expanded', notes.hidden ? 'false' : 'true');
+		list.hidden = !list.hidden;
+		more.setAttribute('aria-expanded', list.hidden ? 'false' : 'true');
 	} }, t('WhatsNew'));
-	const wrap = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('UpdateTitle', { v: rel.Version }), onclick: (e) => e.target === wrap && close() },
+	const go = h('button', { class: 'btn w', type: 'button', onclick: async () => {
+		go.disabled = true;
+		try {
+			await onPrimary();
+			close();
+		} catch {
+			go.disabled = false;
+			toast(t('Error'));
+		}
+	} }, icon('check'), primary);
+	const wrap = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: (e) => e.target === wrap && close() },
 		h('div', null,
-			h('div', { class: 'upd-head' }, h('img', { src: '/icons/icon.svg', alt: '', width: 48, height: 48 }), h('div', null, h('h2', null, t('UpdateTitle', { v: rel.Version })), h('div', { class: 'upd-sub' }, t('UpdateSub', { v: APP_VERSION })))),
-			h('button', { class: 'btn', type: 'button', onclick: async () => {
-				openExternal(await downloadUrl(rel));
-				close();
-			} }, icon('down'), t('UpdateNow')),
+			h('div', { class: 'upd-head' }, h('img', { src: '/icons/icon.svg', alt: '', width: 48, height: 48 }), h('div', null, h('h2', null, title), h('div', { class: 'upd-sub' }, sub))),
+			go,
 			more,
-			notes,
-			h('div', { class: 'upd-actions' },
-				h('button', { class: 'lnk', type: 'button', onclick: close }, t('UpdateLater')),
-				h('button', { class: 'lnk', type: 'button', onclick: () => {
-					store.Update('settings', (s) => { s.SkipVersion = rel.Version; });
-					close();
-				} }, t('UpdateSkip')),
-			),
+			list,
+			h('div', { class: 'upd-actions' }, h('button', { class: 'lnk', type: 'button', onclick: close }, t('UpdateLater'))),
 		));
 	addEventListener('keydown', onKey);
 	document.body.append(wrap);
-	wrap.querySelector('.btn').focus();
+	go.focus();
+}
+
+let busy = false;
+
+async function nativeCheck(manual) {
+	const core = window.__TAURI__?.core;
+	if (!core?.invoke || busy) return;
+	busy = true;
+	try {
+		const info = await core.invoke('update_check');
+		if (!info.Newer && !info.Changed && !info.NeedsEngine) {
+			if (manual) toast(t('UpToDate'));
+			return;
+		}
+		const title = t('UpdateReady', { v: info.Version });
+		if (info.NeedsEngine && info.Platform === 'android') {
+			return dialog({ title: t('UpdateTitle', { v: info.Version }), sub: t('UpdateAndroidSub'), notes: info.Notes, primary: t('UpdateNow'), onPrimary: () => openExternal(`${RELEASES}/v${info.Version}/Spoje-Android.apk`) });
+		}
+		if (info.NeedsEngine) {
+			if (info.Platform !== 'windows') return;
+			if (manual) toast(t('UpdateDownloading'));
+			await core.invoke('update_engine', { version: info.Version, on: new core.Channel() });
+			return dialog({ title, sub: t('UpdateEngineReady'), notes: info.Notes, primary: t('UpdateRestart'), onPrimary: () => core.invoke('update_restart') });
+		}
+		if (manual) toast(t('UpdateDownloading'));
+		const r = await core.invoke('update_web', { on: new core.Channel() });
+		dialog({ title, sub: t('UpdateFiles', { n: r.Changed }), notes: info.Notes, primary: t('UpdateApply'), onPrimary: async () => {
+			await core.invoke('update_activate');
+			location.reload();
+		} });
+	} catch (e) {
+		if (manual) toast(String(e).includes('not-published') ? t('UpdateNotYet') : t('Error'));
+	} finally {
+		busy = false;
+	}
 }
 
 export async function checkForUpdate({ manual = false } = {}) {
-	if (!isNative() && !manual) return;
-	const s = store.Get('settings');
-	if (!manual && Date.now() - (s.UpdateCheckedAt ?? 0) < 12 * 3600 * 1000) return;
-	store.Update('settings', (x) => { x.UpdateCheckedAt = Date.now(); });
-	let rel;
-	try {
-		rel = await latest();
-	} catch {
-		if (manual) toast(t('Error'));
-		return;
-	}
-	if (!rel.Version || !newer(rel.Version, APP_VERSION)) {
+	if (!isNative()) {
 		if (manual) toast(t('UpToDate'));
 		return;
 	}
-	if (!manual && s.SkipVersion === rel.Version) return;
-	showUpdate(rel);
+	const s = store.Get('settings');
+	if (!manual && Date.now() - (s.UpdateCheckedAt ?? 0) < 3600 * 1000) return;
+	store.Update('settings', (x) => { x.UpdateCheckedAt = Date.now(); });
+	await nativeCheck(manual);
 }
+
+setInterval(() => document.visibilityState === 'visible' && checkForUpdate(), 6 * 3600 * 1000);
