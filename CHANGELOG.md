@@ -12,7 +12,7 @@
 ## v2.2.0
 
 ### New
-- Website at [spoje-sk.netlify.app](https://spoje-sk.netlify.app): the whole app runs in your browser, no installation needed.
+- Website at [slovaktransit.xyz](https://slovaktransit.xyz): the whole app runs in your browser, no installation needed.
 - Sync across devices: create a private code in Settings, then type it or scan its QR code on another phone or computer to keep your favorites and settings in sync.
 - Major stops and stations are always visible on the map as blue squares with their names, and your favorite stops as yellow stars.
 - Major stops are larger and easier to tap.

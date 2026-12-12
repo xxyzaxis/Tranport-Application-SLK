@@ -33,7 +33,7 @@ export default async (req: Request): Promise<Response> => {
 	const target = `${HOSTS[host]}/${rest.join('/')}${u.search}`;
 	let r: Response;
 	try {
-		r = await fetch(target, { headers: { 'x-requested-with': 'XMLHttpRequest', accept: req.headers.get('accept') ?? '*/*', 'user-agent': 'spoje-web (+https://spoje-sk.netlify.app)' }, signal: AbortSignal.timeout(15000) });
+		r = await fetch(target, { headers: { 'x-requested-with': 'XMLHttpRequest', accept: req.headers.get('accept') ?? '*/*', 'user-agent': 'spoje-web (+https://slovaktransit.xyz)' }, signal: AbortSignal.timeout(15000) });
 	} catch {
 		return new Response('upstream unreachable', { status: 502, headers: { 'cache-control': 'no-store' } });
 	}

@@ -1,6 +1,6 @@
-# [spoje-sk.netlify.app](https://spoje-sk.netlify.app)
+# [slovaktransit.xyz](https://slovaktransit.xyz)
 
-## Open the app in your browser: **[spoje-sk.netlify.app](https://spoje-sk.netlify.app)**
+## Open the app in your browser: **[slovaktransit.xyz](https://slovaktransit.xyz)**
 
 Apps for Android and Windows: **[latest release](https://github.com/xxyzaxis/Tranport-Application-SLK/releases/latest)**
 

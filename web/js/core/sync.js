@@ -1,7 +1,7 @@
 import { store } from './store.js';
 import { inBrowser, logDebug } from './api.js';
 
-export const SITE = 'https://spoje-sk.netlify.app';
+export const SITE = 'https://slovaktransit.xyz';
 const BASE = inBrowser ? '' : SITE;
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const LOCAL_ONLY = ['Debug', 'LocationAsked'];
