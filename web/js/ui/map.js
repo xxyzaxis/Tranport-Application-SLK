@@ -431,9 +431,9 @@ function addLayers() {
 		'circle-stroke-width': 2.2,
 	} });
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
-	map.addLayer({ id: 'major', type: 'symbol', source: 'major', layout: {
+	map.addLayer({ id: 'major', type: 'symbol', source: 'major', maxzoom: 15.6, layout: {
 		'icon-image': ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 12.5, 0.6, 13.5, 0.85, 15, 1.15, 17, 1.4],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 12.5, 0.6, 13.5, 0.85, 15, 0.95],
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['-', 0, ['get', 'rank']],
 		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'fav'], 1], ['get', 'name'], ''], 11.5, ['get', 'name']],
@@ -443,7 +443,7 @@ function addLayers() {
 		'text-offset': ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
 		'text-optional': true,
 		'text-max-width': 9,
-	}, paint: { 'text-color': dark ? '#fff' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, .35] } });
+	}, paint: { 'text-color': dark ? '#fff' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.3, 1, 15.5, 0], 'text-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.5, 0] } });
 	map.addLayer({ id: 'alerts', type: 'symbol', source: 'alerts', layout: {
 		'icon-image': 'alert-pin',
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 14, 0.9, 17, 1.1],
@@ -771,9 +771,9 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			map.on('click', 'vehicles', vehicleClick);
 			map.on('click', 'vehicle-dots', vehicleClick);
 			const under = (e, layer) => map.getLayer(layer) && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: [layer] }).length > 0;
-			map.on('click', 'stops', (e) => !handlers.point && !under(e, 'major') && handlers.stop?.(e.features[0].properties.id));
+			map.on('click', 'stops', (e) => !handlers.point && (map.getZoom() >= 14 || !under(e, 'major')) && handlers.stop?.(e.features[0].properties.id));
 			map.on('click', 'alerts', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
-			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && handlers.stop?.(e.features[0].properties.id));
+			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && !(map.getZoom() >= 14 && under(e, 'stops')) && handlers.stop?.(e.features[0].properties.id));
 			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'major', 'alerts']) {
 				map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));

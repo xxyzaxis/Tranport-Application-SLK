@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.4.2
+
+### Improved
+- Tapping a small stop next to a big station opens that stop, not the whole station.
+- The big station marker fades out as you zoom in, so the stops and platforms underneath are easy to see and tap. Stops keep their size.
+
 ## v2.4.1
 
 ### New
