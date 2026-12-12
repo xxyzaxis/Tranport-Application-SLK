@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.2.1
+
+### Fixed
+- Direction arrows on Žilina buses pointed backwards. They now point where the bus is going.
+
+### Improved
+- Major stops are small when zoomed out and grow as you zoom in, so they no longer cover the city view.
+
 ## v2.2.0
 
 ### New

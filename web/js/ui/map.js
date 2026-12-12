@@ -300,14 +300,14 @@ function addLayers() {
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
 	map.addLayer({ id: 'major', type: 'symbol', source: 'major', layout: {
 		'icon-image': ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.8, 13, 1.15, 16, 1.4],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 12.5, 0.6, 13.5, 0.85, 15, 1.15, 17, 1.4],
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['-', 0, ['get', 'rank']],
 		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'fav'], 1], ['get', 'name'], ''], 11.5, ['get', 'name']],
 		'text-font': ['Noto Sans Bold'],
-		'text-size': ['interpolate', ['linear'], ['zoom'], 11, 12.5, 15, 15],
+		'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 13.5, 12.5, 16, 15],
 		'text-anchor': 'top',
-		'text-offset': [0, 1.45],
+		'text-offset': ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
 		'text-optional': true,
 		'text-max-width': 9,
 	}, paint: { 'text-color': dark ? '#fff' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, .35] } });

@@ -614,7 +614,7 @@ pub fn vehicle_feed(rows: &[Vec<Value>], ts: u64) -> FeedMessage {
 			None
 		};
 		let seq = if running { Some(i(&d[6])).filter(|&s| s > 0) } else if layover { Some(1) } else { None };
-		let bearing = d.get(27).map(f).filter(|&b| b >= 0.0);
+		let bearing = d.get(27).map(f).filter(|&b| b >= 0.0).map(|b| (b + 180.0) % 360.0);
 		let codes = st(&d[24]);
 		let features: Vec<&'static str> = [("N", "low-floor"), ("K", "air-conditioning"), ("B", "ticket-machine")].iter().filter(|(c, _)| codes.split(',').any(|x| x.trim() == *c)).map(|(_, f)| *f).collect();
 		let then_line = st(&d[19]);
@@ -748,6 +748,7 @@ mod tests {
 		assert_eq!(wait.trip.start_time.as_deref(), Some("18:42:00"));
 		assert_eq!(wait.delay, Some(0));
 		assert_eq!(feed.vehicles[1].bearing, None);
+		assert_eq!(feed.vehicles[0].bearing.map(|b| b.round()), Some(290.0));
 		assert_eq!(feed.vehicles[0].features, vec!["low-floor", "air-conditioning"]);
 		assert_eq!(feed.vehicles[0].continues_as.as_deref(), Some("5 → Hálkova"));
 	}
