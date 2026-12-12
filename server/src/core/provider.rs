@@ -1045,6 +1045,7 @@ impl Provider {
 			vehicle_id: vid,
 			features: v.features.clone(),
 			continues_as: v.continues_as.clone(),
+			stop_seq: if ti.is_some() && self.def.rt_by_start { v.seq } else { None },
 		}
 	}
 
@@ -1116,6 +1117,7 @@ impl Provider {
 			vehicle_id: None,
 			features: vec![],
 			continues_as: None,
+			stop_seq: None,
 		})
 	}
 

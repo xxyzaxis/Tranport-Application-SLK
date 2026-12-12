@@ -10,9 +10,24 @@ import { addWatch, removeWatch, findWatch } from './notify.js';
 import { stopHash, mapFeed } from './shared.js';
 import { usableIds, provider } from '../core/catalog.js';
 
+function meters(a, b, c, d) {
+	const k = Math.PI / 180;
+	const x = (d - b) * k * Math.cos(((a + c) / 2) * k);
+	const y = (c - a) * k;
+	return Math.sqrt(x * x + y * y) * 6371000;
+}
+
 export function position(trip) {
 	const t0 = nowSec();
 	const stops = trip.Stops;
+	const v = trip.Vehicle;
+	if (v?.Kind === 'live' && v.StopSeq != null) {
+		const idx = stops.findIndex((s) => s.Seq === v.StopSeq);
+		if (idx >= 0) {
+			const atStop = meters(v.Lat, v.Lon, stops[idx].Lat, stops[idx].Lon) < 60;
+			return { Passed: idx, AtStop: atStop, Next: Math.min(stops.length - 1, idx + 1), Done: idx === stops.length - 1 && !atStop };
+		}
+	}
 	let idx = -1;
 	for (let i = 0; i < stops.length; i++) {
 		const dep = stops[i].PredDep ?? stops[i].Dep;

@@ -127,6 +127,8 @@ pub struct VehicleDto {
 	pub features: Vec<&'static str>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub continues_as: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub stop_seq: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
