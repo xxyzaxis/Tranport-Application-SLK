@@ -351,7 +351,7 @@ async fn vehicles(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let providers = reg.select(&ids(q, "providers"), category(q));
 	let estimated = q.get("estimated").map(|v| v == "1").unwrap_or(false);
 	let area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]);
-	let est = estimated && area < 0.5;
+	let est = estimated && area < 25.0;
 	let usable: Vec<Arc<Provider>> = providers.into_iter().filter(|p| p.rt_vp.is_some() || est).collect();
 	let (list, errors) = settle(&usable, |p| async move { p.vehicles(bbox, est, 1500).await }).await;
 	let any_live = list.iter().any(|v| v.kind == "live");

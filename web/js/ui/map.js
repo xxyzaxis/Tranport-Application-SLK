@@ -262,18 +262,18 @@ function addLayers() {
 	} });
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
 	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#0a84ff', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
-	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 11, paint: {
+	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 10, paint: {
 		'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 3, 11, 5],
 		'circle-color': ['case', ['==', ['get', 'live'], 1], ['get', 'color'], bg],
 		'circle-stroke-color': ['case', ['==', ['get', 'late'], 1], '#ff3b30', ['==', ['get', 'live'], 1], bg, ['get', 'color']],
 		'circle-stroke-width': ['case', ['==', ['get', 'late'], 1], 2.5, ['==', ['get', 'live'], 1], 1.2, 2],
 	} });
 	const lateFilter = ['==', ['get', 'late'], 1];
-	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 11, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
-	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 11, filter: lateFilter, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 17, 15, 21], 'circle-color': 'rgba(255,59,48,.15)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3 } });
-	map.addLayer({ id: 'vehicles', type: 'symbol', source: 'vehicles', minzoom: 11, layout: {
+	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
+	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 17, 15, 21], 'circle-color': 'rgba(255,59,48,.15)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3 } });
+	map.addLayer({ id: 'vehicles', type: 'symbol', source: 'vehicles', minzoom: 10, layout: {
 		'icon-image': ['concat', 'v|', ['get', 'mode'], '|', ['case', ['==', ['get', 'live'], 1], 'l', 'e'], '|', dark ? 'd' : 'l', '|', ['get', 'color']],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 15, 1],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.65, 15, 1],
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
 		'text-field': prefs.Labels ? ['get', 'label'] : '',
@@ -480,7 +480,7 @@ function push() {
 	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
 	map.getSource('stops').setData(fc(data.stops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0 } }))));
 	map.getSource('route').setData(routeFeatures(data.route));
-	map.getSource('lines')?.setData(fc(data.lines.map((l) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.Shape.map(([a, b]) => [b, a]) }, properties: { color: l.Color, k: l.K } }))));
+	map.getSource('lines')?.setData(data.lines.length && data.linesFc ? data.linesFc : fc([]));
 	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
 	map.getSource('me').setData(data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
@@ -603,8 +603,61 @@ export function setStops(list) {
 	push();
 }
 
+function bandFeatures(lines) {
+	const step = 0.00018;
+	const dense = lines.map((l) => {
+		const pts = [];
+		const s = l.Shape;
+		for (let i = 0; i < s.length; i++) {
+			const [a, b] = s[i];
+			if (i) {
+				const [pa, pb] = s[i - 1];
+				const n = Math.min(400, Math.floor(Math.hypot(a - pa, (b - pb) * .65) / (step * .7)));
+				for (let j = 1; j < n; j++) pts.push([pa + (a - pa) * j / n, pb + (b - pb) * j / n]);
+			}
+			pts.push([a, b]);
+		}
+		return pts;
+	});
+	const grid = new Map();
+	dense.forEach((pts, li) => {
+		for (const [a, b] of pts) {
+			const key = `${Math.round(a / step)}|${Math.round(b / step)}`;
+			let set = grid.get(key);
+			if (!set) grid.set(key, (set = new Set()));
+			set.add(li);
+		}
+	});
+	const shared = (a, b) => {
+		const ra = Math.round(a / step), rb = Math.round(b / step);
+		const set = new Set();
+		for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (const li of grid.get(`${ra + x}|${rb + y}`) ?? []) set.add(li);
+		return [...set].sort((p, q) => p - q);
+	};
+	const out = [];
+	dense.forEach((pts, li) => {
+		const raw = pts.map(([a, b]) => {
+			const s = shared(a, b);
+			return s.indexOf(li) - (s.length - 1) / 2;
+		});
+		const ks = raw.map((_, i) => {
+			const w = raw.slice(Math.max(0, i - 4), i + 5).sort((p, q) => p - q);
+			return w[w.length >> 1];
+		});
+		let start = 0;
+		for (let i = 1; i <= pts.length; i++) {
+			if (i < pts.length && ks[i] === ks[start]) continue;
+			const seg = pts.slice(start, Math.min(i + 1, pts.length));
+			if (seg.length > 1) out.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: seg.map(([a, b]) => [b, a]) }, properties: { color: lines[li].Color, k: ks[start] } });
+			start = i;
+		}
+	});
+	return fc(out);
+}
+
 export function setLines(list) {
-	data.lines = list.filter((l) => l.Shape?.length > 1);
+	data.lines = list.filter((l) => l.Shape?.length > 1).sort((a, b) => (a.K ?? 0) - (b.K ?? 0));
+	data.linesFc = bandFeatures(data.lines);
 	push();
 }
 

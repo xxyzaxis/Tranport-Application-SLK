@@ -107,7 +107,7 @@ export function vehicleItem(v) {
 	return { Key: v.Trip ? `${v.Provider}|${v.Trip}` : v.Id, Id: v.Trip ? `${v.Provider}|${v.Trip}` : '', Lat: v.Lat, Lon: v.Lon, Bearing: v.Bearing, Kind: v.Kind, Mode: mode, Color: vehicleColor(mode, v.Line?.Color, provider(v.Provider)?.Color, v.Line?.Name), Features: v.Features ?? [], VehicleNo: v.Label, Label: v.Line?.Name ?? '', Headsign: v.Headsign, Delay: v.Delay, NextStop: v.NextStop };
 }
 
-export function mapFeed(providerIds, { category, estimatedZoom = 14, liveOnly = false, withStops = true, only = null } = {}) {
+export function mapFeed(providerIds, { category, liveOnly = false, withStops = true, only = null } = {}) {
 	const rail = usableIds('rail').filter((id) => provider(id)?.Capabilities.VehiclePositions);
 	providerIds = [...new Set([...providerIds, ...rail])];
 	if (!providerIds.length) return () => {};
@@ -131,7 +131,7 @@ export function mapFeed(providerIds, { category, estimatedZoom = 14, liveOnly = 
 	};
 	const task = new LiveTask(async (signal) => {
 		const b = bounds();
-		const est = canEstimate && zoom() >= estimatedZoom;
+		const est = canEstimate;
 		if (!b || (!live.length && !est)) {
 			setVehicles([]);
 			return 60;

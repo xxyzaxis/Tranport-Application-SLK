@@ -170,7 +170,7 @@ export function mount(el, args, ctx) {
 
 	if (!lastPosition() && c) whenMap().then(() => flyTo(c.Lat, c.Lon, 13));
 
-	let feedStop = mapFeed(scope(), { category: null, estimatedZoom: category === 'regional' ? 13 : 14 });
+	let feedStop = mapFeed(scope(), { category: null });
 	on('stop', (id) => ctx.go(stopHash([id])));
 	on('vehicle', (id) => {
 		if (!id) return;
@@ -183,7 +183,7 @@ export function mount(el, args, ctx) {
 		disTask.Now();
 		nearbyTask?.Now();
 		feedStop();
-		feedStop = mapFeed(scope(), { estimatedZoom: category === 'regional' ? 13 : 14 });
+		feedStop = mapFeed(scope(), {});
 	}
 
 	return () => {

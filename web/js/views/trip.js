@@ -180,7 +180,7 @@ export function mount(el, args, ctx) {
 	}, { interval: 20, min: 8 });
 	const tick = setInterval(() => document.visibilityState === 'visible' && render(), 15000);
 	const off = store.On('tracked', () => render());
-	const feed = mapFeed([prov], { estimatedZoom: 13, withStops: false, only: (x) => !!data && x.Provider === prov && x.Line?.Id === data.Line.Id && x.Trip !== ref });
+	const feed = mapFeed([prov], { withStops: false, only: (x) => !!data && x.Provider === prov && x.Line?.Id === data.Line.Id && x.Trip !== ref });
 	on('vehicle', (id) => {
 		if (!id) return;
 		const [p, r] = id.split('|');
