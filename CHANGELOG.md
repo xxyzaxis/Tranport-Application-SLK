@@ -6,6 +6,7 @@
 - Direction arrows on Žilina buses pointed backwards. They now point where the bus is going.
 
 ### Improved
+- Android: every version from now on installs over the previous one, and "Update" downloads the right APK for your icon. If you installed 2.2.0 or older on Android, uninstall it once before installing 2.2.1.
 - Major stops are small when zoomed out and grow as you zoom in, so they no longer cover the city view.
 
 ## v2.2.0

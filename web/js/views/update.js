@@ -45,9 +45,12 @@ function openExternal(url) {
 	window.open(url, '_blank', 'noopener');
 }
 
-function downloadUrl(rel) {
-	const android = /Android/i.test(navigator.userAgent);
-	if (android) return rel.Url;
+async function downloadUrl(rel) {
+	if (/Android/i.test(navigator.userAgent)) {
+		const variant = await fetch('/variant.txt').then((r) => (r.ok ? r.text() : ''), () => '');
+		const name = `Spoje-android-${/^(light|dark|blue|indigo)$/.test(variant.trim()) ? variant.trim() : 'light'}.apk`;
+		return rel.Assets.find((a) => a.Name === name)?.Url ?? rel.Url;
+	}
 	return rel.Assets.find((a) => a.Name === 'Spoje-Setup.exe')?.Url ?? rel.Url;
 }
 
@@ -66,8 +69,8 @@ export function showUpdate(rel) {
 	const wrap = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('UpdateTitle', { v: rel.Version }), onclick: (e) => e.target === wrap && close() },
 		h('div', null,
 			h('div', { class: 'upd-head' }, h('img', { src: '/icons/icon.svg', alt: '', width: 48, height: 48 }), h('div', null, h('h2', null, t('UpdateTitle', { v: rel.Version })), h('div', { class: 'upd-sub' }, t('UpdateSub', { v: APP_VERSION })))),
-			h('button', { class: 'btn', type: 'button', onclick: () => {
-				openExternal(downloadUrl(rel));
+			h('button', { class: 'btn', type: 'button', onclick: async () => {
+				openExternal(await downloadUrl(rel));
 				close();
 			} }, icon('down'), t('UpdateNow')),
 			more,

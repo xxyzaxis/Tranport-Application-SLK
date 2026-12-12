@@ -93,6 +93,7 @@ jobs:
           BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
           mkdir -p ../out
           for v in light dark blue indigo; do
+            printf '%s' "$v" > ../web/variant.txt
             npx tauri icon "icons-src/$v.svg"
             npx tauri android build --apk
             APK=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-release-unsigned.apk' | head -n 1)
