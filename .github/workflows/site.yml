@@ -1,0 +1,47 @@
+name: site
+
+on:
+  push:
+    branches: [main]
+    paths: ['web/**', 'engine/**', 'server/**', 'site/**', 'scripts/site.js', '.github/workflows/site.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site
+  cancel-in-progress: true
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - name: Fallback timetables
+        run: |
+          mkdir -p data
+          for f in dpmz.zip zssk-0.zip zssk-1.zip; do
+            curl -fsSL -o "data/$f" "https://raw.githubusercontent.com/${{ github.repository }}/data/$f" || rm -f "data/$f"
+          done
+      - name: Build website
+        run: node scripts/site.js out --data
+      - name: Publish to the site branch
+        run: |
+          cd out
+          git init -q -b site
+          git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Website ${GITHUB_SHA::7}"
+          git push -fq "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" site
