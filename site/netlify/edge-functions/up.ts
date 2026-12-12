@@ -4,8 +4,8 @@ const HOSTS: Record<string, string> = {
 };
 
 const RULES: [RegExp, number][] = [
-	[/^\/up\/jbb\/gtfs\/zsr\/(VehiclePositions|TripUpdates|Alerts)$/, 15],
-	[/^\/up\/mybus\/Home\/CNR_GetVehicles$/, 10],
+	[/^\/up\/jbb\/gtfs\/zsr\/(VehiclePositions|TripUpdates|Alerts)$/, 10],
+	[/^\/up\/mybus\/Home\/CNR_GetVehicles$/, 5],
 	[/^\/up\/mybus\/Home\/GetRouteList$/, 3600],
 	[/^\/up\/mybus\/Home\/GetDispatcherMessages$/, 120],
 ];
@@ -39,7 +39,8 @@ export default async (req: Request): Promise<Response> => {
 	}
 	const ttl = rule[1];
 	const headers = new Headers({ 'content-type': r.headers.get('content-type') ?? 'application/octet-stream', 'cache-control': 'public, max-age=0, must-revalidate' });
-	if (r.ok) headers.set('netlify-cdn-cache-control', `public, s-maxage=${ttl}, stale-while-revalidate=${ttl}, durable`);
+	headers.set('netlify-vary', 'query');
+	if (r.ok) headers.set('netlify-cdn-cache-control', ttl > 60 ? `public, s-maxage=${ttl}, stale-while-revalidate=${ttl}, durable` : `public, s-maxage=${ttl}, durable`);
 	else headers.set('netlify-cdn-cache-control', 'no-store');
 	return new Response(await r.arrayBuffer(), { status: r.status, headers });
 };

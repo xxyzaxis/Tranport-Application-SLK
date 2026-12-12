@@ -1,4 +1,5 @@
 import { store } from './store.js';
+import { haptic } from './haptic.js';
 
 let watchId = null;
 let watchers = 0;
@@ -24,6 +25,7 @@ export function requestPosition({ timeout = 10000 } = {}) {
 		navigator.geolocation.getCurrentPosition((pos) => {
 			const p = { Lat: pos.coords.latitude, Lon: pos.coords.longitude, Acc: pos.coords.accuracy, At: Date.now() };
 			store.Set('position', p);
+			haptic('location');
 			resolve(p);
 		}, reject, { enableHighAccuracy: false, timeout, maximumAge: 60000 });
 	});
@@ -38,6 +40,7 @@ export function watchPosition(fn) {
 			const p = { Lat: pos.coords.latitude, Lon: pos.coords.longitude, Acc: pos.coords.accuracy, At: Date.now() };
 			store.Set('position', p);
 			const moved = !prev || Math.abs(prev.Lat - p.Lat) + Math.abs(prev.Lon - p.Lon) > .0015;
+			if (moved) haptic('location');
 			for (const s of subs) s(p, moved);
 		}, () => {}, { enableHighAccuracy: false, maximumAge: 30000, timeout: 20000 });
 	}

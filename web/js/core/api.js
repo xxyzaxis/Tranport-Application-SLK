@@ -23,6 +23,38 @@ function withTimeout(signal, ms) {
 
 export const inBrowser = document.querySelector('meta[name="spoje-engine"]')?.content === 'browser';
 
+export const debug = { On: false, Log: [], Vehicles: null };
+
+export function logDebug(entry) {
+	if (!debug.On) return;
+	debug.Log.unshift({ At: Date.now(), ...entry });
+	if (debug.Log.length > 400) debug.Log.length = 400;
+	dispatchEvent(new CustomEvent('debug'));
+}
+
+export function setDebug(on) {
+	debug.On = on;
+	worker?.postMessage({ debug: on });
+	if (!on) debug.Log.length = 0;
+}
+
+function summarize(path, data) {
+	const parts = [];
+	if (Array.isArray(data?.Vehicles)) {
+		const by = {};
+		for (const v of data.Vehicles) {
+			const k = by[v.Provider] ??= { live: 0, estimated: 0, scheduled: 0 };
+			k[v.Kind] = (k[v.Kind] ?? 0) + 1;
+		}
+		debug.Vehicles = { At: Date.now(), By: by, Live: data.Live ?? [] };
+		parts.push(Object.entries(by).map(([p, c]) => `${p}: ${c.live} live, ${c.estimated} est`).join('; ') || '0 vehicles');
+	}
+	for (const k of ['Items', 'Places', 'Stops', 'Lines', 'Trips', 'Journeys']) if (Array.isArray(data?.[k])) parts.push(`${data[k].length} ${k.toLowerCase()}`);
+	if (data?.Refresh) parts.push(`next in ${data.Refresh}s`);
+	const errors = (data?.Errors ?? []).map((e) => `${e.Provider}: ${e.Error}`);
+	return { Note: parts.join(' · '), Errors: errors };
+}
+
 let worker = null;
 let seq = 0;
 const waiting = new Map();
@@ -35,7 +67,9 @@ function reset() {
 function engine() {
 	if (worker) return worker;
 	worker = new Worker('/engine/worker.js', { type: 'module' });
+	if (debug.On) worker.postMessage({ debug: true });
 	worker.onmessage = (e) => {
+		if (e.data.log) return logDebug({ Kind: 'upstream', ...e.data.log });
 		const w = waiting.get(e.data.id);
 		waiting.delete(e.data.id);
 		w?.resolve(e.data);
@@ -75,7 +109,7 @@ function local(url, signal) {
 	});
 }
 
-export async function api(path, { signal, ttl = 0, params } = {}) {
+export async function api(path, { signal, ttl = 0, params, quiet = false } = {}) {
 	let url = path;
 	if (params) {
 		const q = new URLSearchParams();
@@ -85,12 +119,17 @@ export async function api(path, { signal, ttl = 0, params } = {}) {
 	}
 	if (ttl) {
 		const hit = memo.get(url);
-		if (hit && hit.Exp > Date.now()) return hit.Value;
+		if (hit && hit.Exp > Date.now()) {
+			if (!quiet) logDebug({ Kind: 'memory', Url: url, Status: 200, Ms: 0, Note: 'answered from this page’s memory' });
+			return hit.Value;
+		}
 	}
+	const started = performance.now();
 	let res;
 	try {
 		res = inBrowser ? await local(url, signal) : await fetch(url, { signal: withTimeout(signal, 20000), headers: { accept: 'application/json' } });
 	} catch (e) {
+		if (!quiet) logDebug({ Kind: 'api', Url: url, Status: 0, Ms: Math.round(performance.now() - started), Errors: [signal?.aborted ? 'cancelled (view changed)' : String(e?.message ?? e)] });
 		if (signal?.aborted) throw e;
 		report(!navigator.onLine ? 'offline' : e?.name === 'TimeoutError' ? 'slow' : 'server');
 		if (e?.name === 'TimeoutError') throw new ApiError('timeout');
@@ -99,10 +138,12 @@ export async function api(path, { signal, ttl = 0, params } = {}) {
 	if (!res.ok) {
 		let body = null;
 		try { body = await res.json(); } catch {}
+		if (!quiet) logDebug({ Kind: 'api', Url: url, Status: res.status, Ms: Math.round(performance.now() - started), Errors: [body?.Message ?? `HTTP ${res.status}`] });
 		if (res.status >= 500 || res.status === 404 && !body) report('server-error');
 		throw new ApiError(body?.Message ?? `HTTP ${res.status}`);
 	}
 	const data = await res.json();
+	if (debug.On && !quiet) logDebug({ Kind: 'api', Url: url, Status: res.status, Ms: Math.round(performance.now() - started), ...summarize(path, data) });
 	const cachedAt = res.headers.get('x-cached-at');
 	if (cachedAt) {
 		Object.defineProperty(data, '$Stale', { value: +cachedAt, enumerable: false });

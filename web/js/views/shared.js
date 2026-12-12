@@ -5,7 +5,8 @@ import { badge } from '../ui/components.js';
 import { store } from '../core/store.js';
 import { provider, usableIds } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
-import { setVehicles, setStops, on, bounds, zoom, vehicleColor } from '../ui/map.js';
+import { track, motion } from '../core/motion.js';
+import { setVehicles, setStops, setMajor, on, bounds, zoom, vehicleColor } from '../ui/map.js';
 
 export function favoriteStop(ids) {
 	const key = ids.slice().sort().join(',');
@@ -69,6 +70,33 @@ export function addRecentPlace(place) {
 	});
 }
 
+export function majorFeed(providerIds) {
+	let major = [];
+	let alive = true;
+	const draw = () => {
+		if (!alive) return;
+		const favs = store.Get('favorites').Stops.filter((f) => Number.isFinite(f.Lat) && Number.isFinite(f.Lon));
+		const favKeys = new Set(favs.map((f) => f.Ids.slice().sort().join(',')));
+		const near = (a, b) => Math.abs(a.Lat - b.Lat) < .002 && Math.abs(a.Lon - b.Lon) < .003;
+		const list = [
+			...favs.map((f) => ({ Name: f.Name, Lat: f.Lat, Lon: f.Lon, Ids: f.Ids, Fav: true })),
+			...major.filter((m) => !favKeys.has(m.Ids.slice().sort().join(',')) && !favs.some((f) => f.Name === m.Name && near(f, m))),
+		];
+		setMajor(list);
+	};
+	api('/api/stops/major', { ttl: 3600000, params: { providers: providerIds } }).then((r) => {
+		major = r.Stops ?? [];
+		draw();
+	}, () => {});
+	draw();
+	const off = store.On('favorites', draw);
+	return () => {
+		alive = false;
+		off();
+		setMajor([]);
+	};
+}
+
 export function stopHash(ids) {
 	return 'stop/' + encodeURIComponent(ids.join(','));
 }
@@ -102,9 +130,16 @@ export function stopsFeed(providerIds) {
 	};
 }
 
+export function motionKey(v) {
+	return `${v.Provider}:${v.Label || v.Id || v.Trip}`;
+}
+
 export function vehicleItem(v) {
 	const mode = v.Line?.Mode ?? 'bus';
-	return { Key: v.Trip ? `${v.Provider}|${v.Trip}` : v.Id, Id: v.Trip ? `${v.Provider}|${v.Trip}` : '', Lat: v.Lat, Lon: v.Lon, Bearing: v.Bearing, Kind: v.Kind, Mode: mode, Color: vehicleColor(mode, v.Line?.Color, provider(v.Provider)?.Color, v.Line?.Name), Features: v.Features ?? [], VehicleNo: v.Label, Label: v.Line?.Name ?? '', Headsign: v.Headsign, Delay: v.Delay, NextStop: v.NextStop };
+	const mk = motionKey(v);
+	if (v.Kind === 'live') track(mk, v.Lat, v.Lon, v.Ts, { Delay: v.Delay });
+	const m = v.Kind === 'live' ? motion(mk) : null;
+	return { Heading: Number.isFinite(v.Bearing) ? v.Bearing : m?.Heading ?? null, Key: v.Trip ? `${v.Provider}|${v.Trip}` : v.Id, Id: v.Trip ? `${v.Provider}|${v.Trip}` : '', Lat: v.Lat, Lon: v.Lon, Bearing: v.Bearing, Kind: v.Kind, Mode: mode, Color: vehicleColor(mode, v.Line?.Color, provider(v.Provider)?.Color, v.Line?.Name), Features: v.Features ?? [], VehicleNo: v.Label, Label: v.Line?.Name ?? '', Headsign: v.Headsign, Delay: v.Delay, NextStop: v.NextStop };
 }
 
 export function mapFeed(providerIds, { category, liveOnly = false, withStops = true, only = null } = {}) {
@@ -145,8 +180,10 @@ export function mapFeed(providerIds, { category, liveOnly = false, withStops = t
 		loadStops();
 	});
 	loadStops();
+	const stopMajor = withStops ? majorFeed(providerIds) : () => {};
 	return () => {
 		task.Stop();
+		stopMajor();
 		on('move', null);
 		setVehicles([]);
 		setStops([]);

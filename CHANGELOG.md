@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.2.0
+
+### New
+- Website at [spoje-sk.netlify.app](https://spoje-sk.netlify.app): the whole app runs in your browser, no installation needed.
+- Sync across devices: create a private code in Settings, then type it or scan its QR code on another phone or computer to keep your favorites and settings in sync.
+- Major stops and stations are always visible on the map as blue squares with their names, and your favorite stops as yellow stars.
+- Every bus, trolleybus and train shows a small arrow with its direction of travel.
+- Details mode: speed, heading, distance traveled, GPS interval, delay changes and distance to the next stop on the vehicle card.
+- Vibration on phones when your location is found, when a tracked vehicle updates and when something important happens, such as arriving at your stop or a growing delay.
+- Debug mode in Settings shows every request the app makes and the state of live data.
+- Russian language.
+
+### Improved
+- Only real GPS positions are shown by default. Timetable estimates are off and can be turned on in Settings.
+- Live positions are fresher: the app waits for the newest data instead of showing the previous update.
+- Buses and trams show at every zoom level, not only up close.
+- Route lines at a stop share the road evenly and rejoin the middle of the street when they separate.
+- A selected vehicle is no longer drawn twice.
+
 ## v2.1.0
 
 ### New

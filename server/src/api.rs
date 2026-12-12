@@ -294,6 +294,20 @@ async fn stops_box(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	cached(&json!({ "Stops": list }), "public, max-age=600")
 }
 
+async fn major(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
+	let providers = reg.select(&ids(q, "providers"), category(q));
+	let (stops, errors) = settle(&providers, |p| async move {
+		let n = match p.def.category {
+			"rail" => 30,
+			"regional" => 8,
+			_ => 22,
+		};
+		p.major(n).await
+	})
+	.await;
+	cached(&json!({ "Stops": stops, "Errors": errors }), "public, max-age=3600")
+}
+
 async fn departures(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let stops = ids(q, "stops");
 	if stops.is_empty() {
@@ -428,6 +442,7 @@ pub async fn handle(reg: &Arc<Registry>, path: &str, q: &Query) -> Result<Reply,
 		["stops", "nearby"] => nearby(reg, q).await,
 		["stops", "search"] => search(reg, q).await,
 		["stops", "box"] => stops_box(reg, q).await,
+		["stops", "major"] => major(reg, q).await,
 		["departures"] => departures(reg, q).await,
 		["timetable"] => timetable(reg, q).await,
 		["trips", "search"] => trips_search(reg, q).await,
@@ -438,6 +453,7 @@ pub async fn handle(reg: &Arc<Registry>, path: &str, q: &Query) -> Result<Reply,
 		["lines", provider, route] => line(reg, provider, route).await,
 		["plan"] => plan_route(reg, q).await,
 		["push", "key"] => reply(&json!({ "Key": null })),
+		["debug"] => reply(&json!({ "Upstream": crate::rt::notes(num(q, "since").unwrap_or(0.0) as u64), "Time": crate::util::time::now_ms() })),
 		_ => Err(fail(404, "not-found")),
 	}
 }

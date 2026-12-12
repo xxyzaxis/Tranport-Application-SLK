@@ -5,6 +5,7 @@ import { store } from '../core/store.js';
 import { LiveTask } from '../core/live.js';
 import { hm, nowSec, delayText } from '../core/format.js';
 import { badge } from '../ui/components.js';
+import { haptic } from '../core/haptic.js';
 
 export function startTracker(go) {
 	const el = document.getElementById('tracker');
@@ -17,9 +18,12 @@ export function startTracker(go) {
 		patch(el);
 	}
 
-	function start(tr) {
+	const alerted = { Key: null, Arrive: false, Delay: 0, Ts: null };
+
+	function start(tr, quiet = false) {
 		stop();
 		if (!tr) return;
+		if (!quiet) haptic('select');
 		el.hidden = false;
 		task = new LiveTask(async (signal) => {
 			const t0 = nowSec();
@@ -49,6 +53,18 @@ export function startTracker(go) {
 			const progress = boarding ? 0 : Math.min(100, Math.max(0, (t0 - (stops[fromIdx].PredDep ?? stops[fromIdx].Dep)) / total * 100));
 			const remaining = Math.max(0, toIdx - next);
 			const delay = stops[next]?.Delay;
+			const key = `${leg.Trip}|${toIdx}`;
+			if (alerted.Key !== key) Object.assign(alerted, { Key: key, Arrive: false, Delay: delay ?? 0, Ts: null });
+			if (!boarding && remaining <= 1 && !alerted.Arrive) {
+				alerted.Arrive = true;
+				haptic('arrive');
+			} else if ((delay ?? 0) - alerted.Delay >= 180) {
+				alerted.Delay = delay;
+				haptic('important');
+			} else if (trip.Vehicle?.Kind === 'live' && alerted.Ts && trip.Vehicle.Ts !== alerted.Ts) {
+				haptic('tick');
+			}
+			alerted.Ts = trip.Vehicle?.Ts ?? alerted.Ts;
 			const line1 = boarding
 				? `${stops[fromIdx].Name} · ${hm(stops[fromIdx].PredDep ?? stops[fromIdx].Dep)}`
 				: `${t('NextStop')}: ${stops[next].Name} · ${hm(stops[next].PredArr ?? stops[next].Arr)}`;
@@ -62,6 +78,6 @@ export function startTracker(go) {
 		}, { interval: 30, min: 10 });
 	}
 
-	store.On('tracked', start);
-	start(store.Get('tracked'));
+	store.On('tracked', (v) => start(v));
+	start(store.Get('tracked'), true);
 }

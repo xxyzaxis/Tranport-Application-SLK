@@ -26,6 +26,9 @@ export function mount(el, args, ctx) {
 
 		patch(el,
 			topBar({ title: t('Settings'), back: ctx.back }),
+			section(t('Sync'), h('div', null,
+				h('a', { class: 'row', href: '#sync', style: { textDecoration: 'none', color: 'inherit' } }, icon('sync'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('Sync')), h('span', { class: 't2' }, store.Get('sync')?.Code ? `${t('SyncOn')} · ${store.Get('sync').Code.slice(0, 4)}-…` : t('SyncSub'))), icon('chev', 's')),
+			)),
 			section(t('CityAndProviders'), h('div', null,
 				selRow(t('City'), s.City, catalog.Cities.map((c) => [c.Id, c.Name]), (v) => {
 					const c = catalog.Cities.find((x) => x.Id === v);
@@ -79,6 +82,9 @@ export function mount(el, args, ctx) {
 			section(t('Refresh'), h('div', null,
 				selRow(t('Refresh'), s.Refresh, [['auto', t('RefreshAuto')], ['saver', t('RefreshSaver')], ['fast', t('RefreshFast')]], (v) => store.Update('settings', (x) => { x.Refresh = v; })),
 				tgRow(t('ShowEstimated'), t('LegendEst'), s.ShowEstimated, (v) => store.Update('settings', (x) => { x.ShowEstimated = v; })),
+				tgRow(t('ExtraMode'), t('ExtraModeSub'), !!s.Extra, (v) => store.Update('settings', (x) => { x.Extra = v; })),
+				'vibrate' in navigator ? tgRow(t('Vibration'), t('VibrationSub'), s.Vibrate !== false, (v) => store.Update('settings', (x) => { x.Vibrate = v; })) : null,
+				tgRow(t('Debug'), t('DebugSub'), !!s.Debug, (v) => store.Update('settings', (x) => { x.Debug = v; })),
 			)),
 			section(t('ManageFavorites'), h('div', null,
 				fav.Stops.map((f) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name)), h('button', { class: 'ib', 'aria-label': 'Remove', onclick: () => { store.Update('favorites', (x) => { x.Stops = x.Stops.filter((y) => y.Ids.join() !== f.Ids.join()); }); draw(); } }, icon('trash')))),

@@ -53,6 +53,21 @@ function vehicleImage(id) {
 	return g.getImageData(0, 0, 72, 72);
 }
 
+function arrowImage() {
+	const c = document.createElement('canvas');
+	c.width = c.height = 112;
+	const g = c.getContext('2d');
+	g.beginPath();
+	g.moveTo(56, 6);
+	g.lineTo(71, 24);
+	g.lineTo(56, 18);
+	g.lineTo(41, 24);
+	g.closePath();
+	g.fillStyle = '#000';
+	g.fill();
+	return g.getImageData(0, 0, 112, 112);
+}
+
 const PALETTE = { bus: '#0a84ff', trolleybus: '#00a99d', tram: '#e5332a', train: '#ff8a00', metro: '#af52de', ferry: '#30b0c7', cable: '#a2845e' };
 
 const LINE_COLORS = ['#0a84ff', '#e5332a', '#ff6b00', '#5e5ce6', '#00a99d', '#bf5af2', '#d49b00', '#ff375f', '#0f9bd7', '#8e5c3c', '#c2185b', '#3a6ea5'];
@@ -113,11 +128,32 @@ function addBuildings(dark) {
 	}, before);
 }
 
+function majorImage(fav, dark) {
+	const face = fav ? '#ffcc00' : dark ? '#0a84ff' : '#0a60d6';
+	const ink = fav ? '#1c1c1e' : '#fff';
+	const glyph = fav
+		? '<path d="M12 4.5l2.3 4.7 5.2.8-3.8 3.7.9 5.2L12 16.4l-4.6 2.5.9-5.2-3.8-3.7 5.2-.8z" fill="#1c1c1e"/>'
+		: `<g fill="none" stroke="${ink}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5h7M12 4.5v3"/><rect x="7" y="7.5" width="10" height="8" rx="2"/><path d="M9 18.5l1-3M15 18.5l-1-3M9 11.5h6"/></g>`;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><rect x="1.5" y="1.5" width="21" height="21" rx="6.5" fill="${face}" stroke="${dark ? '#000' : '#fff'}" stroke-width="2"/>${glyph}</svg>`;
+	return new Promise((resolve) => {
+		const img = new Image(64, 64);
+		img.onload = () => resolve(img);
+		img.onerror = () => resolve(null);
+		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+	});
+}
+
 async function addModeImages(dark) {
-	await Promise.all([true, false].map((sel) => stopImage(sel, dark).then((img) => {
-		const id = sel ? 'stop-sel' : 'stop';
-		if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
-	})));
+	await Promise.all([
+		...[true, false].map((sel) => stopImage(sel, dark).then((img) => {
+			const id = sel ? 'stop-sel' : 'stop';
+			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+		})),
+		...[true, false].map((fav) => majorImage(fav, dark).then((img) => {
+			const id = fav ? 'major-fav' : 'major';
+			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+		})),
+	]);
 }
 
 let lib = null;
@@ -125,7 +161,7 @@ let map = null;
 let ready = null;
 let styleUrls = { Light: null, Dark: null };
 let currentStyle = null;
-const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null, lines: [] };
+const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null, lines: [], major: [] };
 const handlers = { vehicle: null, stop: null, move: null, point: null, empty: null };
 let anim = 0;
 
@@ -199,7 +235,7 @@ function vehicleFeatures(list) {
 		type: 'Feature',
 		id: v.Key,
 		geometry: { type: 'Point', coordinates: [v.Lon, v.Lat] },
-		properties: { id: v.Id, mode: MODES.includes(v.Mode) ? v.Mode : 'bus', color: v.Color || PALETTE.bus, label: v.Label || '', live: v.Kind === 'live' ? 1 : 0, late: prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60 ? 1 : 0, head: v.Headsign || '', delay: v.Delay ?? '', next: v.NextStop || '' },
+		properties: { id: v.Id, mode: MODES.includes(v.Mode) ? v.Mode : 'bus', color: v.Color || PALETTE.bus, label: v.Label || '', live: v.Kind === 'live' ? 1 : 0, late: prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60 ? 1 : 0, head: v.Headsign || '', delay: v.Delay ?? '', next: v.NextStop || '', heading: Number.isFinite(v.Heading) ? v.Heading : -1 },
 	})));
 }
 
@@ -231,6 +267,7 @@ function addLayers() {
 	map.addSource('route-stops', { type: 'geojson', data: fc([]) });
 	map.addSource('stops', { type: 'geojson', data: fc([]) });
 	map.addSource('vehicles', { type: 'geojson', data: fc([]) });
+	map.addSource('major', { type: 'geojson', data: fc([]) });
 	map.addSource('me', { type: 'geojson', data: fc([]) });
 	const round = { 'line-join': 'round', 'line-cap': 'round' };
 	map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-opacity': .55, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 16, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
@@ -261,6 +298,19 @@ function addLayers() {
 		'circle-stroke-width': 2.2,
 	} });
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
+	map.addLayer({ id: 'major', type: 'symbol', source: 'major', layout: {
+		'icon-image': ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.55, 13, 0.8, 16, 1],
+		'icon-allow-overlap': true,
+		'symbol-sort-key': ['-', 0, ['get', 'rank']],
+		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'fav'], 1], ['get', 'name'], ''], 11.5, ['get', 'name']],
+		'text-font': ['Noto Sans Bold'],
+		'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 15, 13],
+		'text-anchor': 'top',
+		'text-offset': [0, 1.15],
+		'text-optional': true,
+		'text-max-width': 9,
+	}, paint: { 'text-color': dark ? '#fff' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 16, 1, 17, .35] } });
 	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#0a84ff', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
 	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 10, paint: {
 		'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 3, 11, 5],
@@ -271,6 +321,15 @@ function addLayers() {
 	const lateFilter = ['==', ['get', 'late'], 1];
 	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
 	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 17, 15, 21], 'circle-color': 'rgba(255,59,48,.15)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3 } });
+	if (!map.hasImage('v-arrow')) map.addImage('v-arrow', arrowImage(), { pixelRatio: 2, sdf: true });
+	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
+		'icon-image': 'v-arrow',
+		'icon-rotate': ['get', 'heading'],
+		'icon-rotation-alignment': 'map',
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.65, 15, 1],
+		'icon-allow-overlap': true,
+		'icon-ignore-placement': true,
+	}, paint: { 'icon-color': ['get', 'color'], 'icon-halo-color': bg, 'icon-halo-width': 1.2 } });
 	map.addLayer({ id: 'vehicles', type: 'symbol', source: 'vehicles', minzoom: 10, layout: {
 		'icon-image': ['concat', 'v|', ['get', 'mode'], '|', ['case', ['==', ['get', 'live'], 1], 'l', 'e'], '|', dark ? 'd' : 'l', '|', ['get', 'color']],
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.65, 15, 1],
@@ -338,6 +397,15 @@ function renderCard(card, c) {
 		prog.append(bar, row);
 		card.append(prog);
 	}
+	if (c.Extra?.length) {
+		const x = el('div', 'vc-extra');
+		for (const [k, v] of c.Extra) {
+			const d = el('div');
+			d.append(el('span', null, k), el('b', null, v));
+			x.append(d);
+		}
+		card.append(x);
+	}
 	const meta = el('div', 'vc-meta');
 	if (c.Vehicle) {
 		const b = el('span', 'vc-chip');
@@ -383,7 +451,7 @@ function syncMarker() {
 	if (!markerEl) {
 		markerEl = document.createElement('div');
 		markerEl.className = 'vsel';
-		markerEl.innerHTML = '<div class="vcard" hidden></div><div class="vin"><span class="vmark"><span class="vping"></span><span class="vdot"></span></span><span class="vlabel"></span></div>';
+		markerEl.innerHTML = '<div class="vcard" hidden></div><div class="vin"><span class="vmark"><span class="vping"></span><span class="varrow" hidden></span><span class="vdot"></span></span><span class="vlabel"></span></div>';
 		const cardEl = markerEl.querySelector('.vcard');
 		for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend', 'wheel']) cardEl.addEventListener(ev, (e) => e.stopPropagation());
 	}
@@ -405,6 +473,9 @@ function syncMarker() {
 		dot.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${iconPath(mode)}</svg>`;
 	}
 	markerEl.querySelector('.vlabel').textContent = v.Label || '';
+	const arrow = markerEl.querySelector('.varrow');
+	arrow.hidden = !Number.isFinite(v.Heading);
+	if (Number.isFinite(v.Heading)) arrow.style.setProperty('--h', `${Math.round(v.Heading)}deg`);
 	markerEl.title = v.Kind === 'live' ? '' : 'estimated';
 	if (!marker) marker = new lib.Marker({ element: markerEl, anchor: 'left', offset: [-13, 0] }).setLngLat([v.Lon, v.Lat]).addTo(map);
 	else marker.setLngLat([v.Lon, v.Lat]);
@@ -434,6 +505,7 @@ function tipText(f) {
 		return [p.head ? `${p.label} → ${p.head}` : p.label, sub];
 	}
 	if (f.layer.id === 'route-stops') return [p.name || '', p.label || ''];
+	if (f.layer.id === 'major') return [p.name || '', p.fav === 1 ? t('Favorites') : t('Station')];
 	return [p.name || '', ''];
 }
 
@@ -482,6 +554,7 @@ function push() {
 	map.getSource('route').setData(routeFeatures(data.route));
 	map.getSource('lines')?.setData(data.lines.length && data.linesFc ? data.linesFc : fc([]));
 	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
+	map.getSource('major')?.setData(fc(data.major.map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
 	map.getSource('me').setData(data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
 
@@ -525,7 +598,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			map.on('click', (e) => {
 				const box = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
 				if (!handlers.point) {
-					const layers = ['vehicles', 'vehicle-dots', 'stops', 'route-stops'].filter((l) => map.getLayer(l));
+					const layers = ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major'].filter((l) => map.getLayer(l));
 					if (handlers.empty && !map.queryRenderedFeatures(box, { layers }).length) handlers.empty();
 					return;
 				}
@@ -535,12 +608,14 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				handlers.point({ Lat: at[1], Lon: at[0], Stop: stop ? { Id: stop.properties.id, Name: stop.properties.name } : null });
 			});
 			map.on('click', 'vehicles', (e) => handlers.vehicle?.(e.features[0].properties.id));
-			map.on('click', 'stops', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
-			for (const l of ['vehicles', 'stops']) {
+			const under = (e, layer) => map.getLayer(layer) && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: [layer] }).length > 0;
+			map.on('click', 'stops', (e) => !handlers.point && !under(e, 'major') && handlers.stop?.(e.features[0].properties.id));
+			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && handlers.stop?.(e.features[0].properties.id));
+			for (const l of ['vehicles', 'stops', 'major']) {
 				map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 			}
-			for (const l of ['vehicles', 'stops', 'route-stops']) {
+			for (const l of ['vehicles', 'stops', 'route-stops', 'major']) {
 				map.on('mousemove', l, (e) => showTip(e.features[0], e.point, 16));
 				map.on('mouseleave', l, () => hideTip(0));
 				map.on('touchstart', l, (e) => showTip(e.features[0], e.point, 72));
@@ -600,6 +675,11 @@ export function fit(points, maxZoom = 15) {
 
 export function setStops(list) {
 	data.stops = list;
+	push();
+}
+
+export function setMajor(list) {
+	data.major = list;
 	push();
 }
 

@@ -73,6 +73,28 @@ impl RealtimeSource {
 		}
 	}
 
+	pub async fn recent(self: &Arc<Self>, wait_ms: u64) -> Option<Arc<FeedMessage>> {
+		let (data, age) = self.age_ms();
+		if data.is_none() || age < self.refresh_sec * 1000 {
+			return self.peek();
+		}
+		let before = self.fetched_at();
+		if self.gate.try_lock().is_ok() {
+			let me = self.clone();
+			crate::rt::spawn(async move {
+				me.refresh().await;
+			});
+		}
+		let deadline = now_ms() + wait_ms;
+		while now_ms() < deadline {
+			crate::rt::sleep(std::time::Duration::from_millis(150)).await;
+			if self.fetched_at() != before {
+				return self.state.lock().unwrap().data.clone();
+			}
+		}
+		if age < self.refresh_sec * 4000 { data } else { None }
+	}
+
 	pub fn peek(self: &Arc<Self>) -> Option<Arc<FeedMessage>> {
 		let (data, age) = self.age_ms();
 		if (data.is_none() || age >= self.refresh_sec * 1000) && self.gate.try_lock().is_ok() {
@@ -104,7 +126,12 @@ impl RealtimeSource {
 					None => crate::mybus::live(base).await,
 				};
 			}
-			let res = req.send().await.map_err(|e| e.to_string())?;
+			let started = now_ms();
+			let res = req.send().await.map_err(|e| {
+				crate::rt::note(&self.url, 0, started, Some(e.to_string()));
+				e.to_string()
+			})?;
+			crate::rt::note(&self.url, res.status().as_u16(), started, None);
 			if !res.status().is_success() {
 				return Err(format!("HTTP {}", res.status().as_u16()));
 			}

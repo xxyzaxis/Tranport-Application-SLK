@@ -169,13 +169,16 @@ pub async fn fetch_feed(id: &str, urls: &[String], max_age_sec: u64) -> Result<F
 				}
 			}
 		}
+		let started = now_ms();
 		let res = match req.send().await {
 			Ok(r) => r,
 			Err(e) => {
+				crate::rt::note(url, 0, started, Some(e.to_string()));
 				errors.push(format!("{url}: {e}"));
 				continue;
 			}
 		};
+		crate::rt::note(url, res.status().as_u16(), started, None);
 		if res.status().as_u16() == 304 {
 			if let Some(mut m) = meta.clone() {
 				m.checked_at = now_s();

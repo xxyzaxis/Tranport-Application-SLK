@@ -9,6 +9,8 @@ import { setRoute, setSelected, fit, flyTo, on, whenMap, vehicleColor } from '..
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { stopHash, mapFeed, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { usableIds, provider } from '../core/catalog.js';
+import { track, motion, compass } from '../core/motion.js';
+import { haptic } from '../core/haptic.js';
 
 function meters(a, b, c, d) {
 	const k = Math.PI / 180;
@@ -17,7 +19,35 @@ function meters(a, b, c, d) {
 	return Math.sqrt(x * x + y * y) * 6371000;
 }
 
-export const FEATURE_ICONS = { 'low-floor': 'lowfloor', 'air-conditioning': 'snow', 'ticket-machine': 'ticket' };
+function km(m) {
+	return m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+}
+
+function extraInfo(v, m, heading, nextStop, tr, pos) {
+	const feedSpeed = Number.isFinite(v.Speed) ? v.Speed * 3.6 : null;
+	const speed = feedSpeed ?? m?.Speed;
+	const rows = [];
+	rows.push([t('SpeedNow'), speed !== null && speed !== undefined ? `${Math.round(speed)} km/h` : '—']);
+	if (heading !== null) rows.push([t('HeadingL'), `${compass(heading)} ${Math.round(heading)}°`]);
+	if (m?.Avg) rows.push([t('AvgSpeed'), `${Math.round(m.Avg)} km/h`]);
+	if (m?.Max) rows.push([t('MaxSpeed'), `${Math.round(m.Max)} km/h`]);
+	if (m && m.Span >= 20) rows.push([t('Traveled'), `${km(m.Distance)} / ${Math.round(m.Span / 60)} min`]);
+	if (m?.MovingShare !== null && m?.MovingShare !== undefined) rows.push([t('MovingShare'), `${Math.round(m.MovingShare * 100)} %`]);
+	if (m?.Interval) rows.push([t('GpsEvery'), `${Math.round(m.Interval)} s`]);
+	if (m?.DelayTrend !== null && m?.DelayTrend !== undefined) rows.push([t('DelayTrend'), `${m.DelayTrend > 0 ? '+' : ''}${Math.round(m.DelayTrend)} s`]);
+	if (nextStop) {
+		const d = meters(v.Lat, v.Lon, nextStop.Lat, nextStop.Lon);
+		rows.push([t('ToNextStop'), speed > 5 ? `${km(d)} · ~${Math.max(1, Math.round(d / (speed / 3.6) / 60))} min` : km(d)]);
+	}
+	const rest = tr.Stops.slice(Math.max(0, pos.Passed));
+	let left = 0;
+	for (let i = 1; i < rest.length; i++) left += meters(rest[i - 1].Lat, rest[i - 1].Lon, rest[i].Lat, rest[i].Lon);
+	if (left) rows.push([t('ToEnd'), `≈ ${km(left)}`]);
+	rows.push([t('Coords'), `${v.Lat.toFixed(5)}, ${v.Lon.toFixed(5)}`]);
+	return rows;
+}
+
+export const FEATURE_ICONS ={ 'low-floor': 'lowfloor', 'air-conditioning': 'snow', 'ticket-machine': 'ticket' };
 
 export function position(trip) {
 	const t0 = nowSec();
@@ -44,6 +74,7 @@ export function mount(el, args, ctx) {
 	const seq = seqArg !== undefined ? +seqArg : null;
 	let fitted = false;
 	let data = null;
+	let lastTs = null;
 	const head = h('div');
 	const body = h('div', null, skeleton(8));
 	patch(el, head, body);
@@ -137,7 +168,13 @@ export function mount(el, args, ctx) {
 		const hasDelay = dly !== null && dly !== undefined && v?.Kind === 'live';
 		const nextAt = nextStop ? nextStop.PredArr ?? nextStop.Arr : null;
 		const last = tr.Stops[tr.Stops.length - 1];
+		const mk = `${prov}:${vlab || ref}`;
+		if (v?.Kind === 'live') track(mk, v.Lat, v.Lon, v.Ts ?? data.Time, { Delay: hasDelay ? dly : null });
+		const m = v?.Kind === 'live' ? motion(mk) : null;
+		const heading = Number.isFinite(v?.Bearing) ? v.Bearing : m?.Heading ?? null;
+		const extra = v && store.Get('settings').Extra ? extraInfo(v, m, heading, nextStop, tr, pos) : null;
 		const card = v ? {
+			Extra: extra,
 			Line: tr.Line.Name,
 			LineTip: lineTip(tr.Line),
 			Color: color,
@@ -159,7 +196,9 @@ export function mount(el, args, ctx) {
 			Then: v.ContinuesAs ?? '',
 			Ts: v.Kind === 'live' ? v.Ts ?? data.Time : null,
 		} : null;
-		setSelected(v ? { Key: `${prov}|${ref}`, Lat: v.Lat, Lon: v.Lon, Kind: v.Kind, Mode: tr.Line.Mode, Label: tr.Line.Name, Ts: v.Ts ?? data.Time, Card: card } : null);
+		if (v?.Kind === 'live' && lastTs && (v.Ts ?? data.Time) !== lastTs) haptic('tick');
+		lastTs = v?.Kind === 'live' ? v.Ts ?? data.Time : null;
+		setSelected(v ? { Key: `${prov}|${ref}`, Lat: v.Lat, Lon: v.Lon, Kind: v.Kind, Mode: tr.Line.Mode, Label: tr.Line.Name, Ts: v.Ts ?? data.Time, Heading: heading, Card: card } : null);
 		if (!fitted) {
 			fitted = true;
 			whenMap().then(() => (v ? flyTo(v.Lat, v.Lon, 14) : fit(tr.Shape?.length ? tr.Shape : tr.Stops.map((s) => [s.Lat, s.Lon]), 15)));

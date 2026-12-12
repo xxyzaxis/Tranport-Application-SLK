@@ -1,6 +1,14 @@
-# Slovak Transit
+# [spoje-sk.netlify.app](https://spoje-sk.netlify.app)
 
-Universal public transport app for Slovakia: city transport, regional buses (SAD/ARRIVA) and trains (ZSSK), with a multimodal planner, live data where it really exists, favorites, push notifications and offline support.
+## Open the app in your browser: **[spoje-sk.netlify.app](https://spoje-sk.netlify.app)**
+
+Apps for Android and Windows: **[latest release](https://github.com/xxyzaxis/Tranport-Application-SLK/releases/latest)**
+
+---
+
+# Spoje (Slovak Transit)
+
+Universal public transport app for Slovakia: city transport, regional buses (SAD/ARRIVA) and trains (ZSSK), with a multimodal planner, live data where it really exists, favorites, sync across devices with a private code, and offline support. Available in Slovak, English, Czech, German, Hungarian, Polish, Ukrainian and Russian.
 
 ## Run
 

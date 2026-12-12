@@ -30,6 +30,7 @@ const index = join(pub, 'index.html');
 writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', '<head>\n\t<meta name="spoje-engine" content="browser">'));
 
 cpSync(join(root, 'site', 'netlify.toml'), join(out, 'netlify.toml'));
+cpSync(join(root, 'site', 'package.json'), join(out, 'package.json'));
 cpSync(join(root, 'site', 'netlify'), join(out, 'netlify'), { recursive: true });
 
 const data = join(root, 'data');

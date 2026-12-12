@@ -65,10 +65,20 @@ async fn get(base: &str, path: &str) -> Result<String, String> {
 		if attempt > 0 {
 			crate::rt::sleep(Duration::from_millis(500 * attempt)).await;
 		}
+		let started = now_ms();
 		match http_client().get(&url).header("x-requested-with", "XMLHttpRequest").timeout(Duration::from_secs(20)).send().await {
-			Ok(r) if r.status().is_success() => return r.text().await.map_err(|e| e.to_string()),
-			Ok(r) => last = format!("{path}: HTTP {}", r.status().as_u16()),
-			Err(e) => last = format!("{path}: {e}"),
+			Ok(r) if r.status().is_success() => {
+				crate::rt::note(&url, r.status().as_u16(), started, None);
+				return r.text().await.map_err(|e| e.to_string());
+			}
+			Ok(r) => {
+				crate::rt::note(&url, r.status().as_u16(), started, None);
+				last = format!("{path}: HTTP {}", r.status().as_u16())
+			}
+			Err(e) => {
+				crate::rt::note(&url, 0, started, Some(e.to_string()));
+				last = format!("{path}: {e}")
+			}
 		}
 	}
 	Err(last)

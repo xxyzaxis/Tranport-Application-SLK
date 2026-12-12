@@ -26,6 +26,7 @@ const loaders = {
 	lines: () => import('./views/lines.js'),
 	disruptions: () => import('./views/disruptions.js'),
 	settings: () => import('./views/settings.js'),
+	sync: () => import('./views/sync.js'),
 };
 
 let current = null;
@@ -95,9 +96,13 @@ async function route() {
 }
 
 async function boot() {
+	if (!store.Get('settings').EstOff) store.Update('settings', (x) => { x.ShowEstimated = false; x.EstOff = true; });
 	applyTheme();
 	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 	store.On('settings', applyTheme);
+	const { applyDebug } = await import('./views/debug.js');
+	applyDebug();
+	store.On('settings', applyDebug);
 	initSheet();
 	renderTabs();
 	let catalog;
@@ -132,6 +137,10 @@ async function boot() {
 	}
 	window.__clockOffset = Math.round(catalog.Time - Date.now() / 1000);
 	if (Math.abs(window.__clockOffset) < 5) window.__clockOffset = 0;
+	if (location.hash.startsWith('#sync/') && !store.Get('settings').Onboarded) {
+		const { joinSync } = await import('./core/sync.js');
+		await joinSync(location.hash.slice(6)).then(() => history.replaceState(null, '', '#sync'), () => {});
+	}
 	const s = store.Get('settings');
 	if (!s.Onboarded || !s.City) {
 		const { runOnboarding } = await import('./views/onboarding.js');
@@ -171,6 +180,7 @@ async function boot() {
 	});
 	net();
 	startTracker(go);
+	import('./core/sync.js').then((m) => m.startSync()).catch(() => {});
 	if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('/sw.js').catch(() => {});
 	route();
 	setTimeout(() => import('./views/update.js').then((m) => m.checkForUpdate()).catch(() => {}), 4000);

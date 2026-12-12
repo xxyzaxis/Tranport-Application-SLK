@@ -414,7 +414,7 @@ impl Provider {
 
 	async fn trip_updates_when(&self, wait: bool) -> Option<Arc<TuIndex>> {
 		let src = self.rt_tu.as_ref()?;
-		let feed = if wait { src.get().await? } else { src.peek()? };
+		let feed = if wait { src.get().await? } else { src.recent(4000).await? };
 		let at = src.fetched_at();
 		if let Some(ix) = self.tu_index.lock().unwrap().as_ref() {
 			if ix.at == at {
@@ -429,7 +429,7 @@ impl Provider {
 
 	async fn vehicle_positions_when(&self, wait: bool) -> Option<Arc<VpIndex>> {
 		let src = self.rt_vp.as_ref()?;
-		let feed = if wait { src.get().await? } else { src.peek()? };
+		let feed = if wait { src.get().await? } else { src.recent(4000).await? };
 		let at = src.fetched_at();
 		if let Some(ix) = self.vp_index.lock().unwrap().as_ref() {
 			if ix.at == at {
@@ -801,6 +801,55 @@ impl Provider {
 			.collect())
 	}
 
+	pub async fn major(self: &Arc<Self>, limit: usize) -> Result<Vec<Value>, String> {
+		let f = self.ensure().await?;
+		struct Group {
+			name: String,
+			stops: Vec<u32>,
+			routes: HashSet<u32>,
+		}
+		let mut groups: Vec<Group> = vec![];
+		let mut by_name: HashMap<String, Vec<usize>> = HashMap::new();
+		for si in 0..f.stop_ids.len() {
+			if !f.stop_served[si] {
+				continue;
+			}
+			let ps = self.public_stop(&f, si as u32);
+			let key = normalize(&f.stop_names[ps as usize]);
+			let (la, lo) = (f.stop_lat[ps as usize], f.stop_lon[ps as usize]);
+			let slot = by_name.entry(key).or_default();
+			let gi = match slot.iter().copied().find(|&g| {
+				let s0 = groups[g].stops[0] as usize;
+				crate::util::geo::distance(f.stop_lat[s0], f.stop_lon[s0], la, lo) < 400.0
+			}) {
+				Some(g) => g,
+				None => {
+					groups.push(Group { name: f.stop_names[ps as usize].clone(), stops: vec![], routes: HashSet::new() });
+					slot.push(groups.len() - 1);
+					groups.len() - 1
+				}
+			};
+			let g = &mut groups[gi];
+			if !g.stops.contains(&ps) {
+				g.stops.push(ps);
+			}
+			g.routes.extend(f.stop_routes[si].iter().copied());
+		}
+		groups.retain(|g| g.routes.len() >= 3);
+		groups.sort_by(|a, b| b.routes.len().cmp(&a.routes.len()).then_with(|| a.name.cmp(&b.name)));
+		groups.truncate(limit);
+		Ok(groups
+			.into_iter()
+			.map(|g| {
+				let n = g.stops.len() as f64;
+				let lat = g.stops.iter().map(|&s| f.stop_lat[s as usize]).sum::<f64>() / n;
+				let lon = g.stops.iter().map(|&s| f.stop_lon[s as usize]).sum::<f64>() / n;
+				let modes = sorted_dedup(g.routes.iter().map(|&r| mode_of(f.route_type[r as usize])).collect());
+				json!({ "Name": g.name, "Lat": lat, "Lon": lon, "Ids": g.stops.iter().map(|&s| format!("{}:{}", self.def.id, f.stop_ids[s as usize])).collect::<Vec<_>>(), "Modes": modes, "Lines": g.routes.len(), "Provider": self.def.id })
+			})
+			.collect())
+	}
+
 	pub async fn in_box(self: &Arc<Self>, s: f64, w: f64, n: f64, e: f64, limit: usize, children: bool) -> Result<Vec<StopDto>, String> {
 		let f = self.ensure().await?;
 		let mut seen = HashSet::new();
@@ -1153,7 +1202,7 @@ impl Provider {
 				}
 			}
 		}
-		if estimated {
+		if estimated && vp.is_none() {
 			let t = now();
 			for a in f.active_trips(t, &|ti| live_trips.contains(&ti)) {
 				if let Some(v) = self.estimate_vehicle(&f, a.trip, a.date, a.base, rt.as_deref(), t) {

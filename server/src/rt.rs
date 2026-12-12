@@ -1,5 +1,22 @@
+use std::collections::VecDeque;
 use std::future::Future;
+use std::sync::Mutex;
 use std::time::Duration;
+
+static NOTES: Mutex<VecDeque<serde_json::Value>> = Mutex::new(VecDeque::new());
+
+pub fn note(url: &str, status: u16, started_ms: u64, error: Option<String>) {
+	let at = epoch_ms();
+	let mut n = NOTES.lock().unwrap();
+	n.push_back(serde_json::json!({ "At": at, "Url": url, "Status": status, "Ms": at.saturating_sub(started_ms), "Errors": error.map(|e| vec![e]).unwrap_or_default() }));
+	while n.len() > 300 {
+		n.pop_front();
+	}
+}
+
+pub fn notes(since: u64) -> Vec<serde_json::Value> {
+	NOTES.lock().unwrap().iter().filter(|v| v["At"].as_u64().unwrap_or(0) > since).cloned().collect()
+}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn spawn<F: Future<Output = ()> + Send + 'static>(f: F) {
