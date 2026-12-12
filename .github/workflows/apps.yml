@@ -32,14 +32,14 @@ jobs:
             installer -> target
       - name: Build app
         run: cargo build --release --manifest-path app/src-tauri/Cargo.toml
-      - name: Build installer with the app inside
-        shell: bash
-        run: SPOJE_APP_EXE="$PWD/app/src-tauri/target/release/spoje.exe" cargo build --release --manifest-path installer/Cargo.toml
+      - name: Build installer
+        run: cargo build --release --manifest-path installer/Cargo.toml
       - name: Collect
         shell: bash
         run: |
           mkdir -p out
           cp installer/target/release/spoje-setup.exe out/Spoje-Windows.exe
+          cp app/src-tauri/target/release/spoje.exe out/Spoje-App-x64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Spoje-Windows

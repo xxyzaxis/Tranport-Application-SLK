@@ -7,10 +7,7 @@ use std::process::Command;
 use tauri::ipc::Channel;
 use tokio::io::AsyncWriteExt;
 
-#[cfg(embedded)]
-const APP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.exe"));
-#[cfg(not(embedded))]
-const APP: &[u8] = &[];
+const SOURCE: &str = "https://github.com/xxyzaxis/Tranport-Application-SLK/releases/latest/download/Spoje-App-x64.exe";
 const ICONS: [(&str, &[u8], &[u8]); 4] = [
 	("light", include_bytes!("../icons/light.ico"), include_bytes!("../icons/light.png")),
 	("dark", include_bytes!("../icons/dark.ico"), include_bytes!("../icons/dark.png")),
@@ -109,21 +106,11 @@ fn register(dir: &Path, version: &str, size_kb: u64) {
 }
 
 async fn fetch(target: &Path, on: &Channel<Progress>) -> Result<(), String> {
-	let source = std::env::var("SPOJE_SETUP_SOURCE").ok().filter(|s| !s.is_empty()).unwrap_or_default();
+	let source = std::env::var("SPOJE_SETUP_SOURCE").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| SOURCE.to_string());
 	let mut file = tokio::fs::File::create(target).await.map_err(|e| e.to_string())?;
 	let mut done = 0u64;
 	let mut last = 0u64;
-	if source.is_empty() {
-		if APP.is_empty() {
-			return Err("this installer does not contain the app".into());
-		}
-		let total = Some(APP.len() as u64);
-		for chunk in APP.chunks(512 * 1024) {
-			file.write_all(chunk).await.map_err(|e| e.to_string())?;
-			done += chunk.len() as u64;
-			let _ = on.send(Progress::Download { done, total });
-		}
-	} else if source.starts_with("http://") || source.starts_with("https://") {
+	if source.starts_with("http://") || source.starts_with("https://") {
 		let res = reqwest::Client::builder().user_agent("spoje-setup").build().map_err(|e| e.to_string())?.get(&source).send().await.map_err(|e| e.to_string())?;
 		if !res.status().is_success() {
 			return Err(format!("HTTP {}", res.status().as_u16()));
