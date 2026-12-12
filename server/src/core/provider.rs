@@ -413,7 +413,7 @@ impl Provider {
 	}
 
 	pub fn live_pending(&self) -> bool {
-		[&self.rt_tu, &self.rt_vp].into_iter().flatten().any(|s| s.fetched_at() == 0)
+		[&self.rt_tu, &self.rt_vp].into_iter().flatten().any(|s| !s.has_data())
 	}
 
 	async fn trip_updates_when(&self, wait: bool) -> Option<Arc<TuIndex>> {
@@ -805,7 +805,7 @@ impl Provider {
 			.collect())
 	}
 
-	pub async fn in_box(self: &Arc<Self>, s: f64, w: f64, n: f64, e: f64, limit: usize) -> Result<Vec<StopDto>, String> {
+	pub async fn in_box(self: &Arc<Self>, s: f64, w: f64, n: f64, e: f64, limit: usize, children: bool) -> Result<Vec<StopDto>, String> {
 		let f = self.ensure().await?;
 		let mut seen = HashSet::new();
 		let mut out = vec![];
@@ -813,7 +813,7 @@ impl Provider {
 			if !f.stop_served[si as usize] {
 				continue;
 			}
-			let ps = self.public_stop(&f, si);
+			let ps = if children { si } else { self.public_stop(&f, si) };
 			if !seen.insert(ps) {
 				continue;
 			}

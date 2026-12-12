@@ -1,11 +1,11 @@
 import { h, icon, patch, toast } from '../core/dom.js';
-import { t } from '../core/i18n.js';
+import { t, locale } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
 import { usableIds } from '../core/catalog.js';
 import { lastPosition, requestPosition } from '../core/location.js';
 import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../core/format.js';
-import { badge, section, skeleton, empty, topBar, iconButton, note } from '../ui/components.js';
+import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown } from '../ui/components.js';
 import { setRoute, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
 import { stopsFeed } from './shared.js';
 
@@ -24,19 +24,32 @@ export function mount(el, args, ctx) {
 	const fromIn = h('input', { placeholder: t('From'), 'aria-label': t('From'), autocomplete: 'off', value: placeLabel(state.From) });
 	const toIn = h('input', { placeholder: t('To'), 'aria-label': t('To'), autocomplete: 'off', value: placeLabel(state.To) });
 	const sug = h('ul', { class: 'sug' });
-	const timeIn = h('input', { type: 'datetime-local', class: 'sel', 'aria-label': t('Leave'), style: { flex: 1 } });
-	const nowChip = h('button', { class: `chip ${state.Time ? '' : 'on'}`, onclick: () => { state.Time = null; timeIn.value = ''; nowChip.classList.add('on'); run(); } }, icon('clock', 's'), t('LeaveNow'));
-	if (state.Time) {
-		const d = new Date(state.Time * 1000);
-		const p = (n) => String(n).padStart(2, '0');
-		timeIn.value = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-	}
-	timeIn.addEventListener('change', () => {
-		if (!timeIn.value) return;
-		state.Time = Math.floor(new Date(timeIn.value).getTime() / 1000);
+	const pad = (n) => String(n).padStart(2, '0');
+	const base = state.Time ? new Date(state.Time * 1000) : new Date();
+	const today0 = new Date();
+	today0.setHours(0, 0, 0, 0);
+	let dayOffset = Math.max(0, Math.min(6, Math.round((new Date(base).setHours(0, 0, 0, 0) - today0.getTime()) / 86400000)));
+	let hhmm = `${pad(base.getHours())}:${pad(Math.floor(base.getMinutes() / 10) * 10)}`;
+	const dayOptions = Array.from({ length: 7 }, (_, i) => {
+		const d = new Date(today0.getTime() + i * 86400000);
+		return [String(i), i === 0 ? t('Today') : i === 1 ? t('Tomorrow') : d.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'numeric' })];
+	});
+	const timeOptions = Array.from({ length: 144 }, (_, i) => {
+		const v = `${pad(Math.floor(i / 6))}:${pad((i % 6) * 10)}`;
+		return [v, v];
+	});
+	const apply = () => {
+		const [hh, mm] = hhmm.split(':').map(Number);
+		const d = new Date(today0.getTime() + dayOffset * 86400000);
+		d.setHours(hh, mm, 0, 0);
+		state.Time = Math.floor(d.getTime() / 1000);
 		nowChip.classList.remove('on');
 		run();
-	});
+	};
+	const dayDd = dropdown({ label: t('Leave'), value: String(dayOffset), options: dayOptions, onChange: (v) => { dayOffset = +v; apply(); } });
+	const timeDd = dropdown({ label: t('Leave'), value: hhmm, options: timeOptions, onChange: (v) => { hhmm = v; apply(); } });
+	const timeIn = h('div', { style: { display: 'flex', gap: '6px', flex: 1, justifyContent: 'flex-end' } }, dayDd, timeDd);
+	const nowChip = h('button', { class: `chip ${state.Time ? '' : 'on'}`, onclick: () => { state.Time = null; nowChip.classList.add('on'); run(); } }, icon('clock', 's'), t('LeaveNow'));
 	const swap = h('button', { class: 'ib sw', 'aria-label': 'Swap', onclick: () => {
 		[state.From, state.To] = [state.To, state.From];
 		fromIn.value = placeLabel(state.From);

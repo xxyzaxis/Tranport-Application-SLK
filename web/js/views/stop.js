@@ -6,8 +6,8 @@ import { provider } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { normalize } from '../core/text.js';
 import { hm, nowSec } from '../core/format.js';
-import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons } from '../ui/components.js';
-import { flyTo, fit, setStops, setVehicles, on, whenMap } from '../ui/map.js';
+import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor } from '../ui/components.js';
+import { flyTo, fit, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
 import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 
@@ -116,6 +116,24 @@ export function mount(el, args, ctx) {
 		return { Items: items, Stops: r.Stops, Realtime: [], Errors: r.Errors };
 	}
 
+	async function loadLines(items) {
+		const served = new Set(items.map((d) => d.Stop?.Id).filter(Boolean));
+		const lines = [...new Map(items.map((d) => [`${d.Provider}|${d.Line.Id}`, d])).values()].slice(0, 14);
+		lines.sort((a, b) => String(a.Line.Name).localeCompare(String(b.Line.Name), undefined, { numeric: true }));
+		const got = await Promise.all(lines.map((d) => api(`/api/lines/${encodeURIComponent(d.Provider)}/${encodeURIComponent(d.Line.Id)}`, { ttl: 600000 }).then((l) => ({ d, l }), () => null)));
+		const ok = got.filter((x) => x && x.l.Patterns.some((p) => p.ShapeExact));
+		const n = ok.length;
+		const bands = [];
+		ok.forEach(({ d, l }, i) => {
+			for (const p of l.Patterns) {
+				if (!p.ShapeExact || !p.Stops.some((st) => served.has(st.Id))) continue;
+				bands.push({ Shape: p.Shape, Color: lineColor(d.Line), K: i - (n - 1) / 2 });
+			}
+		});
+		if (!stopped) setLines(bands);
+	}
+
+	let stopped = false;
 	let first = true;
 	let framed = false;
 	let prefetched = false;
@@ -148,10 +166,11 @@ export function mount(el, args, ctx) {
 		last = r;
 		drawHeader(r);
 		const s = r.Stops[0];
+		if (s && first && !offline) loadLines(r.Items);
 		if (s && first) {
 			first = false;
 			setStops(r.Stops.map((x) => ({ Id: x.Id, Name: x.Name, Lat: x.Lat, Lon: x.Lon, Sel: true })));
-			whenMap().then(() => flyTo(s.Lat, s.Lon, 15));
+			whenMap().then(() => flyTo(s.Lat, s.Lon, 16.5));
 		}
 		filterBar.classList.toggle('hide', r.Items.length < 15);
 		patch(notes, offline ? note(t('OfflineTimetable')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
@@ -175,8 +194,9 @@ export function mount(el, args, ctx) {
 		if (!framed && coming.length) {
 			framed = true;
 			const order = new Map(visible(last.Items).map((d, i) => [`${d.Provider}|${d.Trip}`, i]));
-			const next = coming.slice().sort((a, b) => order.get(`${a.Provider}|${a.Trip}`) - order.get(`${b.Provider}|${b.Trip}`)).slice(0, 3);
-			whenMap().then(() => fit([[s.Lat, s.Lon], ...next.map((v) => [v.Lat, v.Lon])], 16));
+			const near = (v) => Math.abs(v.Lat - s.Lat) < 0.012 && Math.abs(v.Lon - s.Lon) < 0.018;
+			const next = coming.filter(near).sort((a, b) => order.get(`${a.Provider}|${a.Trip}`) - order.get(`${b.Provider}|${b.Trip}`)).slice(0, 2);
+			if (next.length) whenMap().then(() => fit([[s.Lat, s.Lon], ...next.map((v) => [v.Lat, v.Lon])], 16.5));
 		}
 		return r.Refresh ?? 15;
 	}, { interval: 15, min: 5 });
@@ -194,6 +214,8 @@ export function mount(el, args, ctx) {
 	});
 
 	return () => {
+		stopped = true;
+		setLines([]);
 		task.Stop();
 		vehicles.Stop();
 		clearInterval(tick);

@@ -84,12 +84,13 @@ export function stopsFeed(providerIds) {
 			key = '';
 			return;
 		}
-		const k = b.map((x) => x.toFixed(3)).join(',');
+		const children = zoom() >= 16.3 ? 1 : 0;
+		const k = b.map((x) => x.toFixed(3)).join(',') + children;
 		if (k === key) return;
 		key = k;
 		ctl?.abort();
 		ctl = new AbortController();
-		const r = await api('/api/stops/box', { signal: ctl.signal, ttl: 600000, params: { bbox: b.map((x) => x.toFixed(4)), providers: providerIds } }).catch(() => null);
+		const r = await api('/api/stops/box', { signal: ctl.signal, ttl: 600000, params: { bbox: b.map((x) => x.toFixed(4)), providers: providerIds, children } }).catch(() => null);
 		if (r) setStops(r.Stops);
 	};
 	on('move', load);
@@ -106,7 +107,7 @@ export function vehicleItem(v) {
 	return { Key: v.Trip ? `${v.Provider}|${v.Trip}` : v.Id, Id: v.Trip ? `${v.Provider}|${v.Trip}` : '', Lat: v.Lat, Lon: v.Lon, Bearing: v.Bearing, Kind: v.Kind, Mode: mode, Color: vehicleColor(mode, v.Line?.Color, provider(v.Provider)?.Color, v.Line?.Name), Features: v.Features ?? [], VehicleNo: v.Label, Label: v.Line?.Name ?? '', Headsign: v.Headsign, Delay: v.Delay, NextStop: v.NextStop };
 }
 
-export function mapFeed(providerIds, { category, estimatedZoom = 14, liveOnly = false, withStops = true } = {}) {
+export function mapFeed(providerIds, { category, estimatedZoom = 14, liveOnly = false, withStops = true, only = null } = {}) {
 	const rail = usableIds('rail').filter((id) => provider(id)?.Capabilities.VehiclePositions);
 	providerIds = [...new Set([...providerIds, ...rail])];
 	if (!providerIds.length) return () => {};
@@ -121,10 +122,11 @@ export function mapFeed(providerIds, { category, estimatedZoom = 14, liveOnly = 
 			stopsKey = '';
 			return;
 		}
-		const key = b.map((x) => x.toFixed(3)).join(',');
+		const children = zoom() >= 16.3 ? 1 : 0;
+		const key = b.map((x) => x.toFixed(3)).join(',') + children;
 		if (key === stopsKey) return;
 		stopsKey = key;
-		const r = await api('/api/stops/box', { signal, ttl: 600000, params: { bbox: b.map((x) => x.toFixed(4)), providers: providerIds, category } }).catch(() => null);
+		const r = await api('/api/stops/box', { signal, ttl: 600000, params: { bbox: b.map((x) => x.toFixed(4)), providers: providerIds, category, children } }).catch(() => null);
 		if (r) setStops(r.Stops);
 	};
 	const task = new LiveTask(async (signal) => {
@@ -135,7 +137,7 @@ export function mapFeed(providerIds, { category, estimatedZoom = 14, liveOnly = 
 			return 60;
 		}
 		const r = await api('/api/vehicles', { signal, params: { bbox: b.map((x) => x.toFixed(4)), providers: est ? providerIds : live, estimated: est ? 1 : 0 } });
-		setVehicles(r.Vehicles.map(vehicleItem));
+		setVehicles(r.Vehicles.filter((v) => !only || only(v)).map(vehicleItem));
 		return r.Refresh;
 	}, { interval: 15, min: 5 });
 	on('move', () => {

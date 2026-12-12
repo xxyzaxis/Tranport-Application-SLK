@@ -125,7 +125,7 @@ let map = null;
 let ready = null;
 let styleUrls = { Light: null, Dark: null };
 let currentStyle = null;
-const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null };
+const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null, lines: [] };
 const handlers = { vehicle: null, stop: null, move: null, point: null, empty: null };
 let anim = 0;
 
@@ -226,17 +226,20 @@ function routeFeatures(route) {
 function addLayers() {
 	const dark = mapDark();
 	map.addSource('route', { type: 'geojson', data: fc([]) });
+	map.addSource('lines', { type: 'geojson', data: fc([]) });
 	map.addSource('route-stops', { type: 'geojson', data: fc([]) });
 	map.addSource('stops', { type: 'geojson', data: fc([]) });
 	map.addSource('vehicles', { type: 'geojson', data: fc([]) });
 	map.addSource('me', { type: 'geojson', data: fc([]) });
 	const round = { 'line-join': 'round', 'line-cap': 'round' };
+	map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-opacity': .55, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 16, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
+	map.addLayer({ id: 'lines', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 16, 4], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
 	map.addLayer({ id: 'route-casing', type: 'line', source: 'route', paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': 8, 'line-opacity': .9 }, layout: round });
 	map.addLayer({ id: 'route-past', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'past'], paint: { 'line-color': dark ? '#636366' : '#a1a1a8', 'line-width': 4, 'line-dasharray': [1.2, 1.6] }, layout: { 'line-join': 'round' } });
 	map.addLayer({ id: 'route', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'future'], paint: { 'line-color': ['get', 'color'], 'line-width': 4.5 }, layout: round });
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, layout: {
 		'icon-image': ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.6, 17, 1],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 13, ['case', ['==', ['get', 'sel'], 1], 1, 0.6], 17, ['case', ['==', ['get', 'sel'], 1], 1.45, 1]],
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['get', 'sel'],
 		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], ''], 16, ['get', 'name']],
@@ -476,6 +479,7 @@ function push() {
 	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
 	map.getSource('stops').setData(fc(data.stops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0 } }))));
 	map.getSource('route').setData(routeFeatures(data.route));
+	map.getSource('lines')?.setData(fc(data.lines.map((l) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.Shape.map(([a, b]) => [b, a]) }, properties: { color: l.Color, k: l.K } }))));
 	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
 	map.getSource('me').setData(data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
@@ -598,6 +602,11 @@ export function setStops(list) {
 	push();
 }
 
+export function setLines(list) {
+	data.lines = list.filter((l) => l.Shape?.length > 1);
+	push();
+}
+
 export function setRoute(route, stops = []) {
 	data.route = route;
 	data.routeStops = stops;
@@ -684,6 +693,7 @@ export function clearLayers() {
 	data.route = null;
 	data.routeStops = [];
 	data.selected = null;
+	data.lines = [];
 	push();
 }
 

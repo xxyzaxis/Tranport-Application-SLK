@@ -38,6 +38,10 @@ impl RealtimeSource {
 		RealtimeSource { url, refresh_sec, headers, state: Mutex::new(State::default()), gate: AsyncMutex::new(()) }
 	}
 
+	pub fn has_data(&self) -> bool {
+		self.state.lock().unwrap().data.is_some()
+	}
+
 	pub fn fetched_at(&self) -> u64 {
 		self.state.lock().unwrap().fetched_at
 	}

@@ -53,6 +53,44 @@ document.addEventListener('focusin', (e) => {
 });
 addEventListener('scroll', hideTip, true);
 
+document.addEventListener('wheel', (e) => {
+	const row = e.target.closest?.('.chips');
+	if (!row || row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+	const before = row.scrollLeft;
+	row.scrollLeft += e.deltaY;
+	if (row.scrollLeft !== before) e.preventDefault();
+}, { passive: false });
+
+let drag = null;
+document.addEventListener('pointerdown', (e) => {
+	const row = e.target.closest?.('.chips');
+	if (!row || e.pointerType !== 'mouse' || e.button !== 0 || row.scrollWidth <= row.clientWidth) return;
+	drag = { row, x: e.clientX, left: row.scrollLeft, moved: false };
+});
+document.addEventListener('pointermove', (e) => {
+	if (!drag) return;
+	const dx = e.clientX - drag.x;
+	if (!drag.moved && Math.abs(dx) > 5) {
+		drag.moved = true;
+		drag.row.classList.add('dragging');
+	}
+	if (drag.moved) drag.row.scrollLeft = drag.left - dx;
+});
+document.addEventListener('pointerup', () => {
+	if (!drag) return;
+	const d = drag;
+	drag = null;
+	if (d.moved) {
+		d.row.classList.remove('dragging');
+		const stop = (ev) => {
+			ev.stopPropagation();
+			ev.preventDefault();
+		};
+		d.row.addEventListener('click', stop, { capture: true, once: true });
+		setTimeout(() => d.row.removeEventListener('click', stop, { capture: true }), 50);
+	}
+});
+
 export function tip(text) {
 	return { 'data-tip': text, 'aria-label': text };
 }
@@ -62,10 +100,15 @@ export function lineTip(line) {
 	return line.Mode === 'train' ? `${line.Name} · ${mode}` : `${t('Line')} ${line.Name} · ${mode}`;
 }
 
+export function lineColor(line) {
+	const generic = (getCatalog()?.Providers ?? []).some((p) => p.Color && p.Color.toLowerCase() === String(line.Color ?? '').toLowerCase());
+	return colorOfLine(line.Mode, generic ? null : line.Color, null, line.Name);
+}
+
 export function badge(line, cls = '') {
 	if (!line) return null;
 	const generic = (getCatalog()?.Providers ?? []).some((p) => p.Color && p.Color.toLowerCase() === String(line.Color ?? '').toLowerCase());
-	const color = colorOfLine(line.Mode, generic ? null : line.Color, null, line.Name);
+	const color = lineColor(line);
 	return h('span', { class: `badge ${cls}`.trim(), 'data-tip': lineTip(line), style: { '--c': color, '--tc': generic || !line.TextColor ? '#fff' : line.TextColor } }, line.Name);
 }
 
