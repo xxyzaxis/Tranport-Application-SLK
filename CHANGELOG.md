@@ -6,11 +6,13 @@
 - Website at [spoje-sk.netlify.app](https://spoje-sk.netlify.app): the whole app runs in your browser, no installation needed.
 - Sync across devices: create a private code in Settings, then type it or scan its QR code on another phone or computer to keep your favorites and settings in sync.
 - Major stops and stations are always visible on the map as blue squares with their names, and your favorite stops as yellow stars.
+- Major stops are larger and easier to tap.
 - Every bus, trolleybus and train shows a small arrow with its direction of travel.
 - Details mode: speed, heading, distance traveled, GPS interval, delay changes and distance to the next stop on the vehicle card.
 - Vibration on phones when your location is found, when a tracked vehicle updates and when something important happens, such as arriving at your stop or a growing delay.
 - Debug mode in Settings shows every request the app makes and the state of live data.
 - Russian language.
+- Delays are written out, for example "Meškanie 5 min" instead of "+5 min", in every language.
 
 ### Improved
 - Only real GPS positions are shown by default. Timetable estimates are off and can be turned on in Settings.

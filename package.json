@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "slovak-transit",
   "version": "2.0.0",
   "private": true,
@@ -9,7 +9,8 @@
     "test": "node scripts/cargo.js test",
     "vendor": "node scripts/vendor.js",
 		"site": "node scripts/site.js",
-    "app:windows": "cd app && tauri build --bundles nsis"
+    "app:windows": "cd app && tauri build --bundles nsis",
+    "tauri": "tauri"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.0",
