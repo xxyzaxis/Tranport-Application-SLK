@@ -240,7 +240,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
 dependencies = [
  "iana-time-zone",
+ "js-sys",
  "num-traits",
+ "wasm-bindgen",
  "windows-link",
 ]
 
@@ -633,6 +635,18 @@ checksum = "f0d8a4362ccb29cb0b265253fb0a2728f592895ee6854fd9bc13f2ffda266ff1"
 dependencies = [
  "opaque-debug",
  "polyval",
+]
+
+[[package]]
+name = "gloo-timers"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbb143cf96099802033e0d4f4963b19fd2e0b728bcf076cd9cf7f6634f092994"
+dependencies = [
+ "futures-channel",
+ "futures-core",
+ "js-sys",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1528,8 +1542,10 @@ dependencies = [
  "csv",
  "flate2",
  "futures",
+ "gloo-timers",
  "hkdf",
  "hmac",
+ "js-sys",
  "p256",
  "rand 0.8.8",
  "reqwest",
@@ -1538,6 +1554,7 @@ dependencies = [
  "sha2",
  "tokio",
  "unicode-normalization",
+ "wasm-bindgen-futures",
  "zip",
 ]
 

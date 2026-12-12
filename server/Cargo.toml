@@ -13,9 +13,6 @@ name = "transit"
 path = "src/lib.rs"
 
 [dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "time", "sync", "signal", "net"] }
-axum = { version = "0.7", default-features = false, features = ["http1", "json", "query", "tokio"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 csv = "1"
 futures = { version = "0.3", default-features = false, features = ["std", "async-await"] }
@@ -25,13 +22,26 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 chrono-tz = "0.10"
 unicode-normalization = "0.1"
 flate2 = "1"
+sha2 = "0.10"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "time", "sync", "signal", "net"] }
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "query", "tokio"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 aes-gcm = "0.10"
 hkdf = "0.12"
 hmac = "0.12"
-sha2 = "0.10"
 base64 = "0.22"
 rand = "0.8"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+tokio = { version = "1", default-features = false, features = ["sync"] }
+reqwest = { version = "0.12", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "wasmbind"] }
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+gloo-timers = { version = "0.3", features = ["futures"] }
 
 [dev-dependencies]
 zip = { version = "2", default-features = false, features = ["deflate"] }

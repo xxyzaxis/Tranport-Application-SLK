@@ -1,0 +1,41 @@
+name: data
+
+on:
+  schedule:
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server
+      - uses: actions/cache@v4
+        with:
+          path: data/dpmz-tt-*.json
+          key: dpmz-${{ github.run_id }}
+          restore-keys: dpmz-
+      - name: Download timetables
+        run: cargo run --release --manifest-path server/Cargo.toml -- --prefetch
+        env:
+          DATA_DIR: ${{ github.workspace }}/data
+      - name: Publish to the data branch
+        run: |
+          mkdir out
+          cp data/*.zip out/
+          cd out
+          git init -q -b data
+          git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Timetables $(date -u +%F)"
+          git push -fq "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" data

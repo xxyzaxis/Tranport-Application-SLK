@@ -31,17 +31,10 @@ The same server is the website: it serves the web app (`web/`) and its API on on
 
 - Docker: `docker build -t spoje .` then `docker run -p 8080:8080 -v spoje-data:/data spoje`. Pushing a `v*` tag also publishes `ghcr.io/<owner>/<repo>` through `.github/workflows/web.yml`.
 - Any host that runs a container or a Linux binary works (VPS, Render, Fly.io, Railway). Keep `/data` on a volume so timetables survive restarts. Put HTTPS in front (most hosts do this automatically); location and notifications need HTTPS.
-- Static hosting only (Netlify, GitHub Pages): publish `web/` and forward `/api/*` and `/download/*` to a running server, e.g. Netlify `netlify.toml`:
-
-```toml
-[[redirects]]
-  from = "/api/*"
-  to = "https://<your-server>/api/:splat"
-  status = 200
-  force = true
-```
-
-The API cannot run as Netlify Functions: timetables are large, parsed into memory and kept between requests, which serverless functions do not allow.
+- Without a server (Netlify): `npm run site -- <dir> --data` builds a static site in which the engine runs in the visitor's browser as WebAssembly (`engine/`, `site/worker.js`). Deploy `<dir>` (it contains `netlify.toml` and the edge function).
+  - Timetables: the daily `data.yml` workflow publishes every feed to the `data` branch; the browser reads them from there, then from the operator's own open-data link, then from the few files bundled in `/data/` (DPMŽ is generated from MyBus and has no public file).
+  - Live data: `site/netlify/edge-functions/up.ts` forwards only an allowlist of live endpoints and keeps each answer in Netlify's shared cache for 10 to 15 s, so upstream load does not grow with visitors.
+  - Push notifications need a server and are off on the static site.
 
 ## Architecture
 

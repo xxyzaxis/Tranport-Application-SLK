@@ -93,7 +93,7 @@ pub async fn plan(registry: &Registry, from: &str, to: &str, time: Option<i64>, 
 	let t = time.unwrap_or_else(now);
 	let net = {
 		let (p, f) = (providers.clone(), feeds.clone());
-		tokio::task::spawn_blocking(move || get_network(p, f, t)).await.unwrap()
+		crate::rt::blocking(move || get_network(p, f, t)).await.unwrap()
 	};
 	let (Some(a), Some(b)) = (parse_place(from, &net), parse_place(to, &net)) else { return json!({ "Journeys": [], "Error": "bad-place" }) };
 	if a.points.is_empty() || b.points.is_empty() {
@@ -105,7 +105,7 @@ pub async fn plan(registry: &Registry, from: &str, to: &str, time: Option<i64>, 
 	let found = {
 		let net = net.clone();
 		let depart0 = (t - net.t0) as i32;
-		tokio::task::spawn_blocking(move || {
+		crate::rt::blocking(move || {
 			let mut found: Vec<(String, Journey)> = vec![];
 			let mut depart = depart0;
 			for _ in 0..4 {

@@ -193,8 +193,9 @@ function fc(features) {
 }
 
 function vehicleFeatures(list) {
-	const sel = data.selected?.Key;
-	return fc(list.filter((v) => v.Key !== sel).map((v) => ({
+	const s = data.selected;
+	const near = (v) => s && v.Label === s.Label && Math.abs(v.Lat - s.Lat) < .004 && Math.abs(v.Lon - s.Lon) * Math.cos(s.Lat * Math.PI / 180) < .004;
+	return fc(list.filter((v) => !s || (v.Key !== s.Key && !near(v))).map((v) => ({
 		type: 'Feature',
 		id: v.Key,
 		geometry: { type: 'Point', coordinates: [v.Lon, v.Lat] },

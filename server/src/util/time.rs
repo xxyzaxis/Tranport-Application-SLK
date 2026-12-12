@@ -14,12 +14,11 @@ pub fn set_clock_offset(sec: i64) {
 }
 
 pub fn now() -> i64 {
-	let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-	t + OFFSET.load(Ordering::Relaxed)
+	(crate::rt::epoch_ms() / 1000) as i64 + OFFSET.load(Ordering::Relaxed)
 }
 
 pub fn now_ms() -> u64 {
-	std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+	crate::rt::epoch_ms()
 }
 
 pub fn parse_tz(name: &str) -> Tz {

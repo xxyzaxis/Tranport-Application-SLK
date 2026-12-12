@@ -281,7 +281,7 @@ impl Provider {
 		if let Some(f) = feed {
 			if stale && !self.is_loading() {
 				let me = self.clone();
-				tokio::spawn(async move {
+				crate::rt::spawn(async move {
 					let _ = me.reload().await;
 				});
 			}
@@ -334,7 +334,7 @@ impl Provider {
 		}
 		let id = self.def.id.clone();
 		let bytes = fetched.bytes;
-		let feed = tokio::task::spawn_blocking(move || GtfsFeed::parse(&bytes, &id)).await.map_err(|e| e.to_string())??;
+		let feed = crate::rt::blocking(move || GtfsFeed::parse(&bytes, &id)).await??;
 		Ok((Arc::new(feed), fetched.meta))
 	}
 
@@ -353,14 +353,10 @@ impl Provider {
 			};
 			let id = self.def.id.clone();
 			let bytes = fetched.bytes;
-			let feed = match tokio::task::spawn_blocking(move || GtfsFeed::parse(&bytes, &id)).await {
+			let feed = match crate::rt::blocking(move || GtfsFeed::parse(&bytes, &id)).await {
 				Ok(Ok(f)) => Arc::new(f),
-				Ok(Err(e)) => {
+				Ok(Err(e)) | Err(e) => {
 					errors.push(e);
-					continue;
-				}
-				Err(e) => {
-					errors.push(e.to_string());
 					continue;
 				}
 			};

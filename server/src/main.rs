@@ -11,6 +11,19 @@ async fn main() {
 	let cfg = config();
 	set_clock_offset(cfg.clock_offset_sec);
 	let registry = Arc::new(Registry::new());
+	if std::env::args().any(|a| a == "--prefetch") {
+		let mut failed = 0;
+		for p in registry.providers.iter().filter(|p| p.has_static()) {
+			match p.ensure().await {
+				Ok(_) => println!("[prefetch] {} ok", p.id()),
+				Err(e) => {
+					failed += 1;
+					eprintln!("[prefetch] {}: {e}", p.id());
+				}
+			}
+		}
+		std::process::exit(if failed == registry.providers.iter().filter(|p| p.has_static()).count() { 1 } else { 0 });
+	}
 	let push = match PushService::init(registry.clone()).await {
 		Ok(p) => Some(p),
 		Err(e) => {

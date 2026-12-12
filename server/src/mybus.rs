@@ -1,3 +1,4 @@
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 use crate::config::config;
 use crate::gtfs::source::http_client;
 use crate::realtime::gtfsrt::{FeedMessage, StopEvent, StopTimeUpdate, TripDesc, TripUpdate, VehicleDesc, VehiclePosition};
@@ -58,11 +59,11 @@ struct Version {
 }
 
 async fn get(base: &str, path: &str) -> Result<String, String> {
-	let url = format!("{}/Home/{}", base.trim_end_matches('/'), path);
+	let url = crate::gtfs::source::upstream(&format!("{}/Home/{}", base.trim_end_matches('/'), path));
 	let mut last = String::new();
 	for attempt in 0..3u64 {
 		if attempt > 0 {
-			tokio::time::sleep(Duration::from_millis(500 * attempt)).await;
+			crate::rt::sleep(Duration::from_millis(500 * attempt)).await;
 		}
 		match http_client().get(&url).header("x-requested-with", "XMLHttpRequest").timeout(Duration::from_secs(20)).send().await {
 			Ok(r) if r.status().is_success() => return r.text().await.map_err(|e| e.to_string()),
@@ -329,6 +330,7 @@ async fn crawl(base: &str, tt: i64, from: u32) -> Result<Version, String> {
 	Ok(v)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn version(base: &str, tt: i64, from: u32) -> Result<Version, String> {
 	let path = config().data_dir.join(format!("dpmz-tt-{tt}.json"));
 	if let Ok(b) = tokio::fs::read(&path).await {
@@ -481,6 +483,7 @@ fn build_zip(base: &str, versions: &[(Version, u32, u32)], today: u32, today_cod
 	Ok(zw.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn build_gtfs(base: &str) -> Result<Vec<u8>, String> {
 	let info = get_json(base, "GetTimetableInformation").await?;
 	let mut list: Vec<(i64, u32)> = arr(&info).iter().filter_map(|x| Some((i(&x[0]), parse_dmy(x[1].as_str()?)?))).collect();
@@ -513,7 +516,7 @@ pub async fn build_gtfs(base: &str) -> Result<Vec<u8>, String> {
 		versions.push((v, start, to));
 	}
 	let base = base.to_string();
-	tokio::task::spawn_blocking(move || build_zip(&base, &versions, today, today_code.as_deref())).await.map_err(|e| e.to_string())?
+	crate::rt::blocking(move || build_zip(&base, &versions, today, today_code.as_deref())).await?
 }
 
 fn unescape(s: &str) -> String {

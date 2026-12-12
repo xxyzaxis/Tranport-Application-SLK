@@ -14,3 +14,6 @@ CLAUDE.md
 *.log
 installer/target
 installer/gen
+
+engine/target
+site/out

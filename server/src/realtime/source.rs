@@ -61,15 +61,15 @@ impl RealtimeSource {
 		if data.is_some() && age < fresh * 4 {
 			if self.gate.try_lock().is_ok() {
 				let me = self.clone();
-				tokio::spawn(async move {
+				crate::rt::spawn(async move {
 					me.refresh().await;
 				});
 			}
 			return data;
 		}
-		match tokio::time::timeout(std::time::Duration::from_secs(8), self.refresh()).await {
-			Ok(r) => r.or(data),
-			Err(_) => data,
+		match crate::rt::timeout(std::time::Duration::from_secs(8), self.refresh()).await {
+			Some(r) => r.or(data),
+			None => data,
 		}
 	}
 
@@ -77,7 +77,7 @@ impl RealtimeSource {
 		let (data, age) = self.age_ms();
 		if (data.is_none() || age >= self.refresh_sec * 1000) && self.gate.try_lock().is_ok() {
 			let me = self.clone();
-			tokio::spawn(async move {
+			crate::rt::spawn(async move {
 				me.refresh().await;
 			});
 		}
@@ -93,7 +93,7 @@ impl RealtimeSource {
 				return s.data.clone();
 			}
 		}
-		let mut req = http_client().get(self.url.strip_prefix(crate::mybus::PREFIX).unwrap_or(&self.url)).header("accept", "application/x-protobuf").timeout(std::time::Duration::from_secs(10));
+		let mut req = http_client().get(crate::gtfs::source::upstream(self.url.strip_prefix(crate::mybus::PREFIX).unwrap_or(&self.url))).header("accept", "application/x-protobuf").timeout(std::time::Duration::from_secs(10));
 		for (k, v) in &self.headers {
 			req = req.header(k.as_str(), v.as_str());
 		}

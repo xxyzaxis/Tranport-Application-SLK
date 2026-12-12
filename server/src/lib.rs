@@ -1,4 +1,6 @@
+pub mod api;
 pub mod config;
+pub mod rt;
 pub mod util;
 pub mod gtfs;
 pub mod realtime;
@@ -6,5 +8,7 @@ pub mod core;
 pub mod providers;
 pub mod mybus;
 pub mod planner;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod http;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod push;

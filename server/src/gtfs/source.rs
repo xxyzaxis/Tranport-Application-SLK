@@ -1,6 +1,8 @@
+#[cfg(not(target_arch = "wasm32"))]
 use crate::config::config;
 use crate::util::time::now_ms;
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -31,11 +33,60 @@ fn now_s() -> f64 {
 	now_ms() as f64 / 1000.0
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn http_client() -> &'static reqwest::Client {
 	static C: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
 	C.get_or_init(|| reqwest::Client::builder().user_agent(config().user_agent.clone()).connect_timeout(std::time::Duration::from_secs(15)).build().expect("http client"))
 }
 
+#[cfg(target_arch = "wasm32")]
+pub fn http_client() -> &'static reqwest::Client {
+	static C: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+	C.get_or_init(reqwest::Client::new)
+}
+
+static UPSTREAM: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+static DATA: std::sync::OnceLock<(Vec<String>, Vec<String>)> = std::sync::OnceLock::new();
+
+pub fn set_upstream(map: Vec<(String, String)>, data: Vec<String>, fallback: Vec<String>) {
+	let _ = UPSTREAM.set(map);
+	let _ = DATA.set((data, fallback));
+}
+
+pub fn upstream(url: &str) -> String {
+	for (from, to) in UPSTREAM.get().map(|v| v.as_slice()).unwrap_or(&[]) {
+		if let Some(rest) = url.strip_prefix(from.as_str()) {
+			return format!("{to}{rest}");
+		}
+	}
+	url.to_string()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn fetch_feed(id: &str, urls: &[String], _max_age_sec: u64) -> Result<Fetched, String> {
+	let mut errors = Vec::new();
+	let file = format!("{id}.zip");
+	let (data, fallback) = DATA.get().cloned().unwrap_or_default();
+	let candidates: Vec<String> = data.iter().map(|t| t.replace("{file}", &file)).chain(urls.iter().filter(|u| u.starts_with("https://")).cloned()).chain(fallback.iter().map(|t| t.replace("{file}", &file))).collect();
+	for url in candidates {
+		match http_client().get(&url).send().await {
+			Ok(res) if res.status().is_success() => match res.bytes().await {
+				Ok(b) if b.len() > 4 && b[0] == 0x50 && b[1] == 0x4b => {
+					let t = now_s();
+					let m = FeedMeta { url: url.clone(), checked_at: t, fetched_at: t, size: b.len() as u64, ..Default::default() };
+					return Ok(Fetched { bytes: b.to_vec(), meta: m, from_cache: false });
+				}
+				Ok(_) => errors.push(format!("{url}: not a zip")),
+				Err(e) => errors.push(format!("{url}: {e}")),
+			},
+			Ok(res) => errors.push(format!("{url}: HTTP {}", res.status().as_u16())),
+			Err(e) => errors.push(format!("{url}: {e}")),
+		}
+	}
+	Err(format!("[source] {id} unavailable: {}", errors.join("; ")))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 async fn resolve_nkod(dataset: &str) -> Result<String, String> {
 	let body = serde_json::json!({ "language": "sk", "page": 1, "pageSize": 1, "filters": { "id": [dataset] }, "requiredFacets": [] });
 	let res = http_client().post("https://data.slovensko.sk/datasets/search").header("content-type", "application/json").body(serde_json::to_vec(&body).map_err(|e| e.to_string())?).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|e| e.to_string())?;
@@ -46,6 +97,7 @@ async fn resolve_nkod(dataset: &str) -> Result<String, String> {
 	v["items"][0]["distributions"].as_array().and_then(|d| d.iter().find_map(|x| x["downloadUrl"].as_str())).map(String::from).ok_or_else(|| "catalog has no download".to_string())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn fetch_feed(id: &str, urls: &[String], max_age_sec: u64) -> Result<Fetched, String> {
 	let dir = &config().data_dir;
 	tokio::fs::create_dir_all(dir).await.map_err(|e| e.to_string())?;
