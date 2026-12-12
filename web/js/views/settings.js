@@ -25,7 +25,7 @@ export function mount(el, args, ctx) {
 		const statusOf = (id) => status.find((x) => x.Id === id);
 
 		patch(el,
-			topBar({ title: t('Settings'), back: ctx.back }),
+			topBar({ title: t('Settings'), back: ctx.Tab === 'settings' ? null : ctx.back }),
 			section(t('Sync'), h('div', null,
 				h('a', { class: 'row', href: '#sync', style: { textDecoration: 'none', color: 'inherit' } }, icon('sync'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('Sync')), h('span', { class: 't2' }, store.Get('sync')?.Code ? `${t('SyncOn')} · ${store.Get('sync').Code.slice(0, 4)}-…` : t('SyncSub'))), icon('chev', 's')),
 			)),

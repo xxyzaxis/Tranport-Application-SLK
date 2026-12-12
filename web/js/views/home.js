@@ -6,7 +6,7 @@ import { city, enabled, usable, usableIds, provider, getCatalog } from '../core/
 import { LiveTask } from '../core/live.js';
 import { lastPosition, requestPosition, watchPosition, permissionState } from '../core/location.js';
 import { dateLabel, nowSec } from '../core/format.js';
-import { placeRow, section, skeleton, empty, note, staleNote, topBar, iconButton, badge, ticketButtons, newsItems } from '../ui/components.js';
+import { placeRow, section, skeleton, empty, note, staleNote, topBar, badge, ticketButtons, newsItems, searchField, favCard, alertCard } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { stopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 
@@ -35,12 +35,20 @@ export function mount(el, args, ctx) {
 	const scope = () => (category === 'regional' && operator ? [operator] : fallbackIds ?? providers);
 	const cleanups = [];
 
-	const search = h('input', { type: 'search', placeholder: t(category === 'regional' ? 'SearchRegional' : 'Search'), enterkeyhint: 'search', 'aria-label': t('Search'), autocomplete: 'off' });
 	const results = h('div');
 	const body = h('div');
-	const header = topBar({ title: category === 'city' ? (c?.Name ?? t('City')) : t('SAD'), actions: [iconButton('gear', t('Settings'), () => ctx.go('settings'))] });
-	const searchBar = h('div', { style: { display: 'flex', gap: '8px', marginBottom: '4px' } }, h('label', { class: 'search' }, icon('search', 's'), search));
+	const header = topBar({ title: category === 'city' ? (c?.Name ?? t('City')) : t('SAD') });
+	const field = searchField({ placeholder: t(category === 'regional' ? 'SearchRegional' : 'Search'), label: t('Search'), onInput: (v) => onSearch(v) });
+	const search = field.input;
+	search.addEventListener('focus', () => !search.value.trim() && showRecent());
+	const searchBar = h('div', { class: 'searchbar' }, field.el);
 	patch(el, header, searchBar, results, body);
+
+	function showRecent() {
+		const recent = store.Get('recent').Places.filter((p) => !p.Category || p.Category === category).slice(0, 5);
+		if (!recent.length) return;
+		patch(results, section(t('Recent'), h('div', null, recent.map((p) => h('button', { class: 'row', onclick: () => openPlace(p) }, h('span', { class: 'ico' }, icon('history')), h('div', { class: 'main' }, h('span', { class: 't1' }, p.Name)), icon('chev', 's'))))));
+	}
 
 	const live = { favs: h('div'), disruptions: h('div'), nearby: h('div'), notes: h('div'), ops: h('div') };
 
@@ -61,16 +69,17 @@ export function mount(el, args, ctx) {
 	notes.push(...statusNotes(usable(category)));
 	patch(live.notes, notes);
 
-	patch(body, live.disruptions, live.ops, live.notes, ticketButtons(usable(category)), live.favs, live.nearby, category !== 'rail' && providers.length ? section(t('Lines'), h('button', { class: 'row', onclick: () => ctx.go(`lines/${category}`) }, icon(category === 'city' ? 'tram' : 'bus'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('AllLines'))), icon('chev', 's'))) : null);
+	patch(body, live.ops, live.disruptions, live.notes, live.favs, ticketButtons(usable(category)), live.nearby, category !== 'rail' && providers.length ? section(t('Lines'), h('button', { class: 'row', onclick: () => ctx.go(`lines/${category}`) }, h('span', { class: 'ico' }, icon(category === 'city' ? 'bus' : 'coach')), h('div', { class: 'main' }, h('span', { class: 't1' }, t('AllLines'))), icon('chev', 's'))) : null);
 
 	let searchCtl = null;
 	let searchTimer = 0;
-	search.addEventListener('input', () => {
+	function onSearch(value) {
 		clearTimeout(searchTimer);
-		const q = search.value.trim();
+		const q = value.trim();
 		if (q.length < 2) {
 			patch(results);
 			body.classList.remove('hide');
+			if (!q && document.activeElement === search) showRecent();
 			return;
 		}
 		searchTimer = setTimeout(async () => {
@@ -80,15 +89,18 @@ export function mount(el, args, ctx) {
 			try {
 				const r = await api('/api/stops/search', { signal: searchCtl.signal, params: { q, providers: scope(), lat: pos?.Lat?.toFixed(4), lon: pos?.Lon?.toFixed(4) } });
 				body.classList.add('hide');
-				patch(results, r.Places.length ? r.Places.map((p) => placeRow(p, () => openPlace(p), { departures: false })) : empty(t('NoResults')));
+				const stations = r.Places.filter((p) => p.Modes?.includes('train'));
+				const stops = r.Places.filter((p) => !p.Modes?.includes('train'));
+				const rows = (list) => h('div', null, list.map((p) => placeRow(p, () => openPlace(p), { departures: false, query: q })));
+				patch(results, r.Places.length ? [stops.length ? section(t('StopsTitle'), rows(stops)) : null, stations.length ? section(t('Rail'), rows(stations)) : null] : empty(t('NoResults'), 'search'));
 			} catch (e) {
-				if (!isAbort(e)) patch(results, empty(t('Error')));
+				if (!isAbort(e)) patch(results, empty(t('Error'), 'alert'));
 			}
 		}, 220);
-	});
+	}
 
 	function openPlace(p) {
-		addRecentPlace({ Key: p.Key ?? p.Name, Name: p.Name, Stops: p.Stops, Lat: p.Lat, Lon: p.Lon, Modes: p.Modes });
+		addRecentPlace({ Key: p.Key ?? p.Name, Name: p.Name, Stops: p.Stops, Lat: p.Lat, Lon: p.Lon, Modes: p.Modes, Category: category });
 		ctx.go(stopHash(p.Stops));
 	}
 
@@ -105,9 +117,9 @@ export function mount(el, args, ctx) {
 			return { ...f, Departures: r?.Items ?? [], Stops: f.Ids, Refresh: r?.Refresh };
 		}));
 		patch(live.favs, section(t('Favorites'), h('div', null,
-			favLines.length ? h('div', { class: 'chips', style: { margin: '2px -16px 6px' } }, favLines.map((l) => h('button', { class: 'chip', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l), l.Destinations?.[0] ?? ''))) : null,
+			rows.length ? h('div', { class: 'favs' }, rows.map((p) => favCard(p, () => ctx.go(stopHash(p.Ids))))) : null,
+			favLines.length ? h('div', { class: 'chips', style: { margin: '8px -16px 2px' } }, favLines.map((l) => h('button', { class: 'chip', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l), l.Destinations?.[0] ?? ''))) : null,
 			favoriteTripRows(favTrips, ctx.go),
-			rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)))),
 		)));
 		return Math.min(60, ...rows.map((r) => r.Refresh ?? 60));
 	}, { interval: 30 });
@@ -119,7 +131,7 @@ export function mount(el, args, ctx) {
 		const r = await api('/api/disruptions', { signal, params: { providers: ids } });
 		const n = r.Items.length;
 		const open = () => ctx.go(`disruptions/${category}/${ids.join(',')}`);
-		patch(live.disruptions, newsItems(r.Items, open), n ? h('button', { class: 'note warn', style: { width: '100%', textAlign: 'left' }, onclick: () => ctx.go(`disruptions/${category}/${ids.join(',')}`) }, icon('alert'), h('div', { style: { flex: 1 } }, h('b', null, `${t('Disruptions')} · ${n}`), h('div', null, r.Items.slice(0, 2).map((x) => x.Header || x.Lines.join(', ')).join(' · '))), icon('chev', 's')) : null);
+		patch(live.disruptions, n ? alertCard(n, r.Items.slice(0, 3).map((x) => x.Header || x.Lines.join(', ')).join(' · '), open) : null, newsItems(r.Items, open));
 		return r.Refresh ?? 120;
 	}, { interval: 120 });
 	cleanups.push(() => disTask.Stop());
@@ -160,7 +172,7 @@ export function mount(el, args, ctx) {
 			} catch {
 				toast(t('LocationDenied'));
 			}
-		} }, icon('locate'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('LocationAllow'))), icon('chev', 's'))));
+		} }, h('span', { class: 'ico' }, icon('locate')), h('div', { class: 'main' }, h('span', { class: 't1' }, t('LocationAllow')), h('span', { class: 't2' }, t('EnableLocationSub'))), icon('chev', 's'))));
 	}
 
 	if (scope().length) permissionState().then((st) => {

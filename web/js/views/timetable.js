@@ -51,7 +51,7 @@ export function mount(el, args, ctx) {
 			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => { only = ''; draw(); } }, t('AllDirections')),
 			stopIds.map((id) => h('button', { class: `chip ${only === id ? 'on' : ''}`, onclick: () => { only = id; draw(); } }, directionLabel(byLine, id, id)))) : null);
 		const items = only ? byLine.filter((d) => d.Stop?.Id === only) : byLine;
-		if (!items.length) return patch(body, staleNote(data), empty(t('NoTimetable')));
+		if (!items.length) return patch(body, staleNote(data), empty(t('NoTimetable'), 'clock'));
 		const now = nowSec();
 		const [nowHour] = parts(now);
 		const hours = new Map();
@@ -61,19 +61,35 @@ export function mount(el, args, ctx) {
 			hours.get(hr).push({ d, mm });
 		}
 		const showBadge = !lineFilter && names.length > 1;
-		patch(body, staleNote(data), [...hours.entries()].sort((a, b) => a[0] - b[0]).map(([hr, list]) => h('div', { class: `tt-hour ${day === 0 && hr === nowHour ? 'now' : ''}`.trim() },
+		patch(body, staleNote(data), moved ? note(t('NoServiceThatDay', { day: dayName(moved.From) }), t('ShowingDay', { day: dayName(day) }), 'warn') : null, [...hours.entries()].sort((a, b) => a[0] - b[0]).map(([hr, list]) => h('div', { class: `tt-hour ${day === 0 && hr === nowHour ? 'now' : ''}`.trim() },
 			h('b', null, String(hr)),
 			h('div', { class: 'tt-mins' }, list.map(({ d, mm }) => h('button', { class: day === 0 && d.Time < now ? 'gone' : '', title: d.Headsign, onclick: () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`) }, showBadge ? badge(d.Line) : null, h('span', null, mm)))),
 		)));
 		if (day === 0) body.querySelector('.tt-hour.now')?.scrollIntoView({ block: 'center' });
 	}
 
-	async function load() {
+	let moved = null;
+
+	async function load(auto = false) {
 		ctl?.abort();
 		ctl = new AbortController();
 		patch(body, skeleton(8));
+		moved = null;
 		try {
 			data = await api('/api/timetable', { signal: ctl.signal, params: { stops: ids, date: todayKey(day) } });
+			if (auto && !data.Items.length) {
+				const from = day;
+				for (let next = day + 1; next < 7; next++) {
+					const r = await api('/api/timetable', { signal: ctl.signal, params: { stops: ids, date: todayKey(next) } });
+					if (r.Items.length) {
+						data = r;
+						day = next;
+						moved = { From: from };
+						drawDays();
+						break;
+					}
+				}
+			}
 			const s = data.Stops[0];
 			if (s) {
 				title.textContent = `${s.Name}`;
@@ -87,6 +103,6 @@ export function mount(el, args, ctx) {
 	}
 
 	drawDays();
-	load();
+	load(true);
 	return () => ctl?.abort();
 }

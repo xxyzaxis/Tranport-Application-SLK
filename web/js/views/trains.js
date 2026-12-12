@@ -6,17 +6,18 @@ import { usableIds, provider, usable } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { lastPosition, requestPosition, permissionState } from '../core/location.js';
 import { hm, delayText } from '../core/format.js';
-import { placeRow, section, skeleton, empty, staleNote, topBar, iconButton, badge, note } from '../ui/components.js';
+import { placeRow, section, skeleton, empty, staleNote, topBar, iconButton, badge, note, searchField } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { stopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 import { statusNotes } from './home.js';
 
 export function mount(el, args, ctx) {
 	const providers = usableIds('rail');
-	const search = h('input', { type: 'search', placeholder: t('SearchStation'), enterkeyhint: 'search', 'aria-label': t('SearchStation'), autocomplete: 'off' });
+	const field = searchField({ placeholder: t('SearchStation'), label: t('SearchStation'), onInput: () => onSearch() });
+	const search = field.input;
 	const results = h('div');
 	const body = h('div');
-	patch(el, topBar({ title: t('Trains'), actions: [iconButton('gear', t('Settings'), () => ctx.go('settings'))] }), h('div', { style: { display: 'flex', gap: '8px', marginBottom: '4px' } }, h('label', { class: 'search' }, icon('search', 's'), search)), results, body);
+	patch(el, topBar({ title: t('Trains') }), h('div', { class: 'searchbar' }, field.el), results, body);
 
 	if (!providers.length) {
 		patch(body, empty(t('NoData')));
@@ -28,7 +29,7 @@ export function mount(el, args, ctx) {
 	patch(body, parts.notes, parts.dis, parts.favs, parts.near);
 
 	let ctl = null, timer = 0;
-	search.addEventListener('input', () => {
+	function onSearch() {
 		clearTimeout(timer);
 		const q = search.value.trim();
 		if (q.length < 2) {
@@ -49,16 +50,16 @@ export function mount(el, args, ctx) {
 				patch(results,
 					tr.Trips.map((x) => h('button', { class: 'row', onclick: () => ctx.go(`trip/${x.Provider}/${encodeURIComponent(x.Trip)}`) }, badge(x.Line, 'big'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${x.From} → ${x.Headsign}`), h('span', { class: 't2' }, `${hm(x.Departure)} – ${hm(x.Arrival)}`)), icon('chev', 's'))),
 					st.Places.map((p) => placeRow(p, () => {
-						addRecentPlace({ Key: p.Key, Name: p.Name, Stops: p.Stops, Lat: p.Lat, Lon: p.Lon, Modes: p.Modes });
+						addRecentPlace({ Key: p.Key, Name: p.Name, Stops: p.Stops, Lat: p.Lat, Lon: p.Lon, Modes: p.Modes, Category: 'rail' });
 						ctx.go(stopHash(p.Stops));
-					}, { departures: false })),
-					!tr.Trips.length && !st.Places.length ? empty(t('NoResults')) : null,
+					}, { departures: false, query: q })),
+					!tr.Trips.length && !st.Places.length ? empty(t('NoResults'), 'search') : null,
 				);
 			} catch (e) {
-				if (!isAbort(e)) patch(results, empty(t('Error')));
+				if (!isAbort(e)) patch(results, empty(t('Error'), 'alert'));
 			}
 		}, 220);
-	});
+	};
 
 	const tasks = [];
 	tasks.push(new LiveTask(async (signal) => {

@@ -16,7 +16,7 @@ const view = () => document.getElementById('view');
 function apply() {
 	document.documentElement.style.setProperty('--dock', `${dock.offsetHeight}px`);
 	if (desktop.matches) {
-		setPadding({ left: 420, top: 20, right: 20, bottom: 20 });
+		setPadding({ left: Math.round(sheet.getBoundingClientRect().right) + 16, top: 20, right: 64, bottom: 20 });
 		return;
 	}
 	const y = heights()[snap];

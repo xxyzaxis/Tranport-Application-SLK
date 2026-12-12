@@ -2,7 +2,8 @@ import { h, icon, patch, toast } from './core/dom.js';
 import { t, lang } from './core/i18n.js';
 import { store } from './core/store.js';
 import { loadCatalog, city, getCatalog } from './core/catalog.js';
-import { initMap, themeChanged, clearLayers, setMapPrefs } from './ui/map.js';
+import { initMap, themeChanged, clearLayers, setMapPrefs, setMe, flyTo } from './ui/map.js';
+import { requestPosition } from './core/location.js';
 import { initSheet, setSnap, reapply } from './ui/sheet.js';
 import { startTracker } from './views/tracker.js';
 
@@ -11,8 +12,9 @@ const viewEl = document.getElementById('view');
 const tabs = [
 	{ Id: 'city', Icon: 'city', Label: 'City' },
 	{ Id: 'trains', Icon: 'train', Label: 'Trains' },
-	{ Id: 'sad', Icon: 'bus', Label: 'SAD' },
+	{ Id: 'sad', Icon: 'coach', Label: 'SAD' },
 	{ Id: 'planner', Icon: 'route', Label: 'Planner' },
+	{ Id: 'settings', Icon: 'gear', Label: 'Settings' },
 ];
 const loaders = {
 	city: () => import('./views/home.js'),
@@ -48,7 +50,7 @@ function applyTheme() {
 }
 
 function renderTabs() {
-	patch(tabsEl, tabs.map((tb) => h('button', { role: 'tab', 'aria-selected': tb.Id === currentTab ? 'true' : 'false', onclick: () => go(tb.Id, { root: true }) }, icon(tb.Icon), t(tb.Label))));
+	patch(tabsEl, tabs.map((tb) => h('button', { role: 'tab', 'aria-selected': tb.Id === currentTab ? 'true' : 'false', 'aria-label': t(tb.Label), onclick: () => go(tb.Id, { root: true }) }, h('span', { class: 'ti' }, icon(tb.Icon, 'nav')), h('span', null, t(tb.Label)))));
 }
 
 export function go(hash, { root = false, replace = false } = {}) {
@@ -163,6 +165,16 @@ async function boot() {
 	});
 	store.On('settings', (v) => {
 		document.documentElement.lang = lang();
+	});
+	addEventListener('mapstyle', (e) => store.Update('settings', (x) => { x.Map = { ...x.Map, Style: e.detail }; }));
+	addEventListener('maplocate', async () => {
+		try {
+			const p = await requestPosition();
+			setMe(p);
+			flyTo(p.Lat, p.Lon, 16);
+		} catch {
+			toast(t('LocationDenied'));
+		}
 	});
 	const netbar = document.getElementById('netbar');
 	addEventListener('net', (e) => {

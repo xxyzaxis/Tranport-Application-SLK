@@ -2,6 +2,15 @@ import { t } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
 import { iconPath } from '../core/dom.js';
 
+function token(name, fallback) {
+	const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+	return /^#|^rgb/.test(v) ? v : fallback;
+}
+
+function touch() {
+	return matchMedia('(max-width: 899px)').matches;
+}
+
 const MODES = ['bus', 'trolleybus', 'tram', 'train', 'metro', 'ferry', 'cable'];
 
 const glyphs = {};
@@ -95,20 +104,6 @@ export function colorOfLine(mode, lineColor, providerColor, lineName) {
 	return LINE_COLORS[hash % LINE_COLORS.length];
 }
 
-function stopImage(sel, dark) {
-	const face = sel ? '#0a84ff' : dark ? '#2c2c2e' : '#fff';
-	const ink = sel ? '#fff' : dark ? '#d1d1d6' : '#3a3a3c';
-	const edge = sel ? '#fff' : dark ? '#8e8e93' : '#636366';
-	const s = sel ? 34 : 24;
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${s * 2}" height="${s * 2}" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="${face}" stroke="${edge}" stroke-width="1.6"/><g transform="translate(5 5) scale(.583)" fill="none" stroke="${ink}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h8M12 3v14M8 21h8"/><rect x="7" y="5" width="10" height="7" rx="2"/></g></svg>`;
-	return new Promise((resolve) => {
-		const img = new Image(s * 2, s * 2);
-		img.onload = () => resolve(img);
-		img.onerror = () => resolve(null);
-		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-	});
-}
-
 function addBuildings(dark) {
 	const src = Object.entries(map.getStyle().sources ?? {}).find(([, s]) => s.type === 'vector')?.[0];
 	if (!src || map.getLayer('buildings-3d')) return;
@@ -155,10 +150,6 @@ function majorImage(fav, dark) {
 
 async function addModeImages(dark) {
 	await Promise.all([
-		...[true, false].map((sel) => stopImage(sel, dark).then((img) => {
-			const id = sel ? 'stop-sel' : 'stop';
-			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
-		})),
 		alertImage().then((img) => {
 			if (img && map && !map.hasImage('alert-pin')) map.addImage('alert-pin', img, { pixelRatio: 2 });
 		}),
@@ -297,7 +288,7 @@ function addLayers() {
 	map.addSource('route', { type: 'geojson', data: fc([]) });
 	map.addSource('lines', { type: 'geojson', data: fc([]) });
 	map.addSource('route-stops', { type: 'geojson', data: fc([]) });
-	map.addSource('stops', { type: 'geojson', data: fc([]) });
+	map.addSource('stops', { type: 'geojson', data: fc([]), cluster: true, clusterMaxZoom: 14, clusterRadius: 26 });
 	map.addSource('vehicles', { type: 'geojson', data: fc([]) });
 	map.addSource('major', { type: 'geojson', data: fc([]) });
 	map.addSource('alerts', { type: 'geojson', data: fc([]) });
@@ -308,31 +299,52 @@ function addLayers() {
 	map.addLayer({ id: 'route-casing', type: 'line', source: 'route', paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': 8, 'line-opacity': .9 }, layout: round });
 	map.addLayer({ id: 'route-past', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'past'], paint: { 'line-color': dark ? '#636366' : '#a1a1a8', 'line-width': 4, 'line-dasharray': [1.2, 1.6] }, layout: { 'line-join': 'round' } });
 	map.addLayer({ id: 'route', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'future'], paint: { 'line-color': ['get', 'color'], 'line-width': 4.5 }, layout: round });
-	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, layout: {
-		'icon-image': ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 13, ['case', ['==', ['get', 'sel'], 1], 1, 0.6], 17, ['case', ['==', ['get', 'sel'], 1], 1.45, 1]],
-		'icon-allow-overlap': true,
-		'symbol-sort-key': ['get', 'sel'],
-		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], ''], 16, ['get', 'name']],
+	const acc = token('--acc', '#0a63d1');
+	const muted = token('--ink3', '#8b8f99');
+	const halo = dark ? '#000' : '#fff';
+	const plain = ['!', ['has', 'point_count']];
+	map.addLayer({ id: 'stop-clusters', type: 'circle', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], paint: {
+		'circle-radius': ['step', ['get', 'point_count'], 11, 6, 13, 15, 15],
+		'circle-color': dark ? '#2c2c2e' : '#ffffff',
+		'circle-stroke-color': muted,
+		'circle-stroke-width': 1.5,
+	} });
+	map.addLayer({ id: 'stop-cluster-count', type: 'symbol', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': FONTS[family()].Bold, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': dark ? '#f2f2f5' : '#14161b' } });
+	map.addLayer({ id: 'stop-sel-ring', type: 'circle', source: 'stops', minzoom: 13, filter: ['all', plain, ['==', ['get', 'sel'], 1]], paint: {
+		'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, 11, 17, 16],
+		'circle-color': acc,
+		'circle-opacity': .18,
+	} });
+	map.addLayer({ id: 'stops', type: 'circle', source: 'stops', minzoom: 13, filter: plain, paint: {
+		'circle-radius': ['interpolate', ['linear'], ['zoom'], 13, ['case', ['==', ['get', 'sel'], 1], 6, 3.5], 17, ['case', ['==', ['get', 'sel'], 1], 9, 6.5]],
+		'circle-color': ['case', ['==', ['get', 'sel'], 1], acc, dark ? '#2c2c2e' : '#ffffff'],
+		'circle-stroke-color': ['case', ['==', ['get', 'sel'], 1], halo, acc],
+		'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 13, 1.5, 17, 2.5],
+	} });
+	map.addLayer({ id: 'stop-labels', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
+		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], ''], 16.5, ['get', 'name']],
 		'text-font': FONTS[family()].Regular,
-		'text-size': 11.5,
+		'text-size': ['case', ['==', ['get', 'sel'], 1], 12.5, 11.5],
 		'text-anchor': 'top',
-		'text-offset': [0, 1],
+		'text-offset': [0, 1.1],
 		'text-optional': true,
-	}, paint: { 'text-color': dark ? '#d1d1d6' : '#3a3a3c', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.4 } });
+		'text-max-width': 9,
+	}, paint: { 'text-color': dark ? '#d1d1d6' : '#3a3a3c', 'text-halo-color': halo, 'text-halo-width': 1.4 } });
 	if (!map.hasImage('v-arrow')) map.addImage('v-arrow', arrowImage(), { pixelRatio: 2, sdf: true });
-	map.addLayer({ id: 'stop-heading', type: 'symbol', source: 'stops', minzoom: 14, filter: ['>=', ['get', 'heading'], 0], layout: {
+	map.addLayer({ id: 'stop-heading', type: 'symbol', source: 'stops', minzoom: 14, filter: ['all', plain, ['>=', ['get', 'heading'], 0]], layout: {
 		'icon-image': 'v-arrow',
 		'icon-rotate': ['get', 'heading'],
 		'icon-rotation-alignment': 'map',
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, ['case', ['==', ['get', 'sel'], 1], 1.35, 1]],
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
-	}, paint: { 'icon-color': ['case', ['==', ['get', 'sel'], 1], '#0a84ff', '#8e8e93'], 'icon-halo-color': dark ? '#000' : '#fff', 'icon-halo-width': 1.4 } });
+	}, paint: { 'icon-color': ['case', ['==', ['get', 'sel'], 1], acc, muted], 'icon-halo-color': halo, 'icon-halo-width': 1.4 } });
 	addBuildings(dark);
 	if (map.getLayer('buildings-3d') && !prefs.Buildings) map.setLayoutProperty('buildings-3d', 'visibility', 'none');
 	const bg = dark ? '#000' : '#fff';
-	const gray = '#8e8e93';
+	const gray = muted;
+	const bad = token('--bad', '#c8243a');
+	const vs = touch() ? [10, 0.62, 14, 1, 17, 1.12] : [10, 0.56, 14, 0.89, 17, 1];
 	map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: {
 		'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 16, 6],
 		'circle-color': ['case', ['==', ['get', 'past'], 1], ['get', 'color'], bg],
@@ -364,28 +376,28 @@ function addLayers() {
 		'text-offset': [0, 1.2],
 		'text-optional': true,
 	}, paint: { 'text-color': '#ff9f0a', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.6 } });
-	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': '#0a84ff', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.5 } });
+	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': acc, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
 	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 10, paint: {
 		'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 3, 11, 5],
 		'circle-color': ['case', ['==', ['get', 'live'], 1], ['get', 'color'], bg],
-		'circle-stroke-color': ['case', ['==', ['get', 'late'], 1], '#ff3b30', ['==', ['get', 'live'], 1], bg, ['get', 'color']],
+		'circle-stroke-color': ['case', ['==', ['get', 'late'], 1], bad, ['==', ['get', 'live'], 1], bg, ['get', 'color']],
 		'circle-stroke-width': ['case', ['==', ['get', 'late'], 1], 2.5, ['==', ['get', 'live'], 1], 1.2, 2],
 	} });
 	const lateFilter = ['==', ['get', 'late'], 1];
-	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
-	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 17, 15, 21], 'circle-color': 'rgba(255,59,48,.15)', 'circle-stroke-color': '#ff3b30', 'circle-stroke-width': 3 } });
+	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
+	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 13, 14, 19, 17, 21], 'circle-color': bad, 'circle-opacity': .14, 'circle-stroke-color': bad, 'circle-stroke-width': 3 } });
 	if (!map.hasImage('v-arrow')) map.addImage('v-arrow', arrowImage(), { pixelRatio: 2, sdf: true });
 	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
 		'icon-image': 'v-arrow',
 		'icon-rotate': ['get', 'heading'],
 		'icon-rotation-alignment': 'map',
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.65, 15, 1],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], ...vs],
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
 	}, paint: { 'icon-color': ['get', 'color'], 'icon-halo-color': bg, 'icon-halo-width': 1.2 } });
 	map.addLayer({ id: 'vehicles', type: 'symbol', source: 'vehicles', minzoom: 10, layout: {
 		'icon-image': ['concat', 'v|', ['get', 'mode'], '|', ['case', ['==', ['get', 'live'], 1], 'l', 'e'], '|', dark ? 'd' : 'l', '|', ['get', 'color']],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 10, 0.65, 15, 1],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], ...vs],
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
 		'text-field': prefs.Labels ? ['get', 'label'] : '',
@@ -623,18 +635,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			currentStyle = styleUrl();
 			map = new lib.Map({ container: el, style: currentStyle, center: [center.Lon, center.Lat], zoom, attributionControl: { compact: true }, pitchWithRotate: true, dragRotate: false, maxPitch: 60, fadeDuration: 0, renderWorldCopies: false });
 			map.touchZoomRotate.disableRotation();
-			const tilt = document.createElement('button');
-			tilt.className = 'map3d';
-			tilt.type = 'button';
-			tilt.textContent = '3D';
-			tilt.setAttribute('aria-pressed', 'false');
-			tilt.addEventListener('click', () => {
-				const on = map.getPitch() < 5;
-				map.easeTo({ pitch: on ? 55 : 0, zoom: on ? Math.max(map.getZoom(), 16) : map.getZoom(), duration: 600 });
-				tilt.setAttribute('aria-pressed', on ? 'true' : 'false');
-			});
-			map.on('pitchend', () => tilt.setAttribute('aria-pressed', map.getPitch() >= 5 ? 'true' : 'false'));
-			el.append(tilt);
+			el.append(controls());
 			map.on('style.load', addLayers);
 			map.on('styleimagemissing', (e) => {
 				if (!e.id?.startsWith('v|') || map.hasImage(e.id)) return;
@@ -714,6 +715,82 @@ export function on(kind, fn) {
 
 export function setPadding(p) {
 	map?.setPadding(p);
+}
+
+function ctlButton(name, label, onClick) {
+	const b = document.createElement('button');
+	b.type = 'button';
+	b.setAttribute('aria-label', label);
+	b.title = label;
+	b.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${iconPath(name)}</svg>`;
+	b.addEventListener('click', onClick);
+	return b;
+}
+
+let styleMenu = null;
+
+function closeStyleMenu() {
+	styleMenu?.remove();
+	styleMenu = null;
+}
+
+function openStyleMenu(anchor) {
+	if (styleMenu) return closeStyleMenu();
+	const menu = document.createElement('div');
+	menu.className = 'stylemenu';
+	menu.setAttribute('role', 'menu');
+	const head = document.createElement('div');
+	head.className = 'h';
+	head.textContent = t('MapStyle');
+	menu.append(head);
+	for (const id of MAP_STYLES) {
+		const b = document.createElement('button');
+		b.type = 'button';
+		b.setAttribute('role', 'menuitemradio');
+		b.setAttribute('aria-checked', prefs.Style === id ? 'true' : 'false');
+		b.textContent = t(`Style_${id}`);
+		if (prefs.Style === id) b.insertAdjacentHTML('beforeend', `<svg class="i s" viewBox="0 0 24 24" aria-hidden="true">${iconPath('check')}</svg>`);
+		b.addEventListener('click', () => {
+			closeStyleMenu();
+			dispatchEvent(new CustomEvent('mapstyle', { detail: id }));
+		});
+		menu.append(b);
+	}
+	const box = map.getContainer();
+	box.append(menu);
+	const r = anchor.getBoundingClientRect();
+	const c = box.getBoundingClientRect();
+	menu.style.top = `${r.top - c.top}px`;
+	menu.style.right = `${c.right - r.left + 8}px`;
+	styleMenu = menu;
+	const away = (e) => {
+		if (!menu.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) {
+			closeStyleMenu();
+			document.removeEventListener('pointerdown', away, true);
+		}
+	};
+	document.addEventListener('pointerdown', away, true);
+}
+
+function controls() {
+	const wrap = document.createElement('div');
+	wrap.className = 'mapctl';
+	const zoom = document.createElement('div');
+	zoom.className = 'grp';
+	zoom.append(ctlButton('plus', t('ZoomIn'), () => map.zoomIn({ duration: 220 })), ctlButton('minus', t('ZoomOut'), () => map.zoomOut({ duration: 220 })));
+	const tools = document.createElement('div');
+	tools.className = 'grp';
+	const tilt = ctlButton('box', t('Tilt3D'), () => {
+		const on = map.getPitch() < 5;
+		map.easeTo({ pitch: on ? 55 : 0, zoom: on ? Math.max(map.getZoom(), 16) : map.getZoom(), duration: 600 });
+		tilt.setAttribute('aria-pressed', on ? 'true' : 'false');
+	});
+	tilt.setAttribute('aria-pressed', 'false');
+	map.on('pitchend', () => tilt.setAttribute('aria-pressed', map.getPitch() >= 5 ? 'true' : 'false'));
+	const layers = ctlButton('layers', t('MapStyle'), () => openStyleMenu(layers));
+	tools.append(ctlButton('locate', t('MyLocation'), () => dispatchEvent(new CustomEvent('maplocate'))), tilt, layers);
+	wrap.append(zoom, tools);
+	return wrap;
 }
 
 export function flyTo(lat, lon, z) {

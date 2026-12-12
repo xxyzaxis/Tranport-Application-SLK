@@ -5,7 +5,7 @@ import { store } from '../core/store.js';
 import { usableIds } from '../core/catalog.js';
 import { lastPosition, requestPosition } from '../core/location.js';
 import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../core/format.js';
-import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown } from '../ui/components.js';
+import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor } from '../ui/components.js';
 import { setRoute, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
 import { stopsFeed } from './shared.js';
 
@@ -59,7 +59,7 @@ export function mount(el, args, ctx) {
 	} }, icon('swap'));
 	const box = h('div', { class: 'pl' }, h('span', { class: 'mk' }), fromIn, swap, h('span', { class: 'dv' }), h('span', { class: 'mk to' }), toIn);
 	const results = h('div');
-	patch(el, topBar({ title: t('Planner'), actions: [iconButton('gear', t('Settings'), () => ctx.go('settings'))] }), box, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), sug, results);
+	patch(el, topBar({ title: t('Planner') }), box, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), sug, results);
 
 	let active = null, ctl = null, timer = 0, pickMode = null;
 
@@ -159,24 +159,30 @@ export function mount(el, args, ctx) {
 		const out = [];
 		j.Legs.forEach((l, i) => {
 			if (i) out.push(icon('chev', 'ch'));
-			if (l.Kind === 'walk') out.push(h('span', { class: 'w' }, icon('walk', 's'), `${walkMin(l.Distance)}`));
-			else out.push(badge(l.Line));
+			if (l.Kind === 'walk') out.push(h('span', { class: 'w', 'data-tip': `${t('Walk')} ${walkMin(l.Distance)} ${t('Min')}` }, icon('walk', 's'), `${walkMin(l.Distance)}`));
+			else out.push(h('span', { class: 'm' }, icon(l.Line.Mode, 's'), badge(l.Line)));
 		});
 		return out;
+	}
+
+	function legColor(l) {
+		return lineColor(l.Line);
 	}
 
 	function detail(j, idx) {
 		const favs = store.Get('favorites').Journeys;
 		const isFav = favs.some((f) => sameJourney(f, state));
 		const rides = j.Legs.filter((l) => l.Kind === 'ride');
-		return h('div', { class: 'fade', style: { padding: '0 0 10px' } },
-			j.Legs.map((l) => l.Kind === 'walk'
-				? h('div', { class: 'lg' }, h('div', { class: 'ic' }, icon('walk', 's'), h('span', { class: 'ln', style: { background: 'repeating-linear-gradient(var(--ink3) 0 3px,transparent 3px 6px)' } })), h('div', { class: 'h' }, `${t('Walk')} ${dist(l.Distance)}`), h('div', { class: 's' }, `${walkMin(l.Distance)} ${t('Min')}${l.To ? ` · ${l.To}` : ''}`))
-				: h('button', { class: 'lg', style: { textAlign: 'left', width: '100%', '--c': l.Line.Mode === 'train' ? '#ff671f' : l.Line.Color }, onclick: () => ctx.go(`trip/${l.Provider}/${encodeURIComponent(l.Trip)}/${l.FromSeq}`) },
-					h('div', { class: 'ic' }, icon(l.Line.Mode, 's'), h('span', { class: 'ln' })),
-					h('div', { class: 'h' }, badge(l.Line), h('span', null, l.Headsign), l.Realtime.Status === 'live' ? h('span', { class: 'livedot' }) : null),
-					h('div', { class: 's' }, `${hm(l.Realtime.Departure ?? l.Start)} ${l.From.Name}${l.From.Platform ? ` · ${t('Platform')} ${l.From.Platform}` : ''}`, l.Realtime.Delay ? h('span', { class: `dl ${l.Realtime.Delay >= 600 ? 'bad' : ''}`, style: { marginLeft: '6px' } }, delayText(l.Realtime.Delay)) : null, l.Realtime.Status === 'cancelled' ? h('span', { class: 'dl bad', style: { marginLeft: '6px' } }, t('Cancelled')) : null),
-					h('div', { class: 's' }, `${hm(l.Realtime.Arrival ?? l.End)} ${l.To.Name} · ${l.Stops} ${t('Stops')}`),
+		return h('div', { class: 'jdet fade' },
+			j.Legs.map((l, i) => l.Kind === 'walk'
+				? (i > 0 && i < j.Legs.length - 1
+					? h('div', { class: 'xfer' }, icon('transfer', 's'), `${t('Change')} · ${t('Walk')} ${walkMin(l.Distance)} ${t('Min')} (${dist(l.Distance)})`)
+					: h('div', { class: 'lg' }, h('div', { class: 'ic' }, icon('walk', 's'), h('span', { class: 'ln walk' })), h('div', { class: 'h' }, `${t('Walk')} ${walkMin(l.Distance)} ${t('Min')}`), h('div', { class: 's' }, `${dist(l.Distance)}${l.To ? ` · ${l.To}` : ''}`)))
+				: h('button', { class: 'lg ride', style: { '--c': legColor(l) }, onclick: () => ctx.go(`trip/${l.Provider}/${encodeURIComponent(l.Trip)}/${l.FromSeq}`) },
+					h('div', { class: 'ic' }, h('span', { class: 'pt' }), h('span', { class: 'ln' }), h('span', { class: 'pt' })),
+					h('div', { class: 's' }, h('b', null, hm(l.Realtime.Departure ?? l.Start)), h('span', null, l.From.Name), l.From.Platform ? h('span', null, `${t('Platform')} ${l.From.Platform}`) : null),
+					h('div', { class: 'h' }, h('span', { class: 'mode' }, icon(l.Line.Mode, 's')), badge(l.Line), h('span', null, l.Headsign), l.Realtime.Status === 'live' ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : null, l.Realtime.Status === 'cancelled' ? h('span', { class: 'tag cancel' }, t('Cancelled')) : l.Realtime.Delay >= 60 ? h('span', { class: `dl ${l.Realtime.Delay >= 300 ? 'bad' : ''}` }, icon('timer', 's'), delayText(l.Realtime.Delay)) : null),
+					h('div', { class: 's' }, h('b', null, hm(l.Realtime.Arrival ?? l.End)), h('span', null, l.To.Name), h('span', { class: 'muted' }, `${l.Stops} ${t('Stops')}`)),
 				)),
 			h('div', { style: { display: 'flex', gap: '8px', marginTop: '6px' } },
 				h('button', { class: 'btn w', onclick: () => {
@@ -198,7 +204,7 @@ export function mount(el, args, ctx) {
 		const pts = [];
 		for (const l of j.Legs) if (l.Kind === 'ride') pts.push([l.From.Lat, l.From.Lon], [l.To.Lat, l.To.Lon]);
 		if (!pts.length) return;
-		setRoute({ Shape: pts, Color: '#0a63d1' }, j.Legs.filter((l) => l.Kind === 'ride').flatMap((l) => [{ Id: l.From.Id, Lat: l.From.Lat, Lon: l.From.Lon, Color: l.Line.Color || '#0a63d1' }, { Id: l.To.Id, Lat: l.To.Lat, Lon: l.To.Lon, Color: l.Line.Color || '#0a63d1' }]));
+		setRoute(null, j.Legs.filter((l) => l.Kind === 'ride').flatMap((l) => [{ Id: l.From.Id, Lat: l.From.Lat, Lon: l.From.Lon, Color: lineColor(l.Line), Name: l.From.Name, Label: hm(l.Realtime.Departure ?? l.Start) }, { Id: l.To.Id, Lat: l.To.Lat, Lon: l.To.Lon, Color: lineColor(l.Line), Name: l.To.Name, Label: hm(l.Realtime.Arrival ?? l.End) }]));
 		whenMap().then(() => fit(pts, 15));
 	}
 
@@ -235,12 +241,11 @@ export function mount(el, args, ctx) {
 					h('div', { class: 'a' }, h('span', { class: 'tt' }, `${hm(j.Departure)} – ${hm(j.Arrival)}`), dayLabel(j.Departure) ? h('span', { class: 'tm' }, dayLabel(j.Departure)) : null, h('span', { class: 'du' }, duration(j.Duration))),
 					h('div', { class: 'legs' }, legChips(j)),
 					h('div', { class: 'meta' },
-						j.Live ? h('span', { class: 'livedot' }) : null,
-						first ? h('span', null, `${first.From.Name} ${hm(live ?? first.Start)}`) : null,
-						h('span', null, j.Transfers ? `${j.Transfers} ${j.Transfers === 1 ? t('Transfer') : t('Transfers')}` : t('Direct')),
-						j.Walk > 50 ? h('span', null, `${dist(j.Walk)} ${t('Walk')}`) : null,
-						j.Cancelled ? h('span', { class: 'dl bad' }, t('Cancelled')) : null,
-						j.TransferAtRisk ? h('span', { class: 'dl bad' }, t('TransferRisk')) : null,
+						first ? h('span', null, j.Live ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : icon('clock', 's'), `${hm(live ?? first.Start)} ${first.From.Name}`) : null,
+						h('span', null, icon('transfer', 's'), j.Transfers ? `${j.Transfers} ${j.Transfers === 1 ? t('Transfer') : t('Transfers')}` : t('Direct')),
+						j.Walk > 50 ? h('span', null, icon('walk', 's'), `${walkMin(j.Walk)} ${t('Min')}`) : null,
+						j.Cancelled ? h('span', { class: 'tag cancel' }, t('Cancelled')) : null,
+						j.TransferAtRisk ? h('span', { class: 'tag warn' }, icon('alert', 's'), t('TransferRisk')) : null,
 					),
 				);
 				patch(wrap, row, state.Open === i ? detail(j, i) : null);

@@ -176,7 +176,7 @@ export function mount(el, args, ctx) {
 		if (!last) return;
 		drawChips(last.Items);
 		const items = visible(last.Items);
-		patch(list, items.length ? items.map((d) => departureRow(d, () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`), { showStop: false })) : empty(t('NoResults')));
+		patch(list, items.length ? items.map((d) => departureRow(d, () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`), { showStop: false, showOperator: providerIds.length > 1 })) : empty(t('NoDepartures'), 'clock'));
 		vehicles.Now();
 	}
 

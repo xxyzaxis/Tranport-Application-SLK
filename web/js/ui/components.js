@@ -118,8 +118,7 @@ export function modeIcons(modes, cls = 's') {
 
 export function depTime(d) {
 	const tm = d.Predicted ?? d.Scheduled;
-	if (d.Status === 'cancelled') return h('span', { class: 'min cancel' }, t('Cancelled'));
-	if (d.Status === 'skipped') return h('span', { class: 'min cancel' }, t('Skipped'));
+	if (d.Status === 'cancelled' || d.Status === 'skipped') return h('span', { class: 'min cancel' }, hm(d.Scheduled));
 	return h('span', { class: `min ${d.Status === 'live' ? 'live' : ''}` }, until(tm));
 }
 
@@ -134,35 +133,88 @@ export function depSub(d) {
 }
 
 export function delayTag(d) {
-	if (d.Status !== 'live' || d.Delay === null) return null;
+	if (d.Status === 'cancelled') return h('span', { class: 'tag cancel' }, t('Cancelled'));
+	if (d.Status === 'skipped') return h('span', { class: 'tag cancel' }, t('Skipped'));
+	if (d.Status !== 'live' || d.Delay === null || d.Delay === undefined) return null;
 	const m = Math.round(d.Delay / 60);
-	return h('span', { class: `dl ${m <= 0 ? 'ok' : m >= 10 ? 'bad' : ''}` }, delayText(d.Delay));
+	if (m === 0) return null;
+	return h('span', { class: `dl ${m < 0 ? 'ok' : m >= 5 ? 'bad' : ''}` }, icon('timer', 's'), delayText(d.Delay));
 }
 
-export function departureRow(d, onClick, { showStop = false } = {}) {
-	return h('button', { class: 'row', onclick: onClick },
+function operatorName(d) {
+	return (getCatalog()?.Providers ?? []).find((p) => p.Id === d.Provider)?.Short ?? '';
+}
+
+export function departureRow(d, onClick, { showStop = false, showOperator = false } = {}) {
+	return h('button', { class: 'row dep', onclick: onClick },
 		badge(d.Line, 'big'),
 		h('div', { class: 'main' },
 			h('span', { class: 't1' }, d.Headsign || ''),
 			h('span', { class: 't2' },
-				d.Status === 'live' ? h('span', { class: 'livedot', title: t('Live') }) : null,
+				d.Status === 'live' ? h('span', { class: 'livedot', title: t('Live'), 'aria-label': t('Live'), role: 'img' }) : null,
 				d.Line?.Mode === 'train' && d.Number && !String(d.Line.Name).includes(d.Number) ? h('span', null, `${t('TrainNo')} ${d.Number}`) : null,
 				d.Via ? h('span', { class: 'via' }, t('Via', { name: d.Via })) : null,
 				d.Stop?.Platform ? h('span', null, `${t('Platform')} ${d.Stop.Platform}`) : null,
 				showStop && d.Stop?.Name ? h('span', null, d.Stop.Name) : null,
-				delayTag(d),
+				showOperator ? h('span', null, operatorName(d)) : null,
 			),
 		),
-		h('span', { class: 'end' }, depTime(d), depSub(d)),
+		h('span', { class: 'end' }, depTime(d), depSub(d), delayTag(d)),
 	);
 }
 
-export function placeRow(p, onClick, { departures = true } = {}) {
+export function highlight(text, query) {
+	const q = String(query ?? '').trim();
+	if (!q) return text;
+	const fold = (x) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+	const i = fold(text).indexOf(fold(q));
+	if (i < 0) return text;
+	return [text.slice(0, i), h('mark', null, text.slice(i, i + q.length)), text.slice(i + q.length)];
+}
+
+export function placeIcon(modes = []) {
+	const m = modes.includes('train') ? 'train' : modes.includes('tram') ? 'tram' : modes.includes('trolleybus') ? 'trolleybus' : modes.includes('metro') ? 'metro' : 'bus';
+	return h('span', { class: `ico ${m === 'train' ? 'train' : ''}`.trim() }, icon(m));
+}
+
+export function searchField({ placeholder, label, onInput, value = '' }) {
+	const input = h('input', { type: 'search', placeholder, enterkeyhint: 'search', 'aria-label': label ?? placeholder, autocomplete: 'off', value });
+	const clr = h('button', { type: 'button', class: 'clr', 'aria-label': t('Remove'), hidden: !value ? true : null, onclick: () => {
+		input.value = '';
+		clr.hidden = true;
+		onInput?.('');
+		input.focus();
+	} }, icon('clear', 's'));
+	input.addEventListener('input', () => {
+		clr.hidden = !input.value;
+		onInput?.(input.value);
+	});
+	const el = h('label', { class: 'search' }, icon('search'), input, clr);
+	return { el, input };
+}
+
+export function favCard(p, onClick) {
+	const deps = (p.Departures ?? []).slice(0, 2);
+	return h('button', { class: 'fcard', onclick: onClick },
+		h('span', { class: 'fn' }, icon('star', 's'), h('span', null, p.Name)),
+		deps.length ? deps.map((d) => h('span', { class: 'fd' }, badge(d.Line), h('span', { class: 'h' }, d.Headsign), h('span', { class: `m ${d.Status === 'live' ? 'live' : ''}` }, d.Status === 'cancelled' ? '×' : until(d.Predicted ?? d.Scheduled)))) : h('span', { class: 'fe' }, t('NoDepartures')),
+	);
+}
+
+export function alertCard(count, lines, onClick) {
+	return h('button', { class: 'alertcard', onclick: onClick },
+		h('span', { class: 'ai' }, icon('alert')),
+		h('span', { class: 'main' }, h('b', null, `${t('Disruptions')} · ${count}`), lines ? h('span', null, lines) : null),
+		icon('chev', 's'),
+	);
+}
+
+export function placeRow(p, onClick, { departures = true, query = '' } = {}) {
 	return h('button', { class: 'row', onclick: onClick },
+		placeIcon(p.Modes),
 		h('div', { class: 'main' },
-			h('span', { class: 't1' }, p.Name),
+			h('span', { class: 't1' }, highlight(p.Name, query)),
 			h('span', { class: 't2' },
-				...modeIcons(p.Modes),
 				p.Dist !== undefined && p.Dist !== null ? dist(p.Dist) : null,
 				departures && p.Departures?.length ? null : h('span', { class: 'lines' }, (p.Lines ?? []).slice(0, 8).map((l) => badge(l))),
 			),
@@ -180,8 +232,8 @@ export function skeleton(n = 4) {
 	return h('div', null, Array.from({ length: n }, () => h('div', { class: 'skel' })));
 }
 
-export function empty(text) {
-	return h('div', { class: 'empty' }, text);
+export function empty(text, ic = null) {
+	return h('div', { class: 'empty' }, ic ? icon(ic, 'l') : null, h('span', null, text));
 }
 
 export function staleNote(data) {

@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.4.0
+
+### New design
+- One consistent design system across every screen: shared colors for light, sepia, dim and dark, an 8-pixel spacing grid, and fixed corner sizes (8, 12, 16 px). Hairline borders instead of heavy shadows, and short, consistent animations that respect "reduce motion".
+- New icon set based on Lucide, in one style everywhere, with separate icons for city buses, regional buses, trolleybuses, trams, trains and metro.
+- Navigation: a compact side rail on computers and an equal-width bottom bar on phones, with Settings as its own section.
+- Dashboard: search first, recent searches under it, disruptions as their own card, favorite stops as compact cards with their next departures.
+- Departure rows: fixed-width line badge, destination, minutes and time on the right, and the delay as a word with an icon right under the time. Cancellations are labeled, not only colored.
+- Search: clear button, matching text highlighted, stops and railway stations listed separately, and a proper empty state.
+- Journey planner: cards with departure and arrival, duration, transfers, walking time and the transport sequence; opened journeys show a vertical timeline with stop markers, line badges and transfer notes.
+- Map: grouped controls (zoom, my location, 3D, map style), round stop markers that group into clusters when zoomed out, larger vehicle markers (32 px on computers, 36 px on phones) and a 42 px selected vehicle.
+
+### Fixed
+- If a timetable has nothing on the chosen day (for example a regional operator whose new timetable starts tomorrow), the full timetable jumps to the first day with service and says why.
+- The planner no longer draws a straight guessed line between stops.
+
 ## v2.3.0
 
 ### New

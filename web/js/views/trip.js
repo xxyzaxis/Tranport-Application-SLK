@@ -101,7 +101,9 @@ export function mount(el, args, ctx) {
 		else if (tr.Realtime?.HasTrip) pills.push(h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live')));
 		else pills.push(h('span', { class: 'pill' }, t('Scheduled')));
 		const cur = tr.Stops[pos.Next];
-		if (cur?.Delay !== null && cur?.Delay !== undefined && !tr.Cancelled) pills.push(h('span', { class: `pill ${cur.Delay >= 600 ? 'bad' : cur.Delay >= 60 ? 'warn' : 'live'}` }, delayText(cur.Delay)));
+		if (cur?.Delay !== null && cur?.Delay !== undefined && !tr.Cancelled) pills.push(h('span', { class: `pill ${cur.Delay >= 300 ? 'bad' : cur.Delay >= 60 ? 'warn' : 'live'}` }, cur.Delay >= 60 ? icon('timer', 's') : null, delayText(cur.Delay)));
+		const op = provider(prov)?.Short;
+		if (op) pills.push(h('span', { class: 'pill' }, op));
 		const vlab = v?.Label ?? v?.VehicleId;
 		if (vlab && !vlab.includes(tr.Line.Name) && !(tr.Number && vlab.includes(tr.Number))) pills.push(h('span', { class: 'pill vno', tabindex: 0, ...tip(t('VehicleNo', { n: vlab })) }, icon(tr.Line.Mode, 's'), h('span', null, vlab)));
 		for (const f of v?.Features ?? []) pills.push(h('span', { class: 'pill feat', tabindex: 0, ...tip(t(`Feat_${f}`)) }, icon(FEATURE_ICONS[f] ?? 'info', 's')));
