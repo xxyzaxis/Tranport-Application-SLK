@@ -127,8 +127,8 @@ function start() {
 	card.classList.add('busy');
 	progress(0, 0);
 	if (platform === 'setup') runSetup();
-	else if (platform === 'android') runDownload(`Spoje-android-${current()}.apk`);
-	else runDownload('Spoje-Setup.exe');
+	else if (platform === 'android') runDownload('Spoje-Android.apk');
+	else runDownload('Spoje-Windows.exe');
 }
 
 $('sub').textContent = L.Sub;
@@ -161,7 +161,7 @@ if (platform === 'ios') {
 	go.textContent = L.OpenWeb;
 	go.onclick = () => (location.href = '/');
 } else {
-	if (platform === 'desktop') {
+	if (platform === 'desktop' || platform === 'android') {
 		$('choose').style.display = 'none';
 		$('hint').style.display = 'none';
 	}

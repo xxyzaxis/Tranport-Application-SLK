@@ -11,7 +11,7 @@ const RULES: [RegExp, number][] = [
 ];
 
 const REPO = 'xxyzaxis/Tranport-Application-SLK';
-const ASSET = /^(Spoje-Setup\.exe|Spoje-x64\.exe|Spoje-android-(light|dark|blue|indigo)\.apk)$/;
+const ASSET = /^(Spoje-Windows\.exe|Spoje-Android\.apk)$/;
 
 async function download(file: string): Promise<Response> {
 	if (!ASSET.test(file)) return new Response('unknown file', { status: 404 });

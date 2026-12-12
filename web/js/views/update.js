@@ -46,12 +46,8 @@ function openExternal(url) {
 }
 
 async function downloadUrl(rel) {
-	if (/Android/i.test(navigator.userAgent)) {
-		const variant = await fetch('/variant.txt').then((r) => (r.ok ? r.text() : ''), () => '');
-		const name = `Spoje-android-${/^(light|dark|blue|indigo)$/.test(variant.trim()) ? variant.trim() : 'light'}.apk`;
-		return rel.Assets.find((a) => a.Name === name)?.Url ?? rel.Url;
-	}
-	return rel.Assets.find((a) => a.Name === 'Spoje-Setup.exe')?.Url ?? rel.Url;
+	const name = /Android/i.test(navigator.userAgent) ? 'Spoje-Android.apk' : 'Spoje-Windows.exe';
+	return rel.Assets.find((a) => a.Name === name)?.Url ?? rel.Url;
 }
 
 export function showUpdate(rel) {

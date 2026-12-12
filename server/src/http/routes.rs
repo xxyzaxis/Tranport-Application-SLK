@@ -40,11 +40,11 @@ async fn api(State(s): State<AppState>, uri: Uri, Query(q): Query<HashMap<String
 }
 
 fn release_asset(name: &str) -> Option<&'static str> {
-	if name == "Spoje-Setup.exe" || name == "Spoje-x64.exe" {
-		return Some("application/vnd.microsoft.portable-executable");
+	match name {
+		"Spoje-Windows.exe" => Some("application/vnd.microsoft.portable-executable"),
+		"Spoje-Android.apk" => Some("application/vnd.android.package-archive"),
+		_ => None,
 	}
-	let variant = name.strip_prefix("Spoje-android-")?.strip_suffix(".apk")?;
-	["light", "dark", "blue", "indigo"].contains(&variant).then_some("application/vnd.android.package-archive")
 }
 
 fn plain(status: u16, msg: &str) -> Response {

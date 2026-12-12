@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.2.2
+
+### Improved
+- One download per platform: `Spoje-Windows.exe` installs everything without downloading anything else, and `Spoje-Android.apk` is the only Android file.
+- The website moved to [slovaktransit.xyz](https://slovaktransit.xyz). Sync uses the new address.
+- Live positions on the website match MyBus almost exactly.
+
 ## v2.2.1
 
 ### Fixed
