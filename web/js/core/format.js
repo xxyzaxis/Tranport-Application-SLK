@@ -50,7 +50,7 @@ export function delayText(sec) {
 	if (sec === null || sec === undefined) return '';
 	const m = Math.round(sec / 60);
 	if (m === 0) return t('OnTime');
-	return m > 0 ? `+${m} ${t('Min')}` : `${m} ${t('Min')}`;
+	return m > 0 ? t('DelayMin', { n: m }) : t('EarlyMin', { n: -m });
 }
 
 export function dateLabel(key) {
