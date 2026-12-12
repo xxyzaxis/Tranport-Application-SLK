@@ -1089,9 +1089,19 @@ impl Provider {
 					let (t0, t1) = (times[i - 1].1, times[i].0);
 					let r = if t1 > t0 { ((at - t0) as f64 / (t1 - t0) as f64).clamp(0.0, 1.0) } else { 1.0 };
 					let (la0, lo0, la1, lo1) = (f.stop_lat[p], f.stop_lon[p], f.stop_lat[s], f.stop_lon[s]);
-					lat = la0 + (la1 - la0) * r;
-					lon = lo0 + (lo1 - lo0) * r;
-					bearing = Some((((lo1 - lo0) * (la0 * std::f64::consts::PI / 180.0).cos()).atan2(la1 - la0) * 180.0 / std::f64::consts::PI + 360.0) % 360.0);
+					let on_shape = if self.shape_exact(f, ti) { f.shapes.get(&(f.trip_shape[t] as u32)).and_then(|sh| point_on_shape(sh, (la0, lo0), (la1, lo1), r)) } else { None };
+					match on_shape {
+						Some((la, lo, br)) => {
+							lat = la;
+							lon = lo;
+							bearing = br;
+						}
+						None => {
+							let (la, lo) = if r < 0.5 { (la0, lo0) } else { (la1, lo1) };
+							lat = la;
+							lon = lo;
+						}
+					}
 				}
 				break;
 			}
@@ -1405,6 +1415,55 @@ fn push_unique(v: &mut Vec<String>, s: String) {
 	}
 }
 
+fn bearing_of(la0: f64, lo0: f64, la1: f64, lo1: f64) -> f64 {
+	(((lo1 - lo0) * (la0 * std::f64::consts::PI / 180.0).cos()).atan2(la1 - la0) * 180.0 / std::f64::consts::PI + 360.0) % 360.0
+}
+
+pub fn point_on_shape(sh: &[f32], from: (f64, f64), to: (f64, f64), r: f64) -> Option<(f64, f64, Option<f64>)> {
+	let n = sh.len() / 2;
+	if n < 2 {
+		return None;
+	}
+	let pt = |i: usize| (sh[i * 2] as f64, sh[i * 2 + 1] as f64);
+	let nearest = |p: (f64, f64), start: usize| -> (usize, f64) {
+		let mut best = (start, f64::MAX);
+		for i in start..n {
+			let q = pt(i);
+			let d = crate::util::geo::distance(p.0, p.1, q.0, q.1);
+			if d < best.1 {
+				best = (i, d);
+			}
+		}
+		best
+	};
+	let (i0, d0) = nearest(from, 0);
+	let (i1, d1) = nearest(to, i0);
+	if i1 <= i0 || d0 > 300.0 || d1 > 300.0 {
+		return None;
+	}
+	let mut seg = Vec::with_capacity(i1 - i0);
+	let mut total = 0.0;
+	for i in i0..i1 {
+		let (a, b) = (pt(i), pt(i + 1));
+		let d = crate::util::geo::distance(a.0, a.1, b.0, b.1);
+		seg.push(d);
+		total += d;
+	}
+	if total <= 0.0 {
+		return None;
+	}
+	let mut left = total * r.clamp(0.0, 1.0);
+	for (k, d) in seg.iter().enumerate() {
+		let (a, b) = (pt(i0 + k), pt(i0 + k + 1));
+		if left <= *d || k == seg.len() - 1 {
+			let f = if *d > 0.0 { (left / d).clamp(0.0, 1.0) } else { 0.0 };
+			return Some((a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f, Some(bearing_of(a.0, a.1, b.0, b.1))));
+		}
+		left -= d;
+	}
+	None
+}
+
 pub fn train_number(s: &str) -> Option<String> {
 	let digits: String = s.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
 	let trimmed = digits.trim_start_matches('0');
@@ -1417,7 +1476,15 @@ pub fn non_empty(s: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-	use super::train_number;
+	use super::{point_on_shape, train_number};
+
+	#[test]
+	fn follows_shape_not_straight_line() {
+		let sh: Vec<f32> = vec![49.0, 18.0, 49.0, 18.01, 49.01, 18.01];
+		let (la, lo, _) = point_on_shape(&sh, (49.0, 18.0), (49.01, 18.01), 0.5).unwrap();
+		assert!((lo - 18.01).abs() < 1e-6 && la > 49.0 && la < 49.003);
+		assert!(point_on_shape(&sh, (48.0, 17.0), (49.01, 18.01), 0.5).is_none());
+	}
 
 	#[test]
 	fn train_numbers() {

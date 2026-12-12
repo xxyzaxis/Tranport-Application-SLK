@@ -4,11 +4,69 @@ import { hm, until, delayText, dist, dayLabel, nowSec, ago } from '../core/forma
 import { getCatalog } from '../core/catalog.js';
 import { colorOfLine } from './map.js';
 
+let tipEl = null;
+let tipTimer = 0;
+
+function hideTip() {
+	clearTimeout(tipTimer);
+	if (tipEl) tipEl.hidden = true;
+}
+
+function showTip(el) {
+	const text = el.dataset.tip;
+	if (!text) return;
+	if (!tipEl) {
+		tipEl = h('div', { class: 'tip', role: 'tooltip' });
+		document.body.append(tipEl);
+	}
+	tipEl.textContent = text;
+	tipEl.hidden = false;
+	const r = el.getBoundingClientRect();
+	const w = tipEl.offsetWidth, ht = tipEl.offsetHeight;
+	const left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+	const above = r.top - ht - 8;
+	tipEl.style.left = `${left}px`;
+	tipEl.style.top = `${above >= 8 ? above : r.bottom + 8}px`;
+}
+
+document.addEventListener('pointerover', (e) => {
+	const el = e.target.closest?.('[data-tip]');
+	if (el && e.pointerType === 'mouse') showTip(el);
+});
+document.addEventListener('pointerout', (e) => {
+	if (e.pointerType === 'mouse' && e.target.closest?.('[data-tip]')) hideTip();
+});
+document.addEventListener('pointerdown', (e) => {
+	const el = e.target.closest?.('[data-tip]');
+	if (el && e.pointerType !== 'mouse') {
+		showTip(el);
+		clearTimeout(tipTimer);
+		tipTimer = setTimeout(hideTip, 2600);
+	} else if (!el) {
+		hideTip();
+	}
+}, true);
+document.addEventListener('focusin', (e) => {
+	const el = e.target.closest?.('[data-tip]');
+	if (el) showTip(el);
+	else hideTip();
+});
+addEventListener('scroll', hideTip, true);
+
+export function tip(text) {
+	return { 'data-tip': text, 'aria-label': text };
+}
+
+export function lineTip(line) {
+	const mode = t(`Mode_${line.Mode ?? 'bus'}`);
+	return line.Mode === 'train' ? `${line.Name} · ${mode}` : `${t('Line')} ${line.Name} · ${mode}`;
+}
+
 export function badge(line, cls = '') {
 	if (!line) return null;
 	const generic = (getCatalog()?.Providers ?? []).some((p) => p.Color && p.Color.toLowerCase() === String(line.Color ?? '').toLowerCase());
 	const color = colorOfLine(line.Mode, generic ? null : line.Color, null, line.Name);
-	return h('span', { class: `badge ${cls}`.trim(), style: { '--c': color, '--tc': generic || !line.TextColor ? '#fff' : line.TextColor } }, line.Name);
+	return h('span', { class: `badge ${cls}`.trim(), 'data-tip': lineTip(line), style: { '--c': color, '--tc': generic || !line.TextColor ? '#fff' : line.TextColor } }, line.Name);
 }
 
 export function modeIcons(modes, cls = 's') {
@@ -211,7 +269,14 @@ export function ticketDialog(p) {
 			h('div', { class: 'price' }, price),
 			h('div', null, t('TicketPrice', { price, min: tk.Minutes })),
 			h('ul', null, h('li', null, t('TicketWarn')), h('li', null, t('TicketBoard'))),
-			h('a', { class: 'btn', href: smsHref(tk.Number, tk.Body), onclick: () => setTimeout(close, 400) }, icon('ticket'), t('TicketSend', { number: tk.Number })),
+			h('a', { class: 'btn', href: smsHref(tk.Number, tk.Body), onclick: (e) => {
+				const opener = window.__TAURI__?.opener;
+				if (opener?.openUrl) {
+					e.preventDefault();
+					opener.openUrl(smsHref(tk.Number, tk.Body)).catch(() => {});
+				}
+				setTimeout(close, 400);
+			} }, icon('ticket'), t('TicketSend', { number: tk.Number })),
 			tk.Source ? h('a', { class: 'lnk', href: tk.Source, target: '_blank', rel: 'noopener' }, t('TicketSource')) : null,
 		));
 	addEventListener('keydown', onKey);

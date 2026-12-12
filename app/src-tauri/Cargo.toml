@@ -1,6 +1,6 @@
 [package]
 name = "spoje"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 publish = false
 
@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["image-png"] }
+tauri-plugin-opener = "2"
 transit = { path = "../../server", package = "slovak-transit" }
 axum = { version = "0.7", default-features = false }
 tower = { version = "0.5", features = ["util"] }

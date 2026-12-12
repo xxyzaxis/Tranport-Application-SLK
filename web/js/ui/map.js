@@ -286,6 +286,88 @@ function addLayers() {
 let marker = null;
 let markerEl = null;
 
+function el(tag, cls, text) {
+	const e = document.createElement(tag);
+	if (cls) e.className = cls;
+	if (text !== undefined && text !== null) e.textContent = text;
+	return e;
+}
+
+function svgIcon(name) {
+	const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	s.setAttribute('viewBox', '0 0 24 24');
+	s.setAttribute('aria-hidden', 'true');
+	s.innerHTML = iconPath(name);
+	return s;
+}
+
+function renderCard(card, c) {
+	card.replaceChildren();
+	const top = el('div', 'vc-top');
+	const line = el('span', 'vc-line', c.Line ?? '');
+	line.style.background = c.Color || '#555';
+	line.style.color = c.TextColor || '#fff';
+	if (c.LineTip) line.dataset.tip = c.LineTip;
+	const head = el('span', 'vc-head', c.Headsign ?? '');
+	const status = el('span', `vc-status ${c.DelayClass ?? ''}`.trim(), c.DelayText ?? '');
+	if (c.StatusTip) status.dataset.tip = c.StatusTip;
+	top.append(line, head, status);
+	card.append(top);
+	if (c.NextName) {
+		const next = el('div', 'vc-next');
+		const left = el('div', 'vc-nl');
+		left.append(el('span', 'vc-label', c.NextLabel ?? ''), el('span', 'vc-stop', c.NextName));
+		const right = el('div', 'vc-nr');
+		right.append(el('b', null, c.NextTime ?? ''), el('span', null, c.NextIn ?? ''));
+		next.append(left, right);
+		card.append(next);
+	}
+	if (c.Total > 1) {
+		const prog = el('div', 'vc-prog');
+		const bar = el('div', 'vc-bar');
+		const fill = el('i');
+		fill.style.width = `${Math.round((Math.max(0, c.Passed) / (c.Total - 1)) * 100)}%`;
+		fill.style.background = c.Color || 'var(--acc)';
+		bar.append(fill);
+		const row = el('div', 'vc-prow');
+		row.append(el('span', null, t('StopsDone', { n: Math.max(0, c.Passed + 1), total: c.Total })), el('span', null, c.DestTime ? t('ArriveAt', { time: c.DestTime }) : ''));
+		prog.append(bar, row);
+		card.append(prog);
+	}
+	const meta = el('div', 'vc-meta');
+	if (c.Vehicle) {
+		const b = el('span', 'vc-chip');
+		b.dataset.tip = t('VehicleNo', { n: c.Vehicle });
+		b.append(svgIcon(c.Mode || 'bus'), c.Vehicle);
+		meta.append(b);
+	}
+	for (const [name, label] of c.Features ?? []) {
+		const f = el('span', 'vc-feat');
+		f.dataset.tip = label;
+		f.setAttribute('aria-label', label);
+		f.append(svgIcon(name));
+		meta.append(f);
+	}
+	if (c.Then) {
+		const n = el('span', 'vc-chip');
+		n.dataset.tip = t('ContinuesAs', { line: c.Then });
+		n.append(svgIcon('next'), c.Then);
+		meta.append(n);
+	}
+	const live = el('span', `vc-live ${c.Ts ? '' : 'est'}`.trim());
+	if (c.Ts) {
+		const s = el('span', null, t('UpdatedAgo', { t: '…' }));
+		s.dataset.since = c.Ts;
+		live.append(el('i'), s);
+		live.dataset.tip = t('LivePosition');
+	} else {
+		live.append(el('span', null, t('Estimated')));
+		live.dataset.tip = t('EstimatedPosition');
+	}
+	meta.append(live);
+	card.append(meta);
+}
+
 function syncMarker() {
 	const v = data.selected;
 	if (!map || !lib) return;
@@ -297,58 +379,18 @@ function syncMarker() {
 	if (!markerEl) {
 		markerEl = document.createElement('div');
 		markerEl.className = 'vsel';
-		markerEl.innerHTML = '<div class="vcard" hidden><div class="vc1"><span class="vcline"></span><span class="vchead"></span></div><div class="vc2"><span class="vcdelay"></span><span class="vcnext"></span></div><div class="vc3"></div></div><div class="vin"><span class="vmark"><span class="vping"></span><span class="vdot"></span></span><span class="vlabel"></span></div>';
+		markerEl.innerHTML = '<div class="vcard" hidden></div><div class="vin"><span class="vmark"><span class="vping"></span><span class="vdot"></span></span><span class="vlabel"></span></div>';
+		const cardEl = markerEl.querySelector('.vcard');
+		for (const ev of ['mousedown', 'mouseup', 'click', 'dblclick', 'touchstart', 'touchend', 'wheel']) cardEl.addEventListener(ev, (e) => e.stopPropagation());
 	}
 	const card = markerEl.querySelector('.vcard');
 	const c = v.Card;
 	card.hidden = !c;
 	if (c) {
-		const line = markerEl.querySelector('.vcline');
-		line.textContent = c.Line ?? '';
-		line.style.background = c.Color || '#555';
-		line.style.color = c.TextColor || '#fff';
-		markerEl.querySelector('.vchead').textContent = c.Headsign ? `→ ${c.Headsign}` : '';
-		const d = markerEl.querySelector('.vcdelay');
-		d.textContent = c.DelayText ?? '';
-		d.className = `vcdelay ${c.DelayClass ?? ''}`;
-		markerEl.querySelector('.vcnext').textContent = c.Next ?? '';
-		const foot = markerEl.querySelector('.vc3');
-		const key = JSON.stringify([c.Vehicle, c.Features, c.Then, c.Ts, c.Mode]);
-		if (foot.dataset.key !== key) {
-			foot.dataset.key = key;
-			foot.innerHTML = '';
-			const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${iconPath(name)}</svg>`;
-			if (c.Vehicle) {
-				const b = document.createElement('span');
-				b.className = 'vcno';
-				b.title = `${t('Vehicle')} ${c.Vehicle}`;
-				b.innerHTML = svg(c.Mode || 'bus');
-				b.append(c.Vehicle);
-				foot.append(b);
-			}
-			for (const [name, label] of c.Features ?? []) {
-				const f = document.createElement('span');
-				f.className = 'vcfeat';
-				f.title = label;
-				f.setAttribute('aria-label', label);
-				f.innerHTML = svg(name);
-				foot.append(f);
-			}
-			if (c.Then) {
-				const n = document.createElement('span');
-				n.className = 'vcthen';
-				n.title = t('ContinuesAs', { line: c.Then });
-				n.innerHTML = svg('next');
-				n.append(c.Then);
-				foot.append(n);
-			}
-			if (c.Ts) {
-				const s = document.createElement('span');
-				s.className = 'vcsince';
-				s.dataset.since = c.Ts;
-				s.textContent = t('UpdatedAgo', { t: '…' });
-				foot.append(s);
-			}
+		const key = JSON.stringify(c);
+		if (card.dataset.key !== key) {
+			card.dataset.key = key;
+			renderCard(card, c);
 		}
 	}
 	markerEl.classList.toggle('est', v.Kind !== 'live');
@@ -362,6 +404,20 @@ function syncMarker() {
 	markerEl.title = v.Kind === 'live' ? '' : 'estimated';
 	if (!marker) marker = new lib.Marker({ element: markerEl, anchor: 'left', offset: [-13, 0] }).setLngLat([v.Lon, v.Lat]).addTo(map);
 	else marker.setLngLat([v.Lon, v.Lat]);
+	if (!card.hidden) fitCard(card);
+}
+
+function fitCard(card) {
+	const area = map.getContainer().getBoundingClientRect();
+	const pad = matchMedia('(min-width: 900px)').matches ? { left: 470, top: 12 } : { left: 8, top: 8 };
+	card.classList.remove('below');
+	card.style.setProperty('--shift', '0px');
+	const r = card.getBoundingClientRect();
+	let shift = 0;
+	if (r.right > area.right - 8) shift = r.right - (area.right - 8);
+	if (r.left - shift < area.left + pad.left) shift = r.left - (area.left + pad.left);
+	card.style.setProperty('--shift', `${Math.round(shift)}px`);
+	if (r.top < area.top + pad.top + 56) card.classList.add('below');
 }
 
 let tipEl = null;

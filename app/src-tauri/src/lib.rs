@@ -55,6 +55,7 @@ pub fn run() {
 	let router: Arc<std::sync::OnceLock<axum::Router>> = Arc::new(std::sync::OnceLock::new());
 	let r2 = router.clone();
 	tauri::Builder::default()
+		.plugin(tauri_plugin_opener::init())
 		.register_asynchronous_uri_scheme_protocol("spoje", move |_ctx, request, responder| {
 			let router = r2.clone();
 			tauri::async_runtime::spawn(async move {

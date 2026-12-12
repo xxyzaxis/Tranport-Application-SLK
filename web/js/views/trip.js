@@ -3,8 +3,8 @@ import { t } from '../core/i18n.js';
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { LiveTask } from '../core/live.js';
-import { hm, nowSec, delayText, ago, dayLabel } from '../core/format.js';
-import { badge, skeleton, empty, iconButton, note, since } from '../ui/components.js';
+import { hm, nowSec, delayText, ago, dayLabel, until } from '../core/format.js';
+import { badge, skeleton, empty, iconButton, note, since, tip, lineTip } from '../ui/components.js';
 import { setRoute, setSelected, fit, flyTo, on, whenMap, vehicleColor } from '../ui/map.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { stopHash, mapFeed, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
@@ -72,9 +72,9 @@ export function mount(el, args, ctx) {
 		const cur = tr.Stops[pos.Next];
 		if (cur?.Delay !== null && cur?.Delay !== undefined && !tr.Cancelled) pills.push(h('span', { class: `pill ${cur.Delay >= 600 ? 'bad' : cur.Delay >= 60 ? 'warn' : 'live'}` }, delayText(cur.Delay)));
 		const vlab = v?.Label ?? v?.VehicleId;
-		if (vlab && !vlab.includes(tr.Line.Name) && !(tr.Number && vlab.includes(tr.Number))) pills.push(h('span', { class: 'pill vno', title: `${t('Vehicle')} ${vlab}`, 'aria-label': `${t('Vehicle')} ${vlab}` }, icon(tr.Line.Mode, 's'), h('span', null, vlab)));
-		for (const f of v?.Features ?? []) pills.push(h('span', { class: 'pill feat', title: t(`Feat_${f}`), 'aria-label': t(`Feat_${f}`) }, icon(FEATURE_ICONS[f] ?? 'info', 's')));
-		if (v?.ContinuesAs) pills.push(h('span', { class: 'pill', title: t('ContinuesAs', { line: v.ContinuesAs }) }, icon('next', 's'), h('span', null, v.ContinuesAs)));
+		if (vlab && !vlab.includes(tr.Line.Name) && !(tr.Number && vlab.includes(tr.Number))) pills.push(h('span', { class: 'pill vno', tabindex: 0, ...tip(t('VehicleNo', { n: vlab })) }, icon(tr.Line.Mode, 's'), h('span', null, vlab)));
+		for (const f of v?.Features ?? []) pills.push(h('span', { class: 'pill feat', tabindex: 0, ...tip(t(`Feat_${f}`)) }, icon(FEATURE_ICONS[f] ?? 'info', 's')));
+		if (v?.ContinuesAs) pills.push(h('span', { class: 'pill', tabindex: 0, ...tip(t('ContinuesAs', { line: v.ContinuesAs })) }, icon('next', 's'), h('span', null, v.ContinuesAs)));
 
 		const tracked = isTracked();
 		const depAt = from ? from.PredDep ?? from.Dep : tr.Stops[0].Dep;
@@ -135,14 +135,24 @@ export function mount(el, args, ctx) {
 		const nextStop = pos.Done ? null : tr.Stops[pos.AtStop ? pos.Passed : pos.Next];
 		const dly = nextStop?.Delay ?? cur?.Delay;
 		const hasDelay = dly !== null && dly !== undefined && v?.Kind === 'live';
+		const nextAt = nextStop ? nextStop.PredArr ?? nextStop.Arr : null;
+		const last = tr.Stops[tr.Stops.length - 1];
 		const card = v ? {
 			Line: tr.Line.Name,
+			LineTip: lineTip(tr.Line),
 			Color: color,
 			TextColor: '#fff',
 			Headsign: tr.Headsign,
-			DelayText: hasDelay ? delayText(dly) : v.Kind === 'live' ? t('LivePosition') : t('Estimated'),
-			DelayClass: !hasDelay ? (v.Kind === 'live' ? '' : 'est') : dly >= 600 ? 'bad' : dly >= 60 ? 'warn' : '',
-			Next: nextStop ? `${pos.AtStop ? '' : `${t('NextStop')}: `}${nextStop.Name} ${hm(nextStop.PredArr ?? nextStop.Arr)}` : '',
+			DelayText: hasDelay ? delayText(dly) : v.Kind === 'live' ? t('Live') : t('Estimated'),
+			DelayClass: !hasDelay ? (v.Kind === 'live' ? 'ok' : 'est') : dly >= 600 ? 'bad' : dly >= 60 ? 'warn' : 'ok',
+			StatusTip: hasDelay ? (dly >= 60 ? t('DelayTip', { d: delayText(dly) }) : t('OnTimeTip')) : v.Kind === 'live' ? t('LivePosition') : t('EstimatedPosition'),
+			NextLabel: pos.AtStop ? t('AtStop') : t('NextStop'),
+			NextName: nextStop?.Name ?? '',
+			NextTime: nextAt ? hm(nextAt) : '',
+			NextIn: nextAt && !pos.AtStop ? until(nextAt) : '',
+			Passed: pos.Passed,
+			Total: tr.Stops.length,
+			DestTime: last ? hm(last.PredArr ?? last.Arr) : '',
 			Vehicle: vlab && !vlab.includes(tr.Line.Name) ? vlab : '',
 			Mode: tr.Line.Mode,
 			Features: (v.Features ?? []).map((f) => [FEATURE_ICONS[f] ?? 'info', t(`Feat_${f}`)]),

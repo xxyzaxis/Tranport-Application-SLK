@@ -9,6 +9,8 @@ import { providerList } from './onboarding.js';
 import { sync, notificationsSupported } from './notify.js';
 import { api, post } from '../core/api.js';
 import { MAP_STYLES } from '../ui/map.js';
+import { APP_VERSION } from '../core/version.js';
+import { checkForUpdate, isNative } from './update.js';
 
 export function mount(el, args, ctx) {
 	const catalog = getCatalog();
@@ -109,6 +111,7 @@ export function mount(el, args, ctx) {
 				} }, icon('trash'), h('div', { class: 'main' }, h('span', { class: 't1', style: { color: 'var(--bad)' } }, t('DeleteData')), h('span', { class: 't2' }, t('DeleteDataSub')))),
 			)),
 			section(t('About'), h('div', null,
+				h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, `Spoje ${APP_VERSION}`)), isNative() ? h('button', { class: 'btn alt', style: { height: '34px', padding: '0 12px', fontSize: '13px' }, onclick: () => checkForUpdate({ manual: true }) }, t('CheckUpdates')) : null),
 				h('div', { class: 'sw-row' }, h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendLive')))),
 				h('div', { class: 'sw-row' }, h('span', { class: 'pill est' }, t('Estimated')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendEst')))),
 				h('div', { class: 'sw-row' }, h('span', { class: 'pill' }, t('Scheduled')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendSched')))),

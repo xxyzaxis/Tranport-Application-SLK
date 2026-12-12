@@ -1,12 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Spoje",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "identifier": "sk.spoje.transit",
   "build": {
     "frontendDist": "../../web"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [],
     "security": {
       "csp": null

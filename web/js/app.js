@@ -173,6 +173,7 @@ async function boot() {
 	startTracker(go);
 	if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('/sw.js').catch(() => {});
 	route();
+	setTimeout(() => import('./views/update.js').then((m) => m.checkForUpdate()).catch(() => {}), 4000);
 }
 
 export function setTabs() {
