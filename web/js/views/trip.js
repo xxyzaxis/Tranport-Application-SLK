@@ -17,6 +17,8 @@ function meters(a, b, c, d) {
 	return Math.sqrt(x * x + y * y) * 6371000;
 }
 
+export const FEATURE_ICONS = { 'low-floor': 'lowfloor', 'air-conditioning': 'snow', 'ticket-machine': 'ticket' };
+
 export function position(trip) {
 	const t0 = nowSec();
 	const stops = trip.Stops;
@@ -56,7 +58,7 @@ export function mount(el, args, ctx) {
 		const offline = !!data.$Stale || !navigator.onLine;
 		const tr = offline ? { ...data, Vehicle: null, Realtime: null, Stops: data.Stops.map((s) => ({ ...s, PredArr: null, PredDep: null, Delay: null })) } : data;
 		const pos = position(tr);
-		const color = vehicleColor(tr.Line.Mode, tr.Line.Color, provider(prov)?.Color);
+		const color = vehicleColor(tr.Line.Mode, tr.Line.Color, provider(prov)?.Color, tr.Line.Name);
 		const from = seq !== null ? tr.Stops.find((s) => s.Seq === seq) : null;
 		const watchKey = { Type: 'departure', Provider: prov, Trip: ref, Seq: from?.Seq ?? tr.Stops[0].Seq };
 		const v = tr.Vehicle;
@@ -70,9 +72,9 @@ export function mount(el, args, ctx) {
 		const cur = tr.Stops[pos.Next];
 		if (cur?.Delay !== null && cur?.Delay !== undefined && !tr.Cancelled) pills.push(h('span', { class: `pill ${cur.Delay >= 600 ? 'bad' : cur.Delay >= 60 ? 'warn' : 'live'}` }, delayText(cur.Delay)));
 		const vlab = v?.Label ?? v?.VehicleId;
-		if (vlab && !vlab.includes(tr.Line.Name) && !(tr.Number && vlab.includes(tr.Number))) pills.push(h('span', { class: 'pill' }, `${t('Vehicle')} ${vlab}`));
-		for (const f of v?.Features ?? []) pills.push(h('span', { class: 'pill' }, t(`Feat_${f}`)));
-		if (v?.ContinuesAs) pills.push(h('span', { class: 'pill' }, t('ContinuesAs', { line: v.ContinuesAs })));
+		if (vlab && !vlab.includes(tr.Line.Name) && !(tr.Number && vlab.includes(tr.Number))) pills.push(h('span', { class: 'pill vno', title: `${t('Vehicle')} ${vlab}`, 'aria-label': `${t('Vehicle')} ${vlab}` }, icon(tr.Line.Mode, 's'), h('span', null, vlab)));
+		for (const f of v?.Features ?? []) pills.push(h('span', { class: 'pill feat', title: t(`Feat_${f}`), 'aria-label': t(`Feat_${f}`) }, icon(FEATURE_ICONS[f] ?? 'info', 's')));
+		if (v?.ContinuesAs) pills.push(h('span', { class: 'pill', title: t('ContinuesAs', { line: v.ContinuesAs }) }, icon('next', 's'), h('span', null, v.ContinuesAs)));
 
 		const tracked = isTracked();
 		const depAt = from ? from.PredDep ?? from.Dep : tr.Stops[0].Dep;
@@ -136,7 +138,10 @@ export function mount(el, args, ctx) {
 			DelayText: hasDelay ? delayText(dly) : v.Kind === 'live' ? t('LivePosition') : t('Estimated'),
 			DelayClass: !hasDelay ? (v.Kind === 'live' ? '' : 'est') : dly >= 600 ? 'bad' : dly >= 60 ? 'warn' : '',
 			Next: nextStop ? `${pos.AtStop ? '' : `${t('NextStop')}: `}${nextStop.Name} ${hm(nextStop.PredArr ?? nextStop.Arr)}` : '',
-			Foot: [vlab && !vlab.includes(tr.Line.Name) ? `${t('Vehicle')} ${vlab}` : '', ...(v.Features ?? []).map((f) => t(`Feat_${f}`)), v.ContinuesAs ? t('ContinuesAs', { line: v.ContinuesAs }) : ''].filter(Boolean).join(' · '),
+			Vehicle: vlab && !vlab.includes(tr.Line.Name) ? vlab : '',
+			Mode: tr.Line.Mode,
+			Features: (v.Features ?? []).map((f) => [FEATURE_ICONS[f] ?? 'info', t(`Feat_${f}`)]),
+			Then: v.ContinuesAs ?? '',
 			Ts: v.Kind === 'live' ? v.Ts ?? data.Time : null,
 		} : null;
 		setSelected(v ? { Key: `${prov}|${ref}`, Lat: v.Lat, Lon: v.Lon, Kind: v.Kind, Mode: tr.Line.Mode, Label: tr.Line.Name, Ts: v.Ts ?? data.Time, Card: card } : null);

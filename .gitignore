@@ -12,3 +12,5 @@ CLAUDE.md
 .claude
 .vscode
 *.log
+installer/target
+installer/gen

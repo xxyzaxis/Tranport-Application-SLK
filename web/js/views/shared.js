@@ -1,6 +1,6 @@
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
-import { provider } from '../core/catalog.js';
+import { provider, usableIds } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { setVehicles, setStops, on, bounds, zoom, vehicleColor } from '../ui/map.js';
 
@@ -58,10 +58,12 @@ export function stopsFeed(providerIds) {
 
 export function vehicleItem(v) {
 	const mode = v.Line?.Mode ?? 'bus';
-	return { Key: v.Trip ? `${v.Provider}|${v.Trip}` : v.Id, Id: v.Trip ? `${v.Provider}|${v.Trip}` : '', Lat: v.Lat, Lon: v.Lon, Bearing: v.Bearing, Kind: v.Kind, Mode: mode, Color: vehicleColor(mode, v.Line?.Color, provider(v.Provider)?.Color), Label: v.Line?.Name ?? '', Headsign: v.Headsign, Delay: v.Delay, NextStop: v.NextStop };
+	return { Key: v.Trip ? `${v.Provider}|${v.Trip}` : v.Id, Id: v.Trip ? `${v.Provider}|${v.Trip}` : '', Lat: v.Lat, Lon: v.Lon, Bearing: v.Bearing, Kind: v.Kind, Mode: mode, Color: vehicleColor(mode, v.Line?.Color, provider(v.Provider)?.Color, v.Line?.Name), Features: v.Features ?? [], VehicleNo: v.Label, Label: v.Line?.Name ?? '', Headsign: v.Headsign, Delay: v.Delay, NextStop: v.NextStop };
 }
 
 export function mapFeed(providerIds, { category, estimatedZoom = 14, liveOnly = false, withStops = true } = {}) {
+	const rail = usableIds('rail').filter((id) => provider(id)?.Capabilities.VehiclePositions);
+	providerIds = [...new Set([...providerIds, ...rail])];
 	if (!providerIds.length) return () => {};
 	const live = providerIds.filter((id) => provider(id)?.Capabilities.VehiclePositions);
 	const canEstimate = !liveOnly && store.Get('settings').ShowEstimated;

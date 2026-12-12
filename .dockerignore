@@ -1,0 +1,10 @@
+**/target
+node_modules
+data
+dist
+app
+installer
+.git
+.github
+CLAUDE.md
+*.log

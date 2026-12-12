@@ -33,6 +33,9 @@ const paths = {
 	sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 	moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
 	ticket: '<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
+	lowfloor: '<circle cx="10" cy="4.5" r="1.8"/><path d="M10 7.5v6h6l2.5 5.5M10 10.5h5"/><path d="M7.5 10.2a5.5 5.5 0 1 0 7.8 6.6"/>',
+	snow: '<path d="M12 2v20M4.5 6.5l15 11M19.5 6.5l-15 11M9.5 3.5L12 6l2.5-2.5M9.5 20.5L12 18l2.5 2.5M3.3 10.3l3.3.9-.9 3.3M20.7 13.7l-3.3-.9.9-3.3"/>',
+	next: '<path d="M5 12h12M13 7l5 5-5 5"/><path d="M5 7v10"/>',
 	list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
 	auto: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
 };

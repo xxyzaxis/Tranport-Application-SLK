@@ -1,11 +1,14 @@
 import { h, icon, patch } from '../core/dom.js';
 import { t, locale } from '../core/i18n.js';
 import { hm, until, delayText, dist, dayLabel, nowSec, ago } from '../core/format.js';
+import { getCatalog } from '../core/catalog.js';
+import { colorOfLine } from './map.js';
 
 export function badge(line, cls = '') {
 	if (!line) return null;
-	const train = line.Mode === 'train';
-	return h('span', { class: `badge ${train ? 'train' : ''} ${cls}`.trim(), style: train ? null : { '--c': line.Color || '#555', '--tc': line.TextColor || '#fff' } }, line.Name);
+	const generic = (getCatalog()?.Providers ?? []).some((p) => p.Color && p.Color.toLowerCase() === String(line.Color ?? '').toLowerCase());
+	const color = colorOfLine(line.Mode, generic ? null : line.Color, null, line.Name);
+	return h('span', { class: `badge ${cls}`.trim(), style: { '--c': color, '--tc': generic || !line.TextColor ? '#fff' : line.TextColor } }, line.Name);
 }
 
 export function modeIcons(modes, cls = 's') {

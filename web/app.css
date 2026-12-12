@@ -198,7 +198,13 @@ button.row:active{opacity:.6}
 .vcdelay{font-weight:700;color:var(--live)}
 .vcdelay.warn{color:var(--warn)}.vcdelay.bad{color:var(--bad)}.vcdelay.est{color:var(--ink2)}
 .vcnext{color:var(--ink2)}
-.vc3{margin-top:2px;color:var(--ink3);font-size:11.5px}
+.vc3{margin-top:5px;color:var(--ink3);font-size:11.5px;display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.vc3 svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.vcno,.vcthen{display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:6px;background:var(--bg2);color:var(--ink);font-weight:700;font-size:11.5px}
+.vcfeat{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:6px;background:color-mix(in srgb,var(--acc) 14%,var(--bg));color:var(--acc)}
+.vcsince{margin-left:auto}
+.pill.feat{padding:0 6px;color:var(--acc);background:color-mix(in srgb,var(--acc) 12%,var(--bg))}
+.pill.vno,.pill svg{flex:none}
 .vc3:empty{display:none}
 .map3d{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:4;width:42px;height:42px;border-radius:12px;background:var(--pop);color:var(--ink);font-weight:800;font-size:14px;box-shadow:var(--shadow)}
 .map3d[aria-pressed="true"]{background:var(--acc);color:#fff}

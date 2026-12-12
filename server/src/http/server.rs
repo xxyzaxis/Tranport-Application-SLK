@@ -104,7 +104,8 @@ pub fn set_embedded_web(files: HashMap<String, &'static [u8]>) {
 
 fn embedded_entry(rel: &str) -> Option<(String, Arc<FileEntry>)> {
 	let files = EMBEDDED.get()?;
-	let key = if rel.is_empty() || !files.contains_key(rel) { "index.html".to_string() } else { rel.to_string() };
+	let dir_index = format!("{}/index.html", rel.trim_end_matches('/'));
+	let key = if files.contains_key(rel) && !rel.is_empty() { rel.to_string() } else if !rel.is_empty() && files.contains_key(&dir_index) { dir_index } else { "index.html".to_string() };
 	let path = PathBuf::from(format!("embedded/{key}"));
 	if let Some(e) = file_cache().lock().unwrap().get(&path).cloned() {
 		return Some((key, e));
@@ -138,6 +139,10 @@ async fn serve_static(req: Request) -> Response {
 	let root = &config().web_dir;
 	let mut file = if decoded.is_empty() { root.join("index.html") } else { root.join(rel) };
 	let mut meta = tokio::fs::metadata(&file).await.ok();
+	if meta.as_ref().is_some_and(|m| m.is_dir()) && tokio::fs::metadata(file.join("index.html")).await.is_ok() {
+		file = file.join("index.html");
+		meta = tokio::fs::metadata(&file).await.ok();
+	}
 	if meta.as_ref().map(|m| m.is_dir()).unwrap_or(true) {
 		file = root.join("index.html");
 		meta = tokio::fs::metadata(&file).await.ok();

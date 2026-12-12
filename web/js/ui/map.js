@@ -55,11 +55,29 @@ function vehicleImage(id) {
 
 const PALETTE = { bus: '#0a84ff', trolleybus: '#00a99d', tram: '#e5332a', train: '#ff8a00', metro: '#af52de', ferry: '#30b0c7', cable: '#a2845e' };
 
-export function vehicleColor(mode, lineColor, providerColor) {
+const LINE_COLORS = ['#0a84ff', '#e5332a', '#ff6b00', '#5e5ce6', '#00a99d', '#bf5af2', '#d49b00', '#ff375f', '#0f9bd7', '#8e5c3c', '#c2185b', '#3a6ea5'];
+
+function trainColor(name) {
+	const n = String(name ?? '').trim().toUpperCase();
+	if (/^(EX|EC|IC|EN|RJ|LE|SC|RR)\b/.test(n)) return '#5e5ce6';
+	if (/^(R|REX|ZR)\b/.test(n)) return '#e5332a';
+	return PALETTE.train;
+}
+
+export function vehicleColor(mode, lineColor, providerColor, lineName) {
 	if (prefs.Colors === 'mono') return '#8e8e93';
 	if (prefs.Colors === 'mode') return PALETTE[mode] ?? PALETTE.bus;
+	return colorOfLine(mode, lineColor, providerColor, lineName);
+}
+
+export function colorOfLine(mode, lineColor, providerColor, lineName) {
 	const own = /^#[0-9a-f]{6}$/i.test(lineColor ?? '') && lineColor.toLowerCase() !== (providerColor ?? '').toLowerCase() ? lineColor : null;
-	return (own ?? PALETTE[mode] ?? PALETTE.bus).toLowerCase();
+	if (own) return own.toLowerCase();
+	if (mode === 'train') return trainColor(lineName);
+	if (!lineName) return PALETTE[mode] ?? PALETTE.bus;
+	let hash = 0;
+	for (const ch of String(lineName)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+	return LINE_COLORS[hash % LINE_COLORS.length];
 }
 
 function stopImage(sel, dark) {
@@ -295,12 +313,42 @@ function syncMarker() {
 		d.className = `vcdelay ${c.DelayClass ?? ''}`;
 		markerEl.querySelector('.vcnext').textContent = c.Next ?? '';
 		const foot = markerEl.querySelector('.vc3');
-		foot.textContent = c.Foot ?? '';
-		if (c.Ts) {
-			const s = document.createElement('span');
-			s.dataset.since = c.Ts;
-			s.textContent = t('UpdatedAgo', { t: '…' });
-			foot.append(c.Foot ? ' · ' : '', s);
+		const key = JSON.stringify([c.Vehicle, c.Features, c.Then, c.Ts, c.Mode]);
+		if (foot.dataset.key !== key) {
+			foot.dataset.key = key;
+			foot.innerHTML = '';
+			const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${iconPath(name)}</svg>`;
+			if (c.Vehicle) {
+				const b = document.createElement('span');
+				b.className = 'vcno';
+				b.title = `${t('Vehicle')} ${c.Vehicle}`;
+				b.innerHTML = svg(c.Mode || 'bus');
+				b.append(c.Vehicle);
+				foot.append(b);
+			}
+			for (const [name, label] of c.Features ?? []) {
+				const f = document.createElement('span');
+				f.className = 'vcfeat';
+				f.title = label;
+				f.setAttribute('aria-label', label);
+				f.innerHTML = svg(name);
+				foot.append(f);
+			}
+			if (c.Then) {
+				const n = document.createElement('span');
+				n.className = 'vcthen';
+				n.title = t('ContinuesAs', { line: c.Then });
+				n.innerHTML = svg('next');
+				n.append(c.Then);
+				foot.append(n);
+			}
+			if (c.Ts) {
+				const s = document.createElement('span');
+				s.className = 'vcsince';
+				s.dataset.since = c.Ts;
+				s.textContent = t('UpdatedAgo', { t: '…' });
+				foot.append(s);
+			}
 		}
 	}
 	markerEl.classList.toggle('est', v.Kind !== 'live');

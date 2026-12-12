@@ -16,11 +16,32 @@ Without npm: `cargo run --release --manifest-path server/Cargo.toml`. For deploy
 
 `app/src-tauri` wraps the same web app and the Rust server into one native app with Tauri 2. The server runs inside the app and answers the web view through a private `spoje://` scheme, so no network port is opened. Web files are compiled into the binary. Timetables are cached in the app's data folder.
 
-- Windows: `npm run app:windows` → `app/src-tauri/target/release/bundle/nsis/Spoje_<version>_x64-setup.exe` (needs the Microsoft C++ Build Tools and WebView2, which ships with Windows 11).
-- Android and iOS: built by `.github/workflows/apps.yml` on GitHub (Actions → Apps → Run workflow, or push a `v*` tag). Artifacts: `Spoje-Windows`, `Spoje-Android`, `Spoje-iOS`.
-- Android signing: without secrets the APK is signed with a throwaway test key (fine for sideloading, not for Play Store updates). For releases add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`.
+- Releases: push a `v*` tag. `.github/workflows/apps.yml` builds everything and attaches it to the GitHub release: `Spoje-Setup.exe` (Windows installer), `Spoje-x64.exe` (the app itself), and `Spoje-android-<icon>.apk` for each icon (`light`, `dark`, `blue`, `indigo`).
+- Windows installer (`installer/`): a small Tauri program with its own screen. It follows the system light/dark theme, shows the app icon (light or dark by default, four to choose from), the name, a progress bar with download status and percentage. It downloads `Spoje-x64.exe` from the latest release into `%LOCALAPPDATA%\Programs\Spoje`, creates Start menu and desktop shortcuts with the chosen icon, and registers an uninstaller in Windows settings. No administrator rights needed. `SPOJE_SETUP_SOURCE` can point it at a local file or another URL for testing.
+- Phone install page: `/install/` on the server has the same design. On Android it downloads the APK with the chosen icon (with progress), on Windows the installer. The server fetches release files from GitHub once (`/download/<file>`, cached 6 h, only known file names). iPhone cannot install apps outside the App Store, so the page explains Add to Home Screen instead.
+- Icons: `app/icons-src/*.svg`. Regenerate the installer icons with `npx tauri icon app/icons-src/<name>.svg -o <dir>` and copy `icon.ico` and `128x128@2x.png` to `installer/icons/<name>.ico` / `.png`.
+- Local builds: `cargo build --release --manifest-path app/src-tauri/Cargo.toml` (app) and `--manifest-path installer/Cargo.toml` (installer). Both need the Microsoft C++ Build Tools; WebView2 ships with Windows 11.
+- Android signing: without secrets each build is signed with a new throwaway key, so a newer APK cannot update an older one (uninstall first). For real releases add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`.
 - iOS: the workflow always compiles the app for iOS; an installable build needs an Apple Developer account and the `APPLE_DEVELOPMENT_TEAM` secret plus signing setup.
 - Web Push notifications are not available inside the native apps (only in the browser/PWA).
+
+## Website
+
+The same server is the website: it serves the web app (`web/`) and its API on one port.
+
+- Docker: `docker build -t spoje .` then `docker run -p 8080:8080 -v spoje-data:/data spoje`. Pushing a `v*` tag also publishes `ghcr.io/<owner>/<repo>` through `.github/workflows/web.yml`.
+- Any host that runs a container or a Linux binary works (VPS, Render, Fly.io, Railway). Keep `/data` on a volume so timetables survive restarts. Put HTTPS in front (most hosts do this automatically); location and notifications need HTTPS.
+- Static hosting only (Netlify, GitHub Pages): publish `web/` and forward `/api/*` and `/download/*` to a running server, e.g. Netlify `netlify.toml`:
+
+```toml
+[[redirects]]
+  from = "/api/*"
+  to = "https://<your-server>/api/:splat"
+  status = 200
+  force = true
+```
+
+The API cannot run as Netlify Functions: timetables are large, parsed into memory and kept between requests, which serverless functions do not allow.
 
 ## Architecture
 

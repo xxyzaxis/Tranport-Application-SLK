@@ -12,7 +12,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["image-png"] }
 transit = { path = "../../server", package = "slovak-transit" }
 axum = { version = "0.7", default-features = false }
 tower = { version = "0.5", features = ["util"] }

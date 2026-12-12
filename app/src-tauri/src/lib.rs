@@ -87,6 +87,11 @@ pub fn run() {
 			let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url.parse().expect("url")));
 			#[cfg(desktop)]
 			let builder = builder.title("Spoje").inner_size(430.0, 880.0).min_inner_size(360.0, 600.0);
+			#[cfg(desktop)]
+			let builder = match std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("icon.png"))).filter(|p| p.exists()).and_then(|p| tauri::image::Image::from_path(p).ok()) {
+				Some(img) => builder.icon(img)?,
+				None => builder,
+			};
 			builder.build()?;
 			Ok(())
 		})

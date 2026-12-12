@@ -359,6 +359,56 @@ async fn timetable(State(s): State<AppState>, Query(q): Q, h: HeaderMap) -> Resp
 	finish(&h, r)
 }
 
+fn release_asset(name: &str) -> Option<&'static str> {
+	if name == "Spoje-Setup.exe" || name == "Spoje-x64.exe" {
+		return Some("application/vnd.microsoft.portable-executable");
+	}
+	let variant = name.strip_prefix("Spoje-android-")?.strip_suffix(".apk")?;
+	["light", "dark", "blue", "indigo"].contains(&variant).then_some("application/vnd.android.package-archive")
+}
+
+fn plain(status: u16, msg: &str) -> Response {
+	Response::builder().status(status).header("content-type", "text/plain; charset=utf-8").body(axum::body::Body::from(msg.to_string())).unwrap()
+}
+
+async fn download(Path(file): Path<String>) -> Response {
+	static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+	let Some(mime) = release_asset(&file) else { return plain(404, "unknown file") };
+	let dir = config().data_dir.join("releases");
+	let path = dir.join(&file);
+	let fresh = |p: &std::path::Path| std::fs::metadata(p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age.as_secs() < 6 * 3600);
+	if !fresh(&path) {
+		let _g = GATE.lock().await;
+		if !fresh(&path) {
+			let repo = std::env::var("RELEASE_REPO").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "xxyzaxis/Tranport-Application-SLK".into());
+			let url = format!("https://github.com/{repo}/releases/latest/download/{file}");
+			match crate::gtfs::source::http_client().get(&url).timeout(std::time::Duration::from_secs(300)).send().await {
+				Ok(res) if res.status().is_success() => {
+					if let Ok(bytes) = res.bytes().await {
+						let _ = tokio::fs::create_dir_all(&dir).await;
+						let part = dir.join(format!("{file}.part"));
+						if tokio::fs::write(&part, &bytes).await.is_ok() {
+							let _ = tokio::fs::rename(&part, &path).await;
+						}
+					}
+				}
+				Ok(res) if res.status().as_u16() == 404 && !path.exists() => return plain(404, "not published"),
+				_ => {}
+			}
+		}
+	}
+	match tokio::fs::read(&path).await {
+		Ok(bytes) => Response::builder()
+			.header("content-type", mime)
+			.header("content-length", bytes.len())
+			.header("content-disposition", format!("attachment; filename=\"{file}\""))
+			.header("cache-control", "no-store")
+			.body(axum::body::Body::from(bytes))
+			.unwrap(),
+		Err(_) => plain(502, "download unavailable"),
+	}
+}
+
 async fn trip(State(s): State<AppState>, Path((provider, r)): Path<(String, String)>, h: HeaderMap) -> Response {
 	let res = async {
 		let p = s.registry.get(&provider).ok_or_else(|| fail(404, "provider"))?;
@@ -480,6 +530,7 @@ pub fn api_router(state: AppState) -> Router {
 		.route("/api/stops/box", get(stops_box))
 		.route("/api/departures", get(departures))
 		.route("/api/timetable", get(timetable))
+		.route("/download/:file", get(download))
 		.route("/api/trips/search", get(trips_search))
 		.route("/api/trips/:provider/:ref", get(trip))
 		.route("/api/vehicles", get(vehicles))

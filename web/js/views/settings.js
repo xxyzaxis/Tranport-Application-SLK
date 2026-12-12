@@ -84,6 +84,9 @@ export function mount(el, args, ctx) {
 				fav.Journeys.map((j) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, `${j.From.Label} → ${j.To.Label}`)), h('button', { class: 'ib', 'aria-label': 'Remove', onclick: () => { store.Update('favorites', (x) => { x.Journeys = x.Journeys.filter((y) => !(y.From.Spec === j.From.Spec && y.To.Spec === j.To.Spec)); }); draw(); } }, icon('trash')))),
 				!fav.Stops.length && !fav.Lines.length && !fav.Journeys.length ? h('div', { class: 'empty' }, '—') : null,
 			)),
+			window.__TAURI_INTERNALS__ ? null : section(t('InstallApp'), h('div', null,
+				h('a', { class: 'row', href: '/install/', style: { textDecoration: 'none', color: 'inherit' } }, icon('plus'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('InstallApp')), h('span', { class: 't2' }, t('InstallAppSub'))), icon('chev', 's')),
+			)),
 			section(t('ResetApp'), h('div', null,
 				h('button', { class: 'row', onclick: () => {
 					if (!confirm(t('ResetConfirm'))) return;
