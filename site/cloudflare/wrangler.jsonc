@@ -10,7 +10,9 @@
 	"assets": {
 		"directory": "./public",
 		"binding": "ASSETS",
-		"run_worker_first": ["/up/*", "/download/*", "/sync/*"]
+		"run_worker_first": ["/up/*", "/download/*", "/sync/*", "/live/*"]
 	},
-	"kv_namespaces": [{ "binding": "SYNC", "id": "23e1a5213f7849a3908ca9420c84b4cb" }]
+	"kv_namespaces": [{ "binding": "SYNC", "id": "23e1a5213f7849a3908ca9420c84b4cb" }],
+	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
 }

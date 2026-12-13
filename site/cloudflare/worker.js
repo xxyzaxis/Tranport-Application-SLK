@@ -104,9 +104,45 @@ async function sync(req, u, env) {
 	return json({ Error: 'method' }, 405);
 }
 
+export class Room {
+	constructor(state) {
+		this.state = state;
+	}
+
+	async fetch() {
+		const [client, server] = Object.values(new WebSocketPair());
+		this.state.acceptWebSocket(server);
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	webSocketMessage(ws, msg) {
+		if (typeof msg !== 'string' || msg.length > 2048) return;
+		for (const other of this.state.getWebSockets()) {
+			if (other === ws) continue;
+			try {
+				other.send(msg);
+			} catch {}
+		}
+	}
+
+	webSocketClose(ws, code) {
+		try {
+			ws.close(code === 1005 ? 1000 : code, 'bye');
+		} catch {}
+	}
+}
+
+function live(req, u, env) {
+	const code = decodeURIComponent(u.pathname.slice(6)).toUpperCase();
+	if (!CODE.test(code)) return new Response('bad code', { status: 400 });
+	if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
+	return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
+}
+
 export default {
 	async fetch(req, env, ctx) {
 		const u = new URL(req.url);
+		if (u.pathname.startsWith('/live/')) return live(req, u, env);
 		if (u.pathname.startsWith('/sync/')) return sync(req, u, env);
 		if (u.pathname.startsWith('/download/')) return download(decodeURIComponent(u.pathname.slice(10)));
 		if (u.pathname.startsWith('/up/')) return up(req, u, ctx);

@@ -196,6 +196,7 @@ async function boot() {
 	net();
 	startTracker(go);
 	import('./core/sync.js').then((m) => m.startSync()).catch(() => {});
+	import('./core/mirror.js').then((m) => m.startMirror((hash) => go(hash))).catch(() => {});
 	if ('serviceWorker' in navigator && window.__TAURI_INTERNALS__) {
 		navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
 		if ('caches' in window) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});

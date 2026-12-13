@@ -20,11 +20,23 @@ self.fetch = async (input, opts) => {
 	}
 };
 
-const ready = init({ module_or_path: new URL('./spoje_engine_bg.wasm', import.meta.url) }).then(() => {
-	const engine = new Engine(`${origin}/up`, [`https://raw.githubusercontent.com/${RELEASE_REPO}/data/{file}`], [`${origin}/data/{file}`]);
-	setInterval(() => engine.sweep(), 60000);
-	return engine;
-});
+let ready = null;
+let booted = false;
+
+function boot() {
+	ready = init({ module_or_path: new URL('./spoje_engine_bg.wasm', import.meta.url) }).then(() => {
+		const engine = new Engine(`${origin}/up`, [`https://raw.githubusercontent.com/${RELEASE_REPO}/data/{file}`], [`${origin}/data/{file}`]);
+		setInterval(() => engine.sweep(), 60000);
+		booted = true;
+		return engine;
+	});
+	ready.catch(() => {
+		ready = null;
+	});
+	return ready;
+}
+
+boot();
 
 self.onmessage = async (e) => {
 	if ('debug' in e.data) {
@@ -33,10 +45,10 @@ self.onmessage = async (e) => {
 	}
 	const { id, url } = e.data;
 	try {
-		const [status, body] = await (await ready).get(url);
+		const [status, body] = await (await (ready ?? boot())).get(url);
 		self.postMessage({ id, status, body });
 	} catch (err) {
 		const message = String(err?.message ?? err);
-		self.postMessage({ id, status: 500, body: JSON.stringify({ Error: 'engine', Message: message }), fatal: /unreachable|RuntimeError/i.test(message) || err instanceof WebAssembly.RuntimeError });
+		self.postMessage({ id, status: 500, body: JSON.stringify({ Error: 'engine', Message: message }), fatal: !booted || /unreachable|RuntimeError/i.test(message) || err instanceof WebAssembly.RuntimeError });
 	}
 };

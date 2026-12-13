@@ -30,6 +30,7 @@ export function mount(el, args, ctx) {
 			topBar({ title: t('Settings'), back: ctx.Tab === 'settings' ? null : ctx.back }),
 			section(t('Sync'), h('div', null,
 				h('a', { class: 'row', href: '#sync', style: { textDecoration: 'none', color: 'inherit' } }, icon('sync'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('Sync')), h('span', { class: 't2' }, store.Get('sync')?.Code ? `${t('SyncOn')} · ${store.Get('sync').Code.slice(0, 4)}-…` : t('SyncSub'))), icon('chev', 's')),
+				tgRow(t('Mirror'), store.Get('sync')?.Code ? t('MirrorSub') : t('MirrorNeedsSync'), !!s.Mirror, (v) => store.Update('settings', (x) => { x.Mirror = v; }), !store.Get('sync')?.Code),
 			)),
 			section(t('CityAndProviders'), h('div', null,
 				selRow(t('City'), s.City, catalog.Cities.map((c) => [c.Id, c.Name]), (v) => {

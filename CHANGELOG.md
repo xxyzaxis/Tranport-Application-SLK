@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.7.2
+
+### New
+- Mirror on my devices (Settings → Sync): open a stop, trip or line on one device and it opens on your other devices with the same sync code, if Spoje is open there. Off by default.
+
+### Fixed
+- The app no longer gets stuck with no data after installing or updating. If the timetable engine fails to start, it starts again by itself.
+
 ## v2.7.1
 
 ### Improved

@@ -83,7 +83,18 @@ function engine() {
 	return worker;
 }
 
-function local(url, signal) {
+const startedAt = Date.now();
+let failures = 0;
+
+function engineFailed() {
+	failures++;
+	if (failures >= 3 && Date.now() - startedAt < 60000 && !sessionStorage.getItem('sp.reloaded')) {
+		sessionStorage.setItem('sp.reloaded', '1');
+		location.reload();
+	}
+}
+
+function local(url, signal, retry = true) {
 	return new Promise((resolve, reject) => {
 		const id = ++seq;
 		const timer = setTimeout(() => {
@@ -92,10 +103,16 @@ function local(url, signal) {
 		waiting.set(id, {
 			resolve: (d) => {
 				clearTimeout(timer);
+				if (d.fatal) {
+					engineFailed();
+					if (retry) return resolve(local(url, signal, false));
+				}
 				resolve(new Response(d.body, { status: d.status, headers: { 'content-type': 'application/json' } }));
 			},
 			reject: (e) => {
 				clearTimeout(timer);
+				engineFailed();
+				if (retry && !signal?.aborted) return resolve(local(url, signal, false));
 				reject(e);
 			},
 		});
