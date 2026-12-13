@@ -40,7 +40,7 @@ function walk(dir, base, out, filter) {
 const version = readFileSync(join(root, 'web', 'js', 'core', 'version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
 const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
 const section = changelog.split(/^## /m).find((s) => s.startsWith(`v${version}`)) ?? '';
-const shell = JSON.parse(readFileSync(join(root, 'app', 'src-tauri', 'tauri.conf.json'), 'utf8')).version;
+const shell = process.env.SPOJE_SHELL || JSON.parse(readFileSync(join(root, 'app', 'src-tauri', 'tauri.conf.json'), 'utf8')).version;
 const notes = section.split('\n').slice(1).join('\n').trim();
 
 const index = join(pub, 'index.html');

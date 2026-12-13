@@ -36,6 +36,10 @@ jobs:
           for f in dpmz.zip zssk-0.zip zssk-1.zip; do
             curl -fsSL -o "data/$f" "https://raw.githubusercontent.com/${{ github.repository }}/data/$f" || rm -f "data/$f"
           done
+      - name: Published app version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "SPOJE_SHELL=$(gh release view --repo ${{ github.repository }} --json tagName -q .tagName | sed 's/^v//')" >> "$GITHUB_ENV"
       - name: Build website
         run: node scripts/site.js out --data
       - name: Publish to the site branch
