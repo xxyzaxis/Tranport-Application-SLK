@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="w_departures">Odjazdy z przystanku</string>
+	<string name="w_next">Najbliższy kurs</string>
+	<string name="w_favorites">Ulubione przystanki</string>
+	<string name="w_departures_desc">Najbliższe odjazdy z przystanku. Powiększ, aby zobaczyć więcej.</string>
+	<string name="w_next_desc">Duże odliczanie do najbliższego autobusu lub pociągu.</string>
+	<string name="w_favorites_desc">Najbliższe odjazdy z kilku ulubionych przystanków.</string>
+	<string name="w_setup">Dotknij, aby skonfigurować</string>
+	<string name="w_none">Dziś już nic nie jedzie</string>
+	<string name="w_then">potem %1$s</string>
+	<string name="w_live_at">Na żywo · %1$s</string>
+	<string name="w_timetable_at">Rozkład · %1$s</string>
+	<string name="w_on_time">punktualnie</string>
+	<string name="w_edit">Edytuj widżet</string>
+	<string name="w_refresh">Otwórz Spoje i odśwież</string>
+</resources>

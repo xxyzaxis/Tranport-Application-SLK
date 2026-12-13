@@ -1,8 +1,14 @@
 # Changelog
 
+## v2.5.1
+
+### New
+- Android home screen widgets: Stop departures (a list that shows more rows as you make it bigger), Next departure (a big countdown) and Favorite stops. Each widget is fully editable in the app: stop, lines, direction, clock or countdown, theme, background opacity and name. Widgets keep a day of timetable, so times stay right when the app is closed; live delays show while they are fresh.
+
 ## v2.5.0
 
 ### New
+- Android home screen widgets: Stop departures (a list that shows more rows as you make it bigger), Next departure (a big countdown) and Favorite stops. Each widget is fully editable in the app: stop, lines, direction, clock or countdown, theme, background opacity and name. Widgets keep a day of timetable, so times stay right when the app is closed; live delays show while they are fresh.
 - The app updates itself without reinstalling: it asks when a new version is available, downloads only the files that changed and reloads. This is the last app you need to install; new versions arrive as small updates.
 - The website shows when a new version is available, with a Refresh button.
 - The Windows installer installs right away with the icon that matches your system theme and opens the app. The app follows your system theme, so onboarding only asks for your city and transport.

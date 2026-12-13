@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="w_departures">Stop departures</string>
+	<string name="w_next">Next departure</string>
+	<string name="w_favorites">Favorite stops</string>
+	<string name="w_departures_desc">Upcoming departures from a stop. Resize it to see more.</string>
+	<string name="w_next_desc">A big countdown to the next bus or train.</string>
+	<string name="w_favorites_desc">The next departures from several favorite stops.</string>
+	<string name="w_setup">Tap to set up</string>
+	<string name="w_none">No more departures today</string>
+	<string name="w_then">then %1$s</string>
+	<string name="w_live_at">Live · %1$s</string>
+	<string name="w_timetable_at">Timetable · %1$s</string>
+	<string name="w_on_time">on time</string>
+	<string name="w_edit">Edit widget</string>
+	<string name="w_refresh">Open Spoje to refresh</string>
+</resources>

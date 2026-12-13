@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="w_departures">Abfahrten an der Haltestelle</string>
+	<string name="w_next">Nächste Abfahrt</string>
+	<string name="w_favorites">Lieblingshaltestellen</string>
+	<string name="w_departures_desc">Die nächsten Abfahrten einer Haltestelle. Größer ziehen für mehr.</string>
+	<string name="w_next_desc">Großer Countdown bis zum nächsten Bus oder Zug.</string>
+	<string name="w_favorites_desc">Die nächsten Abfahrten mehrerer Lieblingshaltestellen.</string>
+	<string name="w_setup">Zum Einrichten tippen</string>
+	<string name="w_none">Heute keine Abfahrten mehr</string>
+	<string name="w_then">dann %1$s</string>
+	<string name="w_live_at">Live · %1$s</string>
+	<string name="w_timetable_at">Fahrplan · %1$s</string>
+	<string name="w_on_time">pünktlich</string>
+	<string name="w_edit">Widget bearbeiten</string>
+	<string name="w_refresh">Spoje öffnen und aktualisieren</string>
+</resources>

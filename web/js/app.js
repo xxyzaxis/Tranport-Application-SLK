@@ -29,6 +29,7 @@ const loaders = {
 	disruptions: () => import('./views/disruptions.js'),
 	settings: () => import('./views/settings.js'),
 	sync: () => import('./views/sync.js'),
+	widget: () => import('./views/widget.js'),
 };
 
 let current = null;
@@ -203,6 +204,7 @@ async function boot() {
 	}
 	route();
 	setTimeout(() => import('./views/update.js').then((m) => m.checkForUpdate()).catch(() => {}), 4000);
+	import('./core/widgets.js').then((m) => m.startWidgets(go)).catch(() => {});
 }
 
 export function setTabs() {

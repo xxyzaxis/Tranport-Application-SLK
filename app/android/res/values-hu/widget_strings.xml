@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="w_departures">Indulások a megállóból</string>
+	<string name="w_next">Következő járat</string>
+	<string name="w_favorites">Kedvenc megállók</string>
+	<string name="w_departures_desc">A megálló következő indulásai. Nagyítsa meg, hogy többet lásson.</string>
+	<string name="w_next_desc">Nagy visszaszámlálás a következő buszig vagy vonatig.</string>
+	<string name="w_favorites_desc">Több kedvenc megálló következő indulásai.</string>
+	<string name="w_setup">Koppintson a beállításhoz</string>
+	<string name="w_none">Ma már nincs több indulás</string>
+	<string name="w_then">utána %1$s</string>
+	<string name="w_live_at">Élő · %1$s</string>
+	<string name="w_timetable_at">Menetrend · %1$s</string>
+	<string name="w_on_time">pontos</string>
+	<string name="w_edit">Widget szerkesztése</string>
+	<string name="w_refresh">Spoje megnyitása és frissítés</string>
+</resources>

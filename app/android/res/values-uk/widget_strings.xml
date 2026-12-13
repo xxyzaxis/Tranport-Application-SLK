@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="w_departures">Відправлення із зупинки</string>
+	<string name="w_next">Найближчий рейс</string>
+	<string name="w_favorites">Улюблені зупинки</string>
+	<string name="w_departures_desc">Найближчі відправлення із зупинки. Збільште, щоб бачити більше.</string>
+	<string name="w_next_desc">Великий відлік до найближчого автобуса чи потяга.</string>
+	<string name="w_favorites_desc">Найближчі відправлення з кількох улюблених зупинок.</string>
+	<string name="w_setup">Торкніться, щоб налаштувати</string>
+	<string name="w_none">Сьогодні рейсів більше немає</string>
+	<string name="w_then">потім %1$s</string>
+	<string name="w_live_at">Наживо · %1$s</string>
+	<string name="w_timetable_at">Розклад · %1$s</string>
+	<string name="w_on_time">вчасно</string>
+	<string name="w_edit">Змінити віджет</string>
+	<string name="w_refresh">Відкрити Spoje й оновити</string>
+</resources>

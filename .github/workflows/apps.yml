@@ -84,6 +84,14 @@ jobs:
           RES=src-tauri/gen/android/app/src/main/res
           rm -rf "$RES"/mipmap-*
           cp -r src-tauri/icons/android/. "$RES"/
+          cp -r android/res/. "$RES"/
+          cp android/java/SpojeWidgets.kt src-tauri/gen/android/app/src/main/java/sk/spoje/transit/
+          cp android/spoje-widgets.pro src-tauri/gen/android/app/
+          cat android/spoje-widgets.pro >> src-tauri/gen/android/app/proguard-rules.pro
+          M=src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          awk -v f=android/manifest-widgets.xml '/<\/application>/{while((getline l < f)>0) print l} {print}' "$M" > manifest.tmp && mv manifest.tmp "$M"
+          grep -c WidgetAction "$M"
+          ls src-tauri/gen/android/app/*.pro
           sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />\n    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />#' src-tauri/gen/android/app/src/main/AndroidManifest.xml
           grep -q 'android:icon' src-tauri/gen/android/app/src/main/AndroidManifest.xml || sed -i 's#<application#<application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"#' src-tauri/gen/android/app/src/main/AndroidManifest.xml
           ls "$RES"

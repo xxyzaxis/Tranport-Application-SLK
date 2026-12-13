@@ -1,4 +1,5 @@
 mod update;
+mod widgets;
 
 use include_dir::{include_dir, Dir};
 use std::sync::Arc;
@@ -105,7 +106,7 @@ fn percent_decode(s: &str) -> String {
 pub fn run() {
 	tauri::Builder::default()
 		.plugin(tauri_plugin_opener::init())
-		.invoke_handler(tauri::generate_handler![update::update_check, update::update_web, update::update_activate, update::update_engine, update::update_restart])
+		.invoke_handler(tauri::generate_handler![update::update_check, update::update_web, update::update_activate, update::update_engine, update::update_restart, widgets::widget_list, widgets::widget_save, widgets::widget_pending, widgets::widget_refresh])
 		.register_asynchronous_uri_scheme_protocol("spoje", move |_ctx, request, responder| {
 			tauri::async_runtime::spawn(async move {
 				responder.respond(handle(request).await);
@@ -117,6 +118,7 @@ pub fn run() {
 			let mut files = update::Files::new();
 			collect(&BUNDLE, &mut files);
 			update::init(files, &data_dir);
+			widgets::init(&data_dir);
 			let url = if cfg!(any(windows, target_os = "android")) { "http://spoje.localhost/" } else { "spoje://localhost/" };
 			let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url.parse().expect("url")));
 			#[cfg(desktop)]

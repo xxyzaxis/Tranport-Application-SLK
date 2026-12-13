@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+	<string name="w_departures">Odchody zo zastávky</string>
+	<string name="w_next">Najbližší spoj</string>
+	<string name="w_favorites">Obľúbené zastávky</string>
+	<string name="w_departures_desc">Najbližšie odchody zo zastávky. Zväčšite ho a uvidíte viac.</string>
+	<string name="w_next_desc">Veľký odpočet do najbližšieho autobusu alebo vlaku.</string>
+	<string name="w_favorites_desc">Najbližšie odchody z viacerých obľúbených zastávok.</string>
+	<string name="w_setup">Ťuknutím nastavíte</string>
+	<string name="w_none">Dnes už nič nejde</string>
+	<string name="w_then">potom %1$s</string>
+	<string name="w_live_at">Živé · %1$s</string>
+	<string name="w_timetable_at">Cestovný poriadok · %1$s</string>
+	<string name="w_on_time">načas</string>
+	<string name="w_edit">Upraviť widget</string>
+	<string name="w_refresh">Otvoriť Spoje a obnoviť</string>
+</resources>

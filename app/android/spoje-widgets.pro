@@ -1,0 +1,2 @@
+-keep class sk.spoje.transit.SpojeWidgets { *; }
+-keep class sk.spoje.transit.SpojeWidgets$* { *; }

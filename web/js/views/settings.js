@@ -11,6 +11,7 @@ import { api, post } from '../core/api.js';
 import { MAP_STYLES } from '../ui/map.js';
 import { APP_VERSION } from '../core/version.js';
 import { checkForUpdate, isNative } from './update.js';
+import { widgetsSupported, listWidgets, widgetName } from '../core/widgets.js';
 
 export function mount(el, args, ctx) {
 	const catalog = getCatalog();
@@ -23,6 +24,7 @@ export function mount(el, args, ctx) {
 		const perm = await permissionState();
 		const status = await api('/api/status', { params: { providers: s.Providers } }).catch(() => []);
 		const statusOf = (id) => status.find((x) => x.Id === id);
+		const widgets = widgetsSupported() ? await listWidgets() : null;
 
 		patch(el,
 			topBar({ title: t('Settings'), back: ctx.Tab === 'settings' ? null : ctx.back }),
@@ -55,6 +57,7 @@ export function mount(el, args, ctx) {
 				tgRow(t('VehicleLabels'), null, s.Map.Labels, (v) => store.Update('settings', (x) => { x.Map.Labels = v; })),
 				selRow(t('LateHighlight'), String(s.Map.LateMin), [['0', t('Off')], ...[3, 5, 10, 15].map((n) => [String(n), t('FromMin', { n })])], (v) => store.Update('settings', (x) => { x.Map.LateMin = +v; })),
 			)),
+			widgets ? section(t('Widgets'), h('div', null, widgets.length ? widgets.map((w) => h('button', { class: 'row', onclick: () => ctx.go(`widget/${w.Id}`) }, icon(w.Kind === 'next' ? 'timer' : w.Kind === 'favorites' ? 'star' : 'list'), h('div', { class: 'main' }, h('span', { class: 't1' }, widgetName(w.Kind)), h('span', { class: 't2' }, w.Config?.Title || w.Config?.Stop?.Name || (w.Kind === 'favorites' ? t('Favorites') : t('WidgetPickStop')))), icon('chev', 's'))) : h('div', { class: 'note' }, icon('info'), h('div', null, t('WidgetNone'))))) : null,
 			section(t('Display'), h('div', null,
 				selRow(t('TimeFormat'), s.TimeFormat, [['relative', t('TimeRelative')], ['clock', t('TimeClock')]], (v) => store.Update('settings', (x) => { x.TimeFormat = v; })),
 				selRow(t('ClockFormat'), s.Clock ?? '24', [['24', t('Clock24')], ['12', t('Clock12')]], (v) => store.Update('settings', (x) => { x.Clock = v; })),

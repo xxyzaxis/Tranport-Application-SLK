@@ -67,6 +67,9 @@ if (process.argv.includes('--app')) {
 cpSync(join(root, 'site', 'netlify.toml'), join(out, 'netlify.toml'));
 cpSync(join(root, 'site', 'package.json'), join(out, 'package.json'));
 cpSync(join(root, 'site', 'netlify'), join(out, 'netlify'), { recursive: true });
+cpSync(join(root, 'site', 'cloudflare', 'worker.js'), join(out, 'worker.js'));
+cpSync(join(root, 'site', 'cloudflare', 'wrangler.jsonc'), join(out, 'wrangler.jsonc'));
+cpSync(join(root, 'site', 'cloudflare', '_headers'), join(pub, '_headers'));
 
 const data = join(root, 'data');
 if (process.argv.includes('--data') && existsSync(data)) {
