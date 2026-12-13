@@ -4,37 +4,54 @@ import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
 import { usableIds } from '../core/catalog.js';
 import { section, topBar, dropdown, searchField, placeRow, badge, empty, skeleton, note } from '../ui/components.js';
-import { listWidgets, saveWidget, widgetName, dayKey, favKey } from '../core/widgets.js';
+import { listWidgets, saveWidget, widgetName, dayKey, favKey, typeOf, TYPES } from '../core/widgets.js';
+import { on, setStops, focus, whenMap } from '../ui/map.js';
+import { stopsFeed } from './shared.js';
 import { directionLabel } from './stop.js';
+
+const TYPE_ICON = { next: 'timer', departures: 'list', route: 'route', nearby: 'locate', favorites: 'star', alerts: 'alert' };
 
 export function mount(el, args, ctx) {
 	const id = Number(args[0]);
 	let w = null;
 	let cfg = {};
 	let info = null;
+	let target = 'Stop';
 	let ctl = null;
 	let timer = 0;
 
-	const head = h('div');
-	const stopBox = h('div');
+	const typeBox = h('div');
+	const pickBox = h('div');
 	const linesBox = h('div');
 	const dirBox = h('div');
-	const favBox = h('div');
+	const extraBox = h('div');
 	const displayBox = h('div');
 	const results = h('div');
 	const field = searchField({ placeholder: t('Search'), label: t('Search'), onInput: () => onSearch() });
+	const searchWrap = h('div', { class: 'searchbar' }, field.el);
 	const saveBtn = h('button', { class: 'btn w', type: 'button', onclick: save }, icon('check'), t('WidgetSave'));
 	const body = h('div', null, skeleton(4));
 	patch(el, topBar({ title: t('WidgetEdit'), back: ctx.back }), body);
+
+	const feed = stopsFeed(usableIds(null));
+	on('point', (p) => {
+		if (!w || !p.Stop) return toast(t('WidgetTapStop'));
+		const type = typeOf({ ...w, Config: cfg });
+		if (!['next', 'departures', 'route'].includes(type)) return;
+		pickStop({ Ids: [p.Stop.Id], Name: p.Stop.Name, Lat: p.Lat, Lon: p.Lon });
+		ctx.setSnap?.('half');
+	});
 
 	listWidgets().then((list) => {
 		w = list.find((x) => x.Id === id);
 		if (!w) return patch(body, empty(t('WidgetGone'), 'info'));
 		cfg = { Theme: 'auto', Opacity: 100, Time: 'both', Lines: [], Platform: '', Title: '', ...(w.Config || {}) };
-		const pick = w.Kind === 'favorites' ? [favBox] : [stopBox, h('div', { class: 'searchbar' }, field.el), results, linesBox, dirBox];
-		patch(body, head, ...pick, displayBox, h('div', { style: { padding: '12px 0 24px' } }, saveBtn));
+		cfg.Type = typeOf(w);
+		patch(body, typeBox, pickBox, searchWrap, results, linesBox, dirBox, extraBox, displayBox, h('div', { style: { padding: '12px 0 24px' } }, saveBtn));
 		draw();
 		loadInfo();
+		const s = cfg.Stop ?? cfg.From;
+		if (s?.Lat) whenMap().then(() => focus(s.Lat, s.Lon, 16));
 	});
 
 	function onSearch() {
@@ -46,7 +63,7 @@ export function mount(el, args, ctx) {
 			ctl = new AbortController();
 			try {
 				const r = await api('/api/stops/search', { signal: ctl.signal, params: { q, providers: usableIds(null) } });
-				patch(results, r.Places.length ? r.Places.slice(0, 8).map((p) => placeRow(p, () => pickStop({ Ids: p.Stops, Name: p.Name }), { departures: false, query: q })) : empty(t('NoResults'), 'search'));
+				patch(results, r.Places.length ? r.Places.slice(0, 8).map((p) => placeRow(p, () => pickStop({ Ids: p.Stops, Name: p.Name, Lat: p.Lat, Lon: p.Lon }), { departures: false, query: q })) : empty(t('NoResults'), 'search'));
 			} catch (e) {
 				if (!isAbort(e)) patch(results, empty(t('Error'), 'alert'));
 			}
@@ -54,36 +71,74 @@ export function mount(el, args, ctx) {
 	}
 
 	function pickStop(stop) {
-		cfg.Stop = stop;
-		cfg.Lines = [];
-		cfg.Platform = '';
-		cfg.PlatformLabel = '';
 		field.input.value = '';
 		patch(results);
-		info = null;
+		if (cfg.Type === 'route') {
+			cfg[target === 'To' ? 'To' : 'From'] = stop;
+			target = target === 'To' ? 'From' : cfg.To ? 'From' : 'To';
+		} else {
+			cfg.Stop = stop;
+			cfg.Lines = [];
+			cfg.Line = '';
+			cfg.Platform = '';
+			cfg.PlatformLabel = '';
+			info = null;
+			loadInfo();
+		}
+		showPicked();
 		draw();
-		loadInfo();
+	}
+
+	function showPicked() {
+		const pts = [cfg.Stop, cfg.From, cfg.To].filter((s) => s?.Lat);
+		setStops(pts.map((s) => ({ Id: s.Ids[0], Name: s.Name, Lat: s.Lat, Lon: s.Lon, Sel: true })));
 	}
 
 	async function loadInfo() {
-		if (!cfg.Stop || w.Kind === 'favorites') return;
+		if (!cfg.Stop || !['next', 'departures'].includes(cfg.Type)) return;
 		const r = await api('/api/timetable', { params: { stops: cfg.Stop.Ids, date: dayKey(0) } }).catch(() => null);
 		const items = r?.Items ?? [];
 		const lines = [...new Map(items.map((d) => [String(d.Line.Name), d.Line])).values()].sort((a, b) => String(a.Name).localeCompare(String(b.Name), undefined, { numeric: true }));
 		const stops = [...new Set(items.map((d) => d.Stop?.Id).filter(Boolean))];
-		info = { Lines: lines, Platforms: stops.map((sid) => ({ Id: sid, Label: directionLabel(items, sid, sid) })) };
+		info = { Lines: lines, Items: items, Platforms: stops.map((sid) => ({ Id: sid, Label: directionLabel(items, sid, sid) })) };
+		if (!cfg.Stop.Lat && r?.Stops?.[0]) Object.assign(cfg.Stop, { Lat: r.Stops[0].Lat, Lon: r.Stops[0].Lon });
 		draw();
 	}
 
 	const chip = (on, label, onclick) => h('button', { class: `chip ${on ? 'on' : ''}`, type: 'button', onclick }, label);
+	const chips = (...kids) => h('div', { class: 'chips', style: { margin: '0 -16px 6px' } }, ...kids);
+
+	function stopRow(label, stop, key) {
+		const active = target === key;
+		return h('button', { class: `row ${active ? 'picking' : ''}`, type: 'button', onclick: () => { target = key; ctx.setSnap?.('peek'); toast(t('WidgetTapStop')); draw(); } },
+			icon('pin'),
+			h('div', { class: 'main' }, h('span', { class: 't2' }, label), h('span', { class: 't1' }, stop?.Name ?? t('WidgetPickStop'))),
+			h('span', { class: 'pickmap' }, icon('map', 's'), t('WidgetPickMap')));
+	}
 
 	function draw() {
 		if (!w) return;
-		patch(head, note(widgetName(w.Kind), null));
+		const type = cfg.Type;
 		const favs = store.Get('favorites').Stops;
-		if (w.Kind === 'favorites') {
+		patch(typeBox, section(t('WidgetType'), chips(TYPES.map((k) => chip(type === k, [icon(TYPE_ICON[k], 's'), h('span', null, widgetName(k))], () => {
+			cfg.Type = k;
+			target = k === 'route' ? 'From' : 'Stop';
+			info = null;
+			draw();
+			loadInfo();
+		})))));
+		const picking = ['next', 'departures', 'route'].includes(type);
+		searchWrap.hidden = !picking;
+		if (!picking) patch(results);
+		if (type === 'route') {
+			patch(pickBox, section(t('WidgetStop'), h('div', null, stopRow(t('From'), cfg.From, 'From'), stopRow(t('To'), cfg.To, 'To'),
+				favs.length ? chips(favs.map((f) => chip(false, f.Name, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon })))) : null)));
+		} else if (picking) {
+			patch(pickBox, section(t('WidgetStop'), h('div', null, stopRow(t('WidgetStop'), cfg.Stop, 'Stop'),
+				favs.length ? chips(favs.map((f) => chip(cfg.Stop && favKey(cfg.Stop) === favKey(f), f.Name, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon })))) : null)));
+		} else if (type === 'favorites') {
 			const chosen = new Set(cfg.Stops?.length ? cfg.Stops : favs.slice(0, 4).map(favKey));
-			patch(favBox, section(t('WidgetStops'), favs.length ? h('div', null, favs.map((f) => h('label', { class: 'sw-row' },
+			patch(pickBox, section(t('WidgetStops'), favs.length ? h('div', null, favs.map((f) => h('label', { class: 'sw-row' },
 				h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name)),
 				h('input', { type: 'checkbox', class: 'tg', checked: chosen.has(favKey(f)) ? true : null, onchange: (e) => {
 					if (e.target.checked) chosen.add(favKey(f));
@@ -91,26 +146,32 @@ export function mount(el, args, ctx) {
 					cfg.Stops = favs.map(favKey).filter((k) => chosen.has(k));
 				} })))) : note(t('WidgetNoFavs'))));
 		} else {
-			patch(stopBox, section(t('WidgetStop'), h('div', null,
-				h('div', { class: 'row' }, icon('pin'), h('div', { class: 'main' }, h('span', { class: 't1' }, cfg.Stop?.Name ?? t('WidgetPickStop')))),
-				favs.length ? h('div', { class: 'chips', style: { margin: '4px -16px 6px' } }, favs.map((f) => chip(cfg.Stop && favKey(cfg.Stop) === favKey(f), f.Name, () => pickStop({ Ids: f.Ids, Name: f.Name })))) : null,
-			)));
-			patch(linesBox, info?.Lines.length ? section(t('Lines'), h('div', { class: 'chips', style: { margin: '0 -16px' } },
-				chip(!cfg.Lines.length, t('AllLines'), () => { cfg.Lines = []; draw(); }),
-				info.Lines.map((l) => chip(cfg.Lines.includes(String(l.Name)), badge(l), () => {
-					const n = String(l.Name);
-					cfg.Lines = cfg.Lines.includes(n) ? cfg.Lines.filter((x) => x !== n) : [...cfg.Lines, n];
-					draw();
-				})))) : null);
-			patch(dirBox, info?.Platforms.length > 1 ? section(t('Direction'), h('div', { class: 'chips', style: { margin: '0 -16px' } },
-				chip(!cfg.Platform, t('AllDirections'), () => { cfg.Platform = ''; cfg.PlatformLabel = ''; draw(); }),
-				info.Platforms.map((p) => chip(cfg.Platform === p.Id, p.Label, () => { cfg.Platform = p.Id; cfg.PlatformLabel = p.Label; draw(); })))) : null);
+			patch(pickBox, note(t(type === 'nearby' ? 'WidgetNearbyNote' : 'WidgetAlertsNote')));
 		}
+		const stopKind = type === 'next' || type === 'departures';
+		patch(linesBox, stopKind && info?.Lines.length ? section(type === 'next' ? t('WidgetLine') : t('Lines'), chips(
+			chip(type === 'next' ? !cfg.Line : !cfg.Lines.length, t('AllLines'), () => { cfg.Line = ''; cfg.Lines = []; draw(); }),
+			info.Lines.map((l) => {
+				const n = String(l.Name);
+				const sel = type === 'next' ? cfg.Line === n : cfg.Lines.includes(n);
+				return chip(sel, badge(l), () => {
+					if (type === 'next') cfg.Line = sel ? '' : n;
+					else cfg.Lines = sel ? cfg.Lines.filter((x) => x !== n) : [...cfg.Lines, n];
+					draw();
+				});
+			}))) : null);
+		const platforms = info?.Platforms.filter((p) => type !== 'next' || !cfg.Line || info.Items.some((d) => d.Stop?.Id === p.Id && String(d.Line.Name) === cfg.Line)) ?? [];
+		patch(dirBox, stopKind && platforms.length > 1 ? section(t('Direction'), chips(
+			chip(!cfg.Platform, t('AllDirections'), () => { cfg.Platform = ''; cfg.PlatformLabel = ''; draw(); }),
+			platforms.map((p) => chip(cfg.Platform === p.Id, p.Label, () => { cfg.Platform = p.Id; cfg.PlatformLabel = p.Label; draw(); })))) : null);
+		patch(extraBox, type === 'route' ? section(t('WidgetReturn'), h('div', { class: 'sw-row' },
+			h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetReturn'))),
+			dropdown({ label: t('WidgetReturn'), value: cfg.ReturnAt == null || cfg.ReturnAt === '' ? '' : String(cfg.ReturnAt), options: [['', t('WidgetReturnOff')], ...[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map((n) => [String(n), `${n}:00`])], onChange: (v) => { cfg.ReturnAt = v === '' ? null : Number(v); } }))) : null);
 		const opacity = h('input', { type: 'range', min: '20', max: '100', step: '5', value: String(cfg.Opacity), 'aria-label': t('WidgetOpacity'), oninput: (e) => { cfg.Opacity = Number(e.target.value); pct.textContent = `${cfg.Opacity} %`; } });
 		const pct = h('span', { class: 't2' }, `${cfg.Opacity} %`);
 		const title = h('input', { type: 'text', class: 'textin', value: cfg.Title ?? '', placeholder: t('WidgetTitlePh'), 'aria-label': t('WidgetTitle'), oninput: (e) => { cfg.Title = e.target.value; } });
 		patch(displayBox, section(t('Display'), h('div', null,
-			w.Kind !== 'next' ? h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetTime'))), dropdown({ label: t('WidgetTime'), value: cfg.Time, options: [['both', t('WidgetTimeBoth')], ['clock', t('WidgetTimeClock')], ['countdown', t('WidgetTimeCountdown')]], onChange: (v) => { cfg.Time = v; } })) : null,
+			type !== 'alerts' ? h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetTime'))), dropdown({ label: t('WidgetTime'), value: cfg.Time, options: [['both', t('WidgetTimeBoth')], ['clock', t('WidgetTimeClock')], ['countdown', t('WidgetTimeCountdown')]], onChange: (v) => { cfg.Time = v; } })) : null,
 			h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Theme'))), dropdown({ label: t('Theme'), value: cfg.Theme, options: [['auto', t('System')], ['light', t('Light')], ['dark', t('Dark')]], onChange: (v) => { cfg.Theme = v; } })),
 			h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetOpacity')), pct), opacity),
 			h('div', { class: 'sw-row col' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetTitle'))), title),
@@ -119,6 +180,8 @@ export function mount(el, args, ctx) {
 
 	async function save() {
 		if (!w) return;
+		if (cfg.Type === 'route' && (!cfg.From || !cfg.To)) return toast(t('WidgetPickStop'));
+		if ((cfg.Type === 'next' || cfg.Type === 'departures') && !cfg.Stop) return toast(t('WidgetPickStop'));
 		saveBtn.disabled = true;
 		try {
 			await saveWidget(w, cfg);
@@ -134,5 +197,8 @@ export function mount(el, args, ctx) {
 	return () => {
 		ctl?.abort();
 		clearTimeout(timer);
+		on('point', null);
+		feed();
+		setStops([]);
 	};
 }

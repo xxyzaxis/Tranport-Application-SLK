@@ -33,7 +33,7 @@ object SpojeWidgets {
 
 	private class Palette(val bg: Int, val ink: Int, val ink2: Int, val line: Int)
 
-	private class Item(val line: String, val color: Int, val text: Int, val head: String, val info: String, val time: Long, val delay: Long, val live: Boolean, val route: String)
+	private class Item(val line: String, val color: Int, val text: Int, val head: String, val info: String, val time: Long, val delay: Long, val live: Boolean, val route: String, val fav: Boolean)
 
 	fun dir(c: Context): File = File(c.dataDir, "widgets").apply { mkdirs() }
 
@@ -80,6 +80,19 @@ object SpojeWidgets {
 		am.set(AlarmManager.RTC, maxOf(at * 1000 + 20_000, now + 60_000), pi)
 	}
 
+	private fun pick(d: JSONObject?): JSONObject? {
+		val blocks = d?.optJSONArray("Blocks") ?: return d
+		val hour = java.util.Calendar.getInstance(TimeZone.getTimeZone("Europe/Bratislava")).get(java.util.Calendar.HOUR_OF_DAY)
+		for (i in 0 until blocks.length()) {
+			val b = blocks.optJSONObject(i) ?: continue
+			val from = b.optInt("From", 0)
+			val to = b.optInt("To", 24)
+			val inside = if (from <= to) hour in from until to else (hour >= from || hour < to)
+			if (inside) return b
+		}
+		return blocks.optJSONObject(0)
+	}
+
 	private fun read(c: Context, id: Int): JSONObject? = try {
 		JSONObject(File(dir(c), "$id.json").readText())
 	} catch (e: Exception) {
@@ -121,7 +134,7 @@ object SpojeWidgets {
 			val live = fresh && o.optInt("Live") == 1 && e > 0
 			val t = if (live) e else s
 			if (t < now - 30) continue
-			out.add(Item(o.optString("L"), color(o.optString("C"), accent), color(o.optString("T"), Color.WHITE), o.optString("H"), o.optString("P"), t, if (live) (e - s) / 60 else 0, live, o.optString("R")))
+			out.add(Item(o.optString("L"), color(o.optString("C"), accent), color(o.optString("T"), Color.WHITE), o.optString("H"), o.optString("P"), t, if (live) (e - s) / 60 else 0, live, o.optString("R"), o.optInt("F") == 1))
 		}
 		out.sortBy { it.time }
 		return out
@@ -144,8 +157,9 @@ object SpojeWidgets {
 		r.setTextViewText(R.id.badge, it.line)
 		r.setTextColor(R.id.badge, it.text)
 		r.setInt(R.id.badge_bg, "setColorFilter", it.color)
-		r.setTextViewText(R.id.head, it.head)
+		r.setTextViewText(R.id.head, if (it.fav) "★ ${it.head}" else it.head)
 		r.setTextColor(R.id.head, p.ink)
+		if (it.fav) r.setInt(R.id.row, "setBackgroundResource", R.drawable.widget_fav_bg)
 		val info = ArrayList<String>()
 		if (it.live) info.add(if (it.delay > 0) "+${it.delay} min" else c.getString(R.string.w_on_time))
 		if (it.info.isNotEmpty() && !compact) info.add(it.info)
@@ -166,7 +180,12 @@ object SpojeWidgets {
 	private fun render(c: Context, m: AppWidgetManager, id: Int, kind: String): Long {
 		val file = read(c, id)
 		val config = file?.optJSONObject("Config")
-		val data = file?.optJSONObject("Data")
+		val data = pick(file?.optJSONObject("Data"))
+		val layout = data?.optString("Layout")?.ifEmpty { null } ?: when (kind) {
+			"next" -> "big"
+			"favorites" -> "groups"
+			else -> "list"
+		}
 		val p = palette(c, config)
 		val now = System.currentTimeMillis() / 1000
 		val saved = file?.optLong("SavedAt") ?: 0L
@@ -180,7 +199,7 @@ object SpojeWidgets {
 		val compact = width < 200
 		var next = Long.MAX_VALUE
 
-		if (kind == "next") {
+		if (layout == "big") {
 			val v = RemoteViews(c.packageName, R.layout.widget_next)
 			v.setInt(R.id.bg, "setColorFilter", p.bg or -0x1000000)
 			v.setInt(R.id.bg, "setImageAlpha", Color.alpha(p.bg))
@@ -192,7 +211,7 @@ object SpojeWidgets {
 			if (list.isEmpty()) {
 				v.setViewVisibility(R.id.main, View.GONE)
 				v.setViewVisibility(R.id.empty, View.VISIBLE)
-				v.setTextViewText(R.id.empty, c.getString(if (data == null) R.string.w_setup else R.string.w_none))
+				v.setTextViewText(R.id.empty, if (data == null) c.getString(R.string.w_setup) else data.optString("Empty").ifEmpty { c.getString(R.string.w_none) })
 				v.setTextColor(R.id.empty, p.ink2)
 				v.setOnClickPendingIntent(R.id.root, if (data == null) edit(c, id) else refresh(c, id))
 			} else {
@@ -203,7 +222,7 @@ object SpojeWidgets {
 				v.setTextViewText(R.id.badge, it.line)
 				v.setTextColor(R.id.badge, it.text)
 				v.setInt(R.id.badge_bg, "setColorFilter", it.color)
-				v.setTextViewText(R.id.head, it.head)
+				v.setTextViewText(R.id.head, if (it.fav) "★ ${it.head}" else it.head)
 				v.setTextColor(R.id.head, p.ink)
 				v.setChronometer(R.id.cd, SystemClock.elapsedRealtime() + (it.time - now) * 1000, null, true)
 				v.setChronometerCountDown(R.id.cd, true)
@@ -213,7 +232,7 @@ object SpojeWidgets {
 				val sub = ArrayList<String>()
 				sub.add(fmt.format(Date(it.time * 1000)))
 				if (it.live && it.delay > 0) sub.add("+${it.delay} min")
-				if (then != null) sub.add(c.getString(R.string.w_then, fmt.format(Date(then.time * 1000))))
+				if (then != null) sub.add(c.getString(R.string.w_then, list.drop(1).take(3).joinToString(", ") { x -> fmt.format(Date(x.time * 1000)) }))
 				v.setTextViewText(R.id.sub, sub.joinToString(" · "))
 				v.setTextColor(R.id.sub, p.ink2)
 				v.setOnClickPendingIntent(R.id.root, open(c, id * 1000, it.route.ifEmpty { data?.optString("Route") ?: "" }))
@@ -231,7 +250,7 @@ object SpojeWidgets {
 		v.setOnClickPendingIntent(R.id.refresh, refresh(c, id))
 		v.removeAllViews(R.id.rows)
 		val rows = ((height - 52) / 42).coerceIn(1, 14)
-		val title = data?.optString("Title")?.ifEmpty { null } ?: c.getString(if (kind == "favorites") R.string.w_favorites else R.string.w_departures)
+		val title = data?.optString("Title")?.ifEmpty { null } ?: c.getString(if (layout == "groups") R.string.w_favorites else R.string.w_departures)
 		v.setTextViewText(R.id.title, title)
 		v.setTextColor(R.id.title, p.ink)
 		val updated = if (saved > 0) c.getString(if (fresh) R.string.w_live_at else R.string.w_timetable_at, fmt.format(Date(saved))) else ""
@@ -242,7 +261,25 @@ object SpojeWidgets {
 		v.setOnClickPendingIntent(R.id.head, open(c, id * 1000 + 997, data?.optString("Route") ?: ""))
 		var used = 0
 		var code = id * 1000
-		if (kind == "favorites") {
+		if (layout == "text") {
+			val texts = data?.optJSONArray("Texts")
+			val max = ((height - 52) / 48).coerceIn(1, 10)
+			if (texts != null) {
+				for (i in 0 until texts.length()) {
+					if (used >= max) break
+					val o = texts.optJSONObject(i) ?: continue
+					val t = RemoteViews(c.packageName, R.layout.widget_text_row)
+					t.setTextViewText(R.id.text_title, o.optString("T"))
+					t.setTextColor(R.id.text_title, p.ink)
+					t.setTextViewText(R.id.text_body, o.optString("B"))
+					t.setTextColor(R.id.text_body, p.ink2)
+					t.setViewVisibility(R.id.text_body, if (o.optString("B").isEmpty()) View.GONE else View.VISIBLE)
+					t.setOnClickPendingIntent(R.id.text_row, open(c, ++code, o.optString("R")))
+					v.addView(R.id.rows, t)
+					used++
+				}
+			}
+		} else if (layout == "groups") {
 			val stops = data?.optJSONArray("Stops")
 			if (stops != null) {
 				for (s in 0 until stops.length()) {
@@ -274,7 +311,7 @@ object SpojeWidgets {
 				used++
 			}
 		}
-		val emptyText = if (data == null) c.getString(R.string.w_setup) else if (used == 0) c.getString(R.string.w_none) else ""
+		val emptyText = if (data == null) c.getString(R.string.w_setup) else if (used == 0) data.optString("Empty").ifEmpty { c.getString(R.string.w_none) } else ""
 		v.setTextViewText(R.id.empty, emptyText)
 		v.setTextColor(R.id.empty, p.ink2)
 		v.setViewVisibility(R.id.empty, if (emptyText.isEmpty()) View.GONE else View.VISIBLE)

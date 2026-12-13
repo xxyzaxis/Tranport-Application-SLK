@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.6.0
+
+### New
+- Smarter Android widgets. Every widget has a type you can change at any time: Next bus (a stop and one line, with a big countdown and the next few times), Stop departures, Trip A → B (the next connections between two stops, optionally switching to the return trip after an hour you choose), Nearest stop, Favorite stops and Disruptions.
+- Pick the widget's stop by tapping it on the map, by searching or from your favorites.
+- Your favorite lines and trips are highlighted with a star in every widget.
+- New widget types can now arrive as normal small updates, without installing the app again.
+
 ## v2.5.1
 
 ### New

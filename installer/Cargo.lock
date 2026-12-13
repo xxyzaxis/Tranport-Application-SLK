@@ -3095,7 +3095,7 @@ dependencies = [
 
 [[package]]
 name = "spoje-setup"
-version = "2.5.0"
+version = "2.6.0"
 dependencies = [
  "futures-util",
  "reqwest 0.12.28",
