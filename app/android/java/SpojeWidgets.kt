@@ -117,7 +117,7 @@ object SpojeWidgets {
 		val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 		val pi = PendingIntent.getBroadcast(c, 7002, Intent(c, DeparturesWidget::class.java).setAction(ACTION_LIVE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 		am.cancel(pi)
-		if (on) am.set(AlarmManager.RTC, System.currentTimeMillis() + 60_000, pi)
+		if (on) am.set(AlarmManager.RTC, System.currentTimeMillis() + 30_000, pi)
 	}
 
 	private fun unescape(s: String): String = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
@@ -132,6 +132,19 @@ object SpojeWidgets {
 		body
 	} catch (e: Exception) {
 		null
+	}
+
+	fun kick(c: Context, pending: android.content.BroadcastReceiver.PendingResult) {
+		val app = c.applicationContext
+		Thread {
+			try {
+				fetchLive(app)
+				refreshAll(app)
+			} catch (e: Exception) {
+			} finally {
+				pending.finish()
+			}
+		}.start()
 	}
 
 	fun fetchLive(c: Context) {
@@ -450,10 +463,12 @@ object SpojeWidgets {
 open class SpojeWidgetProvider : AppWidgetProvider() {
 	override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
 		SpojeWidgets.refreshAll(context)
+		SpojeWidgets.kick(context, goAsync())
 	}
 
 	override fun onAppWidgetOptionsChanged(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
 		SpojeWidgets.refreshAll(context)
+		SpojeWidgets.kick(context, goAsync())
 	}
 
 	override fun onDeleted(context: Context, appWidgetIds: IntArray) {
@@ -465,17 +480,7 @@ open class SpojeWidgetProvider : AppWidgetProvider() {
 		super.onReceive(context, intent)
 		if (intent.action == SpojeWidgets.ACTION_TICK) SpojeWidgets.refreshAll(context)
 		if (intent.action == SpojeWidgets.ACTION_LIVE) {
-			val pending = goAsync()
-			val app = context.applicationContext
-			Thread {
-				try {
-					SpojeWidgets.fetchLive(app)
-					SpojeWidgets.refreshAll(app)
-				} catch (e: Exception) {
-				} finally {
-					pending.finish()
-				}
-			}.start()
+			SpojeWidgets.kick(context, goAsync())
 		}
 	}
 }

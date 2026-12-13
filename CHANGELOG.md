@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.7.1
+
+### Improved
+- Widgets check live buses the moment they are added, resized or updated, and then every 30 seconds while the screen is on.
+
 ## v2.7.0
 
 ### Improved
