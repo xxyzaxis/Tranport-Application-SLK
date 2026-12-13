@@ -101,7 +101,7 @@ export function stopHash(ids) {
 	return 'stop/' + encodeURIComponent(ids.join(','));
 }
 
-export function stopsFeed(providerIds) {
+export function stopsFeed(providerIds, { platforms = false } = {}) {
 	if (!providerIds.length) return () => {};
 	let key = '';
 	let ctl = null;
@@ -112,7 +112,7 @@ export function stopsFeed(providerIds) {
 			key = '';
 			return;
 		}
-		const children = zoom() >= 16.3 ? 1 : 0;
+		const children = platforms || zoom() >= 16.3 ? 1 : 0;
 		const k = b.map((x) => x.toFixed(3)).join(',') + children;
 		if (k === key) return;
 		key = k;

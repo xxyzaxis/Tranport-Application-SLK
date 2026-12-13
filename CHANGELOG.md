@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.6.1
+
+### Improved
+- Widget editor: the stop picker matches the rest of the app, and major stations are shown on the map and can be tapped.
+- Tapping one platform on the map picks only that direction. Choosing a line then lists that line's destinations from there, for example 22 → Brodno.
+
 ## v2.6.0
 
 ### New

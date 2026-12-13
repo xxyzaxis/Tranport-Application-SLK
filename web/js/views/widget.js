@@ -6,7 +6,7 @@ import { usableIds } from '../core/catalog.js';
 import { section, topBar, dropdown, searchField, placeRow, badge, empty, skeleton, note } from '../ui/components.js';
 import { listWidgets, saveWidget, widgetName, dayKey, favKey, typeOf, TYPES } from '../core/widgets.js';
 import { on, setStops, focus, whenMap } from '../ui/map.js';
-import { stopsFeed } from './shared.js';
+import { stopsFeed, majorFeed } from './shared.js';
 import { directionLabel } from './stop.js';
 
 const TYPE_ICON = { next: 'timer', departures: 'list', route: 'route', nearby: 'locate', favorites: 'star', alerts: 'alert' };
@@ -33,12 +33,13 @@ export function mount(el, args, ctx) {
 	const body = h('div', null, skeleton(4));
 	patch(el, topBar({ title: t('WidgetEdit'), back: ctx.back }), body);
 
-	const feed = stopsFeed(usableIds(null));
+	const feed = stopsFeed(usableIds(null), { platforms: true });
+	const majors = majorFeed(usableIds(null));
 	on('point', (p) => {
 		if (!w || !p.Stop) return toast(t('WidgetTapStop'));
 		const type = typeOf({ ...w, Config: cfg });
 		if (!['next', 'departures', 'route'].includes(type)) return;
-		pickStop({ Ids: [p.Stop.Id], Name: p.Stop.Name, Lat: p.Lat, Lon: p.Lon });
+		pickStop({ Ids: p.Stop.Ids ?? [p.Stop.Id], Name: p.Stop.Name, Lat: p.Lat, Lon: p.Lon }, p.Stop.Major ? '' : p.Stop.Id);
 		ctx.setSnap?.('half');
 	});
 
@@ -70,7 +71,7 @@ export function mount(el, args, ctx) {
 		}, 220);
 	}
 
-	function pickStop(stop) {
+	function pickStop(stop, platform = '') {
 		field.input.value = '';
 		patch(results);
 		if (cfg.Type === 'route') {
@@ -80,7 +81,8 @@ export function mount(el, args, ctx) {
 			cfg.Stop = stop;
 			cfg.Lines = [];
 			cfg.Line = '';
-			cfg.Platform = '';
+			cfg.Head = '';
+			cfg.Platform = platform;
 			cfg.PlatformLabel = '';
 			info = null;
 			loadInfo();
@@ -98,9 +100,10 @@ export function mount(el, args, ctx) {
 		if (!cfg.Stop || !['next', 'departures'].includes(cfg.Type)) return;
 		const r = await api('/api/timetable', { params: { stops: cfg.Stop.Ids, date: dayKey(0) } }).catch(() => null);
 		const items = r?.Items ?? [];
-		const lines = [...new Map(items.map((d) => [String(d.Line.Name), d.Line])).values()].sort((a, b) => String(a.Name).localeCompare(String(b.Name), undefined, { numeric: true }));
+		const lines = [...new Map(items.filter((d) => !cfg.Platform || d.Stop?.Id === cfg.Platform).map((d) => [String(d.Line.Name), d.Line])).values()].sort((a, b) => String(a.Name).localeCompare(String(b.Name), undefined, { numeric: true }));
 		const stops = [...new Set(items.map((d) => d.Stop?.Id).filter(Boolean))];
 		info = { Lines: lines, Items: items, Platforms: stops.map((sid) => ({ Id: sid, Label: directionLabel(items, sid, sid) })) };
+		if (cfg.Platform) cfg.PlatformLabel = info.Platforms.find((p) => p.Id === cfg.Platform)?.Label ?? '';
 		if (!cfg.Stop.Lat && r?.Stops?.[0]) Object.assign(cfg.Stop, { Lat: r.Stops[0].Lat, Lon: r.Stops[0].Lon });
 		draw();
 	}
@@ -110,10 +113,17 @@ export function mount(el, args, ctx) {
 
 	function stopRow(label, stop, key) {
 		const active = target === key;
-		return h('button', { class: `row ${active ? 'picking' : ''}`, type: 'button', onclick: () => { target = key; ctx.setSnap?.('peek'); toast(t('WidgetTapStop')); draw(); } },
-			icon('pin'),
-			h('div', { class: 'main' }, h('span', { class: 't2' }, label), h('span', { class: 't1' }, stop?.Name ?? t('WidgetPickStop'))),
-			h('span', { class: 'pickmap' }, icon('map', 's'), t('WidgetPickMap')));
+		const choose = () => {
+			target = key;
+			ctx.setSnap?.('peek');
+			toast(t('WidgetTapStop'));
+			draw();
+		};
+		return h('div', { class: `pickfield ${active ? 'on' : ''} ${stop ? '' : 'empty'}`.trim() },
+			h('button', { class: 'pf-main', type: 'button', onclick: () => { target = key; draw(); field.input.focus(); } },
+				icon('pin', 's'),
+				h('span', { class: 'pf-text' }, h('span', { class: 'pf-label' }, label), h('span', { class: 'pf-value' }, stop?.Name ?? t('WidgetPickStop')))),
+			h('button', { class: 'chip', type: 'button', onclick: choose }, icon('map', 's'), t('WidgetPickMap')));
 	}
 
 	function draw() {
@@ -150,20 +160,33 @@ export function mount(el, args, ctx) {
 		}
 		const stopKind = type === 'next' || type === 'departures';
 		patch(linesBox, stopKind && info?.Lines.length ? section(type === 'next' ? t('WidgetLine') : t('Lines'), chips(
-			chip(type === 'next' ? !cfg.Line : !cfg.Lines.length, t('AllLines'), () => { cfg.Line = ''; cfg.Lines = []; draw(); }),
+			chip(type === 'next' ? !cfg.Line : !cfg.Lines.length, t('AllLines'), () => { cfg.Line = ''; cfg.Lines = []; cfg.Head = ''; draw(); }),
 			info.Lines.map((l) => {
 				const n = String(l.Name);
 				const sel = type === 'next' ? cfg.Line === n : cfg.Lines.includes(n);
 				return chip(sel, badge(l), () => {
+					cfg.Head = '';
 					if (type === 'next') cfg.Line = sel ? '' : n;
 					else cfg.Lines = sel ? cfg.Lines.filter((x) => x !== n) : [...cfg.Lines, n];
 					draw();
 				});
 			}))) : null);
-		const platforms = info?.Platforms.filter((p) => type !== 'next' || !cfg.Line || info.Items.some((d) => d.Stop?.Id === p.Id && String(d.Line.Name) === cfg.Line)) ?? [];
-		patch(dirBox, stopKind && platforms.length > 1 ? section(t('Direction'), chips(
-			chip(!cfg.Platform, t('AllDirections'), () => { cfg.Platform = ''; cfg.PlatformLabel = ''; draw(); }),
-			platforms.map((p) => chip(cfg.Platform === p.Id, p.Label, () => { cfg.Platform = p.Id; cfg.PlatformLabel = p.Label; draw(); })))) : null);
+		const chosenLines = type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines;
+		if (chosenLines.length && info) {
+			const counts = new Map();
+			for (const d of info.Items) if (chosenLines.includes(String(d.Line.Name)) && d.Headsign && (!cfg.Platform || d.Stop?.Id === cfg.Platform)) counts.set(d.Headsign, (counts.get(d.Headsign) ?? 0) + 1);
+			const heads = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+			if (cfg.Head && !heads.includes(cfg.Head)) cfg.Head = '';
+			patch(dirBox, heads.length > 1 ? section(t('Direction'), chips(
+				chip(!cfg.Head, t('AllDirections'), () => { cfg.Head = ''; draw(); }),
+				heads.map((n) => chip(cfg.Head === n, `→ ${n}`, () => { cfg.Head = n; draw(); })))) : null);
+		} else {
+			cfg.Head = '';
+			const platforms = info?.Platforms ?? [];
+			patch(dirBox, stopKind && platforms.length > 1 ? section(t('Direction'), chips(
+				chip(!cfg.Platform, t('AllDirections'), () => { cfg.Platform = ''; cfg.PlatformLabel = ''; draw(); }),
+				platforms.map((p) => chip(cfg.Platform === p.Id, p.Label, () => { cfg.Platform = p.Id; cfg.PlatformLabel = p.Label; draw(); })))) : null);
+		}
 		patch(extraBox, type === 'route' ? section(t('WidgetReturn'), h('div', { class: 'sw-row' },
 			h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetReturn'))),
 			dropdown({ label: t('WidgetReturn'), value: cfg.ReturnAt == null || cfg.ReturnAt === '' ? '' : String(cfg.ReturnAt), options: [['', t('WidgetReturnOff')], ...[10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map((n) => [String(n), `${n}:00`])], onChange: (v) => { cfg.ReturnAt = v === '' ? null : Number(v); } }))) : null);
@@ -199,6 +222,7 @@ export function mount(el, args, ctx) {
 		clearTimeout(timer);
 		on('point', null);
 		feed();
+		majors();
 		setStops([]);
 	};
 }

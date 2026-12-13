@@ -746,8 +746,11 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				}
 				if (map.getLayer('vehicles') && map.queryRenderedFeatures(box, { layers: ['vehicles'] }).length) return;
 				const stop = map.getLayer('stops') ? map.queryRenderedFeatures(box, { layers: ['stops'] })[0] : null;
-				const at = stop ? stop.geometry.coordinates : [e.lngLat.lng, e.lngLat.lat];
-				handlers.point({ Lat: at[1], Lon: at[0], Stop: stop ? { Id: stop.properties.id, Name: stop.properties.name } : null });
+				const major = !stop && map.getLayer('major') ? map.queryRenderedFeatures(box, { layers: ['major'] })[0] : null;
+				const hit = stop ?? major;
+				const at = hit ? hit.geometry.coordinates : [e.lngLat.lng, e.lngLat.lat];
+				const ids = hit ? String(hit.properties.id).split(',') : [];
+				handlers.point({ Lat: at[1], Lon: at[0], Stop: hit ? { Id: ids[0], Ids: ids, Name: hit.properties.name, Major: !!major } : null });
 			});
 			const vehicleClick = (e) => {
 				const ft = e.features[0];

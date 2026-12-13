@@ -61,7 +61,7 @@ function entry(d, live, fav) {
 	};
 }
 
-export async function stopItems(ids, { lines = [], only = '', max = 60 } = {}) {
+export async function stopItems(ids, { lines = [], only = '', head = '', max = 60 } = {}) {
 	const params = (date) => ({ params: { stops: ids, date } });
 	const [dep, t0, t1] = await Promise.all([
 		api('/api/departures', { params: { stops: ids, limit: 40, mode: 'dep', window: 3 * 3600 } }).catch(() => null),
@@ -76,7 +76,7 @@ export async function stopItems(ids, { lines = [], only = '', max = 60 } = {}) {
 	const now = nowSec() - 60;
 	const fav = favorites();
 	const items = [...all.values()]
-		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only))
+		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only) && (!head || d.Headsign === head))
 		.map((d) => entry(d, live.get(key(d)), fav))
 		.filter((e) => (e.E || e.S) >= now)
 		.sort((a, b) => (a.E || a.S) - (b.E || b.S))
@@ -166,8 +166,8 @@ async function build(w, force) {
 	const stop = cfg.Stop ?? (favs[0] ? { Ids: favs[0].Ids, Name: favs[0].Name } : null);
 	if (!stop) return { cfg, data: null };
 	const lines = type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines ?? [];
-	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', max: type === 'next' ? 6 : 60 });
-	const sub = [lines.join(', '), cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
+	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', head: cfg.Head ?? '', max: type === 'next' ? 6 : 60 });
+	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
 	const title = cfg.Title || (type === 'next' && cfg.Line ? `${cfg.Line} · ${stop.Name || r.Name}` : stop.Name || r.Name);
 	return { cfg, data: { Layout: type === 'next' || small ? 'big' : 'list', Title: title, Sub: sub, Route: r.Route, Items: r.Items } };
 }
