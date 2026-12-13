@@ -7,8 +7,8 @@ import { LiveTask } from '../core/live.js';
 import { normalize } from '../core/text.js';
 import { hm, nowSec } from '../core/format.js';
 import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor } from '../ui/components.js';
-import { flyTo, fit, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
-import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem } from './shared.js';
+import { focus, fit, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
+import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { bearing, meters } from '../core/motion.js';
 
@@ -35,9 +35,9 @@ function meanAngle(list) {
 
 export function platformInfo(items, stopId, center) {
 	const own = items.filter((d) => d.Stop?.Id === stopId);
-	const at = own.find((d) => Number.isFinite(d.Stop?.Lat));
+	const at = own.find((d) => Number.isFinite(d.Stop?.Lat) && d.Stop.Lat !== 0);
 	const pos = at ? { Lat: at.Stop.Lat, Lon: at.Stop.Lon } : null;
-	const heading = pos ? meanAngle(own.filter((d) => d.Toward).map((d) => bearing(pos, d.Toward))) : null;
+	const heading = pos ? meanAngle(own.filter((d) => d.Toward && d.Toward.Lat !== 0).map((d) => bearing(pos, d.Toward))) : null;
 	const counts = new Map();
 	for (const d of own) {
 		const name = d.Via ?? d.Toward?.Name;
@@ -132,8 +132,21 @@ export function mount(el, args, ctx) {
 	});
 	const ttButton = h('button', { class: 'row', onclick: () => ctx.go(`timetable/${encodeURIComponent(ids.join(','))}`) }, icon('list'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('FullTimetable'))), icon('chev', 's'));
 	const notes = h('div');
+	const favBox = h('div');
 	const list = h('div', null, skeleton(6));
-	patch(el, top, sub, chips, seg, filterBar, notes, list, ttButton);
+	patch(el, top, sub, chips, seg, filterBar, notes, favBox, list, ttButton);
+
+	const favLine = (d) => store.Get('favorites').Lines.find((l) => l.Provider === d.Provider && l.Id === d.Line?.Id) ?? null;
+	const isFav = (d) => !!(favLine(d) || favoriteTrip(d.Provider, d.Trip));
+	function unfavorite(d) {
+		const line = favLine(d);
+		if (line) store.Update('favorites', (x) => { x.Lines = x.Lines.filter((l) => !(l.Provider === line.Provider && l.Id === line.Id)); });
+		const trip = favoriteTrip(d.Provider, d.Trip);
+		if (trip) toggleFavoriteTrip({ Provider: trip.Provider, TripId: tripIdOf(d.Trip) });
+		toast(t('Removed'));
+		draw();
+	}
+	const row = (d) => departureRow(d, () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`), { showStop: false, showOperator: providerIds.length > 1, fav: isFav(d) ? () => unfavorite(d) : null });
 
 	function visible(items) {
 		let out = only ? items.filter((d) => d.Stop?.Id === only) : items;
@@ -176,7 +189,9 @@ export function mount(el, args, ctx) {
 		if (!last) return;
 		drawChips(last.Items);
 		const items = visible(last.Items);
-		patch(list, items.length ? items.map((d) => departureRow(d, () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`), { showStop: false, showOperator: providerIds.length > 1 })) : empty(t('NoDepartures'), 'clock'));
+		const favs = items.filter(isFav).slice(0, 3);
+		patch(favBox, favs.length && favs.length < items.length ? h('div', { class: 'favnext' }, h('div', { class: 'lbl' }, icon('star', 's'), h('span', null, t('FavComing'))), favs.map(row)) : null);
+		patch(list, items.length ? items.map(row) : empty(t('NoDepartures'), 'clock'));
 		vehicles.Now();
 	}
 
@@ -187,7 +202,8 @@ export function mount(el, args, ctx) {
 		title.textContent = s.Name;
 		const fetched = Math.max(0, ...(r.Realtime ?? []).map((x) => x.FetchedAt ?? 0));
 		const status = offline ? h('span', { class: 'pill' }, icon('offline', 's'), t('Offline')) : r.Realtime?.length ? h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live'), fetched ? [' · ', since(fetched)] : null) : h('span', { class: 'pill' }, t('Scheduled'));
-		patch(sub, ...modeIcons(place.Modes), status);
+		const lost = r.Stops.every((x) => !x.Lat && !x.Lon);
+		patch(sub, ...modeIcons(place.Modes), status, lost ? h('span', { class: 'pill', title: t('NoLocationSub') }, icon('pin', 's'), t('NoLocation')) : null);
 	}
 
 	async function offlineTimetable(signal) {
@@ -251,7 +267,7 @@ export function mount(el, args, ctx) {
 		if (s && first) {
 			first = false;
 			if (!platforms.some((p) => p.Pos)) setStops(r.Stops.map((x) => ({ Id: x.Id, Name: x.Name, Lat: x.Lat, Lon: x.Lon, Sel: true })));
-			whenMap().then(() => flyTo(s.Lat, s.Lon, 17));
+			whenMap().then(() => focus(s.Lat, s.Lon, 17));
 		}
 		filterBar.classList.toggle('hide', r.Items.length < 15);
 		patch(notes, offline ? note(t('OfflineTimetable')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);

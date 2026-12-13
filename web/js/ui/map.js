@@ -900,10 +900,17 @@ function controls() {
 }
 
 export function flyTo(lat, lon, z) {
+	if (!located({ Lat: lat, Lon: lon })) return;
 	map?.easeTo({ center: [lon, lat], zoom: z ?? Math.max(map.getZoom(), 14), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 });
 }
 
+export function focus(lat, lon, z) {
+	if (!map || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
+	flyTo(lat, lon, Math.max(map.getZoom(), z));
+}
+
 export function fit(points, maxZoom = 15) {
+	points = points.filter(([la, lo]) => Number.isFinite(la) && Number.isFinite(lo) && !(la === 0 && lo === 0));
 	if (!map || !points.length) return;
 	let s = 90, w = 180, n = -90, e = -180;
 	for (const [la, lo] of points) {
@@ -912,8 +919,10 @@ export function fit(points, maxZoom = 15) {
 	map.fitBounds([[w, s], [e, n]], { padding: 50, maxZoom, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 });
 }
 
+const located = (x) => Number.isFinite(x?.Lat) && Number.isFinite(x?.Lon) && !(x.Lat === 0 && x.Lon === 0);
+
 export function setStops(list) {
-	data.stops = list;
+	data.stops = list.filter(located);
 	push();
 }
 
@@ -923,7 +932,7 @@ export function setAlerts(list) {
 }
 
 export function setMajor(list) {
-	data.major = list;
+	data.major = list.filter(located);
 	push();
 }
 

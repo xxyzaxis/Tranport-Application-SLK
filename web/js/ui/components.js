@@ -145,8 +145,10 @@ function operatorName(d) {
 	return (getCatalog()?.Providers ?? []).find((p) => p.Id === d.Provider)?.Short ?? '';
 }
 
-export function departureRow(d, onClick, { showStop = false, showOperator = false } = {}) {
-	return h('button', { class: 'row dep', onclick: onClick },
+export function departureRow(d, onClick, { showStop = false, showOperator = false, fav = null } = {}) {
+	const star = fav ? h('span', { class: 'favbtn', role: 'button', tabindex: '0', title: t('Removed'), 'aria-label': t('Favorites'), onclick: (e) => { e.stopPropagation(); fav(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); fav(); } } }, icon('star', 's')) : null;
+	return h('button', { class: `row dep ${fav ? 'isfav' : ''}`.trim(), onclick: onClick },
+		star,
 		badge(d.Line, 'big'),
 		h('div', { class: 'main' },
 			h('span', { class: 't1' }, d.Headsign || ''),

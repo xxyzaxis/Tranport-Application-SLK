@@ -385,7 +385,8 @@ button.note:hover{filter:brightness(.98)}
 .fcard .fe{font-size:12px;color:var(--ink3)}
 
 .tt-hour{display:grid;grid-template-columns:40px minmax(0,1fr);gap:var(--s3);padding:var(--s2) 0;border-bottom:1px solid var(--line)}
-.tt-hour>b{font-size:var(--fs-lg);text-align:right;font-variant-numeric:tabular-nums}
+.tt12 .tt-hour{grid-template-columns:60px minmax(0,1fr)}
+.tt-hour>b{font-size:var(--fs-lg);white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
 .tt-hour.now>b{color:var(--acc)}
 .tt-mins{display:flex;flex-wrap:wrap;gap:var(--s1) 6px}
 .tt-mins button{display:inline-flex;align-items:center;gap:var(--s1);padding:3px var(--s2);border-radius:var(--r-sm);background:var(--bg2);font-size:14px;font-variant-numeric:tabular-nums;transition:background var(--t-fast)}
@@ -510,3 +511,10 @@ button.note:hover{filter:brightness(.98)}
 html.offline .live-only{display:none!important}
 html.large #view,html.large .modal>div,html.large .vcard{zoom:1.15}
 .mpop-s{font-size:12.5px;color:var(--ink2);max-width:240px;margin-top:2px}
+.row.dep.isfav{background:color-mix(in srgb,var(--fav) 13%,transparent);box-shadow:inset 3px 0 var(--fav);border-radius:var(--r-sm)}
+.favbtn{display:grid;place-items:center;width:28px;height:28px;margin:0 -4px 0 -6px;border-radius:50%;color:var(--fav);flex:none}
+.favbtn svg{fill:currentColor}
+.favbtn:hover{background:color-mix(in srgb,var(--fav) 20%,transparent)}
+.favnext{margin-bottom:var(--s2)}
+.favnext .lbl{display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600;color:var(--ink2);margin:var(--s1) 0}
+.favnext .lbl svg{color:var(--fav);fill:var(--fav)}

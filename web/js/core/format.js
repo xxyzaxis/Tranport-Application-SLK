@@ -7,7 +7,13 @@ export function nowSec() {
 
 export function hm(sec) {
 	if (!sec) return '';
-	return new Date(sec * 1000).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Bratislava' });
+	const h12 = store.Get('settings').Clock === '12';
+	return new Date(sec * 1000).toLocaleTimeString(h12 ? 'en-US' : locale(), { hour: h12 ? 'numeric' : '2-digit', minute: '2-digit', hourCycle: h12 ? 'h12' : 'h23', timeZone: 'Europe/Bratislava' });
+}
+
+export function hourLabel(hr) {
+	if (store.Get('settings').Clock !== '12') return String(hr);
+	return `${hr % 12 || 12} ${hr < 12 ? 'AM' : 'PM'}`;
 }
 
 export function dayLabel(sec) {

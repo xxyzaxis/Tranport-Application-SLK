@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.4.3
+
+### New
+- 12-hour or 24-hour clock: choose it in Settings → Display.
+- Search finds lines, SAD connections and trains from every tab: type a line number, a train number such as "Os 7550" or a train name such as "Tatran".
+- Favorite lines and trips stand out at a stop: their departures are highlighted with a star, pinned at the top, and one tap on the star removes the favorite.
+
+### Fixed
+- No more duplicate stops: a station is no longer drawn on top of its own platforms, and tapping a stop opens exactly that stop.
+- The map keeps your zoom when you close a stop or vehicle or go back.
+- SAD stops whose operator published no position are no longer placed in Africa. They show "Location unknown" and stay off the map; stops with the same name elsewhere in the data share its position.
+
 ## v2.4.2
 
 ### Improved

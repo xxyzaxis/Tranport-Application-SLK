@@ -5,7 +5,7 @@ import { store } from '../core/store.js';
 import { LiveTask } from '../core/live.js';
 import { hm, nowSec, delayText, ago, dayLabel, until } from '../core/format.js';
 import { badge, skeleton, empty, iconButton, note, since, tip, lineTip } from '../ui/components.js';
-import { setRoute, setSelected, fit, flyTo, on, whenMap, vehicleColor } from '../ui/map.js';
+import { setRoute, setSelected, fit, focus, on, whenMap, vehicleColor } from '../ui/map.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { stopHash, mapFeed, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { usableIds, provider } from '../core/catalog.js';
@@ -203,7 +203,7 @@ export function mount(el, args, ctx) {
 		setSelected(v ? { Key: `${prov}|${ref}`, Lat: v.Lat, Lon: v.Lon, Kind: v.Kind, Mode: tr.Line.Mode, Label: tr.Line.Name, Ts: v.Ts ?? data.Time, Heading: heading, Card: card } : null);
 		if (!fitted) {
 			fitted = true;
-			whenMap().then(() => (v ? flyTo(v.Lat, v.Lon, 14) : fit(tr.Shape?.length ? tr.Shape : tr.Stops.map((s) => [s.Lat, s.Lon]), 15)));
+			whenMap().then(() => (v ? focus(v.Lat, v.Lon, 14) : fit(tr.Shape?.length ? tr.Shape : tr.Stops.map((s) => [s.Lat, s.Lon]), 15)));
 		}
 	}
 

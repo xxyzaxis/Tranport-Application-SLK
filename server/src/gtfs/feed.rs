@@ -212,6 +212,41 @@ impl GtfsFeed {
 			}
 		}
 		self.stop_norm = self.stop_names.iter().map(|n| normalize(n)).collect();
+		self.fix_positions();
+	}
+
+	pub fn located(&self, s: usize) -> bool {
+		self.stop_lat[s] != 0.0 || self.stop_lon[s] != 0.0
+	}
+
+	pub fn center(&self, stops: impl Iterator<Item = usize>) -> (f64, f64) {
+		let (mut la, mut lo, mut n) = (0.0, 0.0, 0.0);
+		for s in stops.filter(|&s| self.located(s)) {
+			la += self.stop_lat[s];
+			lo += self.stop_lon[s];
+			n += 1.0;
+		}
+		if n == 0.0 { (0.0, 0.0) } else { (la / n, lo / n) }
+	}
+
+	fn fix_positions(&mut self) {
+		let ok = |la: f64, lo: f64| (40.0..60.0).contains(&la) && (5.0..35.0).contains(&lo);
+		let mut known: HashMap<String, (f64, f64)> = HashMap::new();
+		for i in 0..self.stop_ids.len() {
+			if ok(self.stop_lat[i], self.stop_lon[i]) {
+				known.entry(self.stop_norm[i].clone()).or_insert((self.stop_lat[i], self.stop_lon[i]));
+			}
+		}
+		for i in 0..self.stop_ids.len() {
+			if ok(self.stop_lat[i], self.stop_lon[i]) {
+				continue;
+			}
+			let p = self.stop_parent[i];
+			let from_parent = (p >= 0).then(|| (self.stop_lat[p as usize], self.stop_lon[p as usize])).filter(|&(a, b)| ok(a, b));
+			let (la, lo) = from_parent.or_else(|| known.get(&self.stop_norm[i]).copied()).unwrap_or((0.0, 0.0));
+			self.stop_lat[i] = la;
+			self.stop_lon[i] = lo;
+		}
 	}
 
 	fn parse_routes(&mut self, b: &[u8]) {

@@ -57,6 +57,7 @@ export function mount(el, args, ctx) {
 			)),
 			section(t('Display'), h('div', null,
 				selRow(t('TimeFormat'), s.TimeFormat, [['relative', t('TimeRelative')], ['clock', t('TimeClock')]], (v) => store.Update('settings', (x) => { x.TimeFormat = v; })),
+				selRow(t('ClockFormat'), s.Clock ?? '24', [['24', t('Clock24')], ['12', t('Clock12')]], (v) => store.Update('settings', (x) => { x.Clock = v; })),
 				selRow(t('StartScreen'), s.StartTab, [['city', t('City')], ['trains', t('Trains')], ['sad', t('SAD')], ['planner', t('Planner')]], (v) => store.Update('settings', (x) => { x.StartTab = v; })),
 				selRow(t('TextSize'), s.TextSize, [['normal', t('TextNormal')], ['large', t('TextLarge')]], (v) => store.Update('settings', (x) => { x.TextSize = v; })),
 			)),

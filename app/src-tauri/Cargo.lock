@@ -4054,7 +4054,7 @@ dependencies = [
 
 [[package]]
 name = "spoje"
-version = "2.4.0"
+version = "2.4.3"
 dependencies = [
  "axum",
  "include_dir",

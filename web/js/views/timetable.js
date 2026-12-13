@@ -1,9 +1,9 @@
 import { h, patch } from '../core/dom.js';
 import { t, locale } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
-import { nowSec } from '../core/format.js';
+import { nowSec, hourLabel } from '../core/format.js';
 import { badge, skeleton, empty, iconButton, note, staleNote } from '../ui/components.js';
-import { flyTo, setStops, whenMap } from '../ui/map.js';
+import { focus, setStops, whenMap } from '../ui/map.js';
 import { todayKey, directionLabel } from './stop.js';
 
 function parts(sec) {
@@ -61,8 +61,9 @@ export function mount(el, args, ctx) {
 			hours.get(hr).push({ d, mm });
 		}
 		const showBadge = !lineFilter && names.length > 1;
+		body.classList.toggle('tt12', hourLabel(13) !== '13');
 		patch(body, staleNote(data), moved ? note(t('NoServiceThatDay', { day: dayName(moved.From) }), t('ShowingDay', { day: dayName(day) }), 'warn') : null, [...hours.entries()].sort((a, b) => a[0] - b[0]).map(([hr, list]) => h('div', { class: `tt-hour ${day === 0 && hr === nowHour ? 'now' : ''}`.trim() },
-			h('b', null, String(hr)),
+			h('b', null, hourLabel(hr)),
 			h('div', { class: 'tt-mins' }, list.map(({ d, mm }) => h('button', { class: day === 0 && d.Time < now ? 'gone' : '', title: d.Headsign, onclick: () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`) }, showBadge ? badge(d.Line) : null, h('span', null, mm)))),
 		)));
 		if (day === 0) body.querySelector('.tt-hour.now')?.scrollIntoView({ block: 'center' });
@@ -94,7 +95,7 @@ export function mount(el, args, ctx) {
 			if (s) {
 				title.textContent = `${s.Name}`;
 				setStops(data.Stops.map((x) => ({ Id: x.Id, Name: x.Name, Lat: x.Lat, Lon: x.Lon })));
-				whenMap().then(() => flyTo(s.Lat, s.Lon, 16));
+				whenMap().then(() => focus(s.Lat, s.Lon, 16));
 			}
 			draw();
 		} catch (e) {

@@ -1586,7 +1586,7 @@ dependencies = [
 
 [[package]]
 name = "spoje-engine"
-version = "2.4.0"
+version = "2.4.3"
 dependencies = [
  "js-sys",
  "slovak-transit",

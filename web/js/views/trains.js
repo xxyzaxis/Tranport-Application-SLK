@@ -11,6 +11,8 @@ import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { stopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 import { statusNotes } from './home.js';
 
+let framedOnce = false;
+
 export function mount(el, args, ctx) {
 	const providers = usableIds('rail');
 	const field = searchField({ placeholder: t('SearchStation'), label: t('SearchStation'), onInput: () => onSearch() });
@@ -44,7 +46,7 @@ export function mount(el, args, ctx) {
 				const numeric = /\d/.test(q);
 				const [st, tr] = await Promise.all([
 					numeric ? { Places: [] } : api('/api/stops/search', { signal: ctl.signal, params: { q, providers } }),
-					numeric ? api('/api/trips/search', { signal: ctl.signal, params: { q, providers } }) : { Trips: [] },
+					numeric || q.length >= 3 ? api('/api/trips/search', { signal: ctl.signal, params: { q, providers } }).catch(() => ({ Trips: [] })) : { Trips: [] },
 				]);
 				body.classList.add('hide');
 				patch(results,
@@ -110,10 +112,11 @@ export function mount(el, args, ctx) {
 	});
 
 	const feed = mapFeed(providers, { liveOnly: true });
-	whenMap().then(() => {
+	if (!framedOnce) whenMap().then(() => {
 		const p = lastPosition();
 		if (p) flyTo(p.Lat, p.Lon, 9);
 	});
+	framedOnce = true;
 	on('stop', (id) => ctx.go(stopHash([id])));
 	on('vehicle', (id) => {
 		if (!id) return;

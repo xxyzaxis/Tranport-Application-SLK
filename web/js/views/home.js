@@ -5,7 +5,8 @@ import { store } from '../core/store.js';
 import { city, enabled, usable, usableIds, provider, getCatalog } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { lastPosition, requestPosition, watchPosition, permissionState } from '../core/location.js';
-import { dateLabel, nowSec } from '../core/format.js';
+import { dateLabel, nowSec, hm } from '../core/format.js';
+import { normalize } from '../core/text.js';
 import { placeRow, section, skeleton, empty, note, staleNote, topBar, badge, ticketButtons, newsItems, searchField, favCard, alertCard } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { stopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
@@ -22,6 +23,8 @@ export function statusNotes(providers) {
 	}
 	return out;
 }
+
+const framed = new Set();
 
 export function mount(el, args, ctx) {
 	const category = ctx.Name === 'sad' ? 'regional' : 'city';
@@ -87,12 +90,28 @@ export function mount(el, args, ctx) {
 			searchCtl = new AbortController();
 			const pos = lastPosition();
 			try {
-				const r = await api('/api/stops/search', { signal: searchCtl.signal, params: { q, providers: scope(), lat: pos?.Lat?.toFixed(4), lon: pos?.Lon?.toFixed(4) } });
+				const digits = /\d/.test(q);
+				const tripScope = [...new Set([...(category === 'regional' ? scope() : []), ...usableIds('rail')])];
+				const [r, tr, ln] = await Promise.all([
+					api('/api/stops/search', { signal: searchCtl.signal, params: { q, providers: scope(), lat: pos?.Lat?.toFixed(4), lon: pos?.Lon?.toFixed(4) } }),
+					tripScope.length && (digits || q.length >= 4) ? api('/api/trips/search', { signal: searchCtl.signal, params: { q, providers: tripScope } }).catch(() => ({ Trips: [] })) : { Trips: [] },
+					scope().length ? api('/api/lines', { ttl: 600000, params: { providers: scope() } }).catch(() => ({ Lines: [] })) : { Lines: [] },
+				]);
 				body.classList.add('hide');
+				const nq = normalize(q).replace(/\s+/g, '');
+				const lines = (ln.Lines ?? []).filter((l) => {
+					const name = normalize(String(l.Name)).replace(/\s+/g, '');
+					return digits ? name === nq || (nq.length >= 3 && name.startsWith(nq)) : nq.length >= 3 && normalize(`${l.Destinations.join(' ')} ${l.Long}`).replace(/\s+/g, '').includes(nq);
+				}).slice(0, 8);
+				const lineRows = lines.map((l) => h('button', { class: 'row', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l, 'big'), h('div', { class: 'main' }, h('span', { class: 't1' }, l.Destinations.join(' ↔ ') || l.Long), h('span', { class: 't2' }, provider(l.Provider)?.Short ?? '')), icon('chev', 's')));
+				const tripRows = tr.Trips.slice(0, 10).map((x) => h('button', { class: 'row', onclick: () => ctx.go(`trip/${x.Provider}/${encodeURIComponent(x.Trip)}`) }, badge(x.Line, 'big'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${x.From} → ${x.Headsign}`), h('span', { class: 't2' }, `${hm(x.Departure)} – ${hm(x.Arrival)}${x.Number && !String(x.Line.Name).includes(x.Number) ? ` · ${t('TrainNo')} ${x.Number}` : ''}`)), icon('chev', 's')));
 				const stations = r.Places.filter((p) => p.Modes?.includes('train'));
 				const stops = r.Places.filter((p) => !p.Modes?.includes('train'));
 				const rows = (list) => h('div', null, list.map((p) => placeRow(p, () => openPlace(p), { departures: false, query: q })));
-				patch(results, r.Places.length ? [stops.length ? section(t('StopsTitle'), rows(stops)) : null, stations.length ? section(t('Rail'), rows(stations)) : null] : empty(t('NoResults'), 'search'));
+				const any = r.Places.length || lineRows.length || tripRows.length;
+				const found = [lineRows.length ? section(t('Lines'), h('div', null, lineRows)) : null, tripRows.length ? section(t('Connections'), h('div', null, tripRows)) : null];
+				const places = [stops.length ? section(t('StopsTitle'), rows(stops)) : null, stations.length ? section(t('Rail'), rows(stations)) : null];
+				patch(results, any ? (digits ? [...found, ...places] : [...places, ...found]) : empty(t('NoResults'), 'search'));
 			} catch (e) {
 				if (!isAbort(e)) patch(results, empty(t('Error'), 'alert'));
 			}
@@ -154,7 +173,8 @@ export function mount(el, args, ctx) {
 		}, { interval: 30 });
 		if (pos) {
 			setMe(pos);
-			whenMap().then(() => flyTo(pos.Lat, pos.Lon, 15));
+			if (!framed.has(category)) whenMap().then(() => flyTo(pos.Lat, pos.Lon, 15));
+			framed.add(category);
 		}
 		stopWatch?.();
 		stopWatch = watchPosition((p, moved) => {
@@ -180,7 +200,10 @@ export function mount(el, args, ctx) {
 		else if (st !== 'denied') askNearby();
 	});
 
-	if (!lastPosition() && c) whenMap().then(() => flyTo(c.Lat, c.Lon, 13));
+	if (!lastPosition() && c && !framed.has(category)) {
+		framed.add(category);
+		whenMap().then(() => flyTo(c.Lat, c.Lon, 13));
+	}
 
 	let feedStop = mapFeed(scope(), { category: null });
 	on('stop', (id) => ctx.go(stopHash([id])));

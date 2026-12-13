@@ -845,9 +845,7 @@ impl Provider {
 		Ok(groups
 			.into_iter()
 			.map(|g| {
-				let n = g.stops.len() as f64;
-				let lat = g.stops.iter().map(|&s| f.stop_lat[s as usize]).sum::<f64>() / n;
-				let lon = g.stops.iter().map(|&s| f.stop_lon[s as usize]).sum::<f64>() / n;
+				let (lat, lon) = f.center(g.stops.iter().map(|&s| s as usize));
 				let modes = sorted_dedup(g.routes.iter().map(|&r| mode_of(f.route_type[r as usize])).collect());
 				json!({ "Name": g.name, "Lat": lat, "Lon": lon, "Ids": g.stops.iter().map(|&s| format!("{}:{}", self.def.id, f.stop_ids[s as usize])).collect::<Vec<_>>(), "Modes": modes, "Lines": g.routes.len(), "Provider": self.def.id })
 			})
@@ -859,7 +857,10 @@ impl Provider {
 		let mut seen = HashSet::new();
 		let mut out = vec![];
 		for si in f.grid.in_box(&f.stop_lat, &f.stop_lon, s, w, n, e, limit * 3) {
-			if !f.stop_served[si as usize] {
+			if !f.stop_served[si as usize] || !f.located(si as usize) {
+				continue;
+			}
+			if children && f.stop_type[si as usize] == 1 && f.stop_children.contains_key(&si) {
 				continue;
 			}
 			let ps = if children { si } else { self.public_stop(&f, si) };
@@ -1366,9 +1367,7 @@ impl Provider {
 			if members.is_empty() {
 				continue;
 			}
-			let n = members.len() as f64;
-			let lat = members.iter().map(|&s| f.stop_lat[s]).sum::<f64>() / n;
-			let lon = members.iter().map(|&s| f.stop_lon[s]).sum::<f64>() / n;
+			let (lat, lon) = f.center(members.iter().copied());
 			out.push(json!({ "Name": name, "Lat": lat, "Lon": lon, "Ids": members.iter().map(|&s| format!("{}:{}", self.def.id, f.stop_ids[s])).collect::<Vec<_>>() }));
 		}
 		out
@@ -1528,7 +1527,11 @@ impl Provider {
 			let a: String = normalize(&f.trip_short[ti]).chars().filter(|c| !c.is_whitespace()).collect();
 			let b: String = normalize(&f.route_short[ri]).chars().filter(|c| !c.is_whitespace()).collect();
 			let digits: String = b.chars().filter(|c| c.is_ascii_digit()).collect();
-			let hit = a == nq || b == nq || (b.ends_with(&nq) && numeric && digits == nq) || (b.starts_with(&nq) && nq.len() >= 3);
+			let named = !numeric && nq.len() >= 3 && self.def.rail && {
+				let long: String = normalize(&f.route_long[ri]).chars().filter(|c| !c.is_whitespace()).collect();
+				!long.is_empty() && !long.chars().all(|c| c.is_ascii_digit()) && long.starts_with(&nq)
+			};
+			let hit = a == nq || b == nq || (b.ends_with(&nq) && numeric && digits == nq) || (b.starts_with(&nq) && nq.len() >= 3) || named;
 			if !hit {
 				continue;
 			}
