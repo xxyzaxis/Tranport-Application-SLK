@@ -1,7 +1,7 @@
 import { h, icon, patch, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { topBar, section, note } from '../ui/components.js';
-import { createSync, joinSync, stopSync, syncState, formatCode, syncLink, parseCode } from '../core/sync.js';
+import { createSync, joinSync, stopSync, syncState, formatCode, syncLink, parseCode, setPassword } from '../core/sync.js';
 
 let qrLib = null;
 
@@ -36,16 +36,19 @@ export function mount(el, args, ctx) {
 		stream = null;
 	};
 
-	const join = async (value) => {
+	let rekeying = false;
+	let typed = args[0] && !args[0].includes('~') ? formatCode(parseCode(args[0]).Code) : '';
+	let typedPw = '';
+	const join = async (value, password = '') => {
 		if (busy) return;
 		busy = true;
 		try {
-			await joinSync(value);
+			await joinSync(value, password);
 			toast(t('SyncOn'));
 			stopScan();
 			ctx.go('sync', { replace: true });
 		} catch (e) {
-			toast(e.message === 'not-found' ? t('SyncBad') : e.message === 'protected' ? t('SyncNeedsLink') : e.message === 'taken' ? t('SyncTaken') : t('SyncFail'));
+			toast(e.message === 'not-found' ? t('SyncBad') : e.message === 'protected' ? t('SyncNeedsPw') : e.message === 'taken' ? t('SyncTaken') : t('SyncFail'));
 		} finally {
 			busy = false;
 			draw();
@@ -74,30 +77,38 @@ export function mount(el, args, ctx) {
 		if (st?.Code) {
 			const qr = h('div', { class: 'sync-qr', 'aria-label': 'QR' });
 			qrInto(qr, syncLink(st.Code, st.Key));
+			const wordy = st.Key && /^[a-z0-9]+(-[a-z0-9]+){2,}$/.test(st.Key);
+			if (st.Key && !wordy && !rekeying) {
+				rekeying = true;
+				setPassword().then(draw, () => {});
+			}
 			patch(el,
 				topBar({ title: t('Sync'), back: ctx.back }),
 				section(t('SyncCode'), h('div', { class: 'sync-box' },
 					h('div', { class: 'sync-code', 'aria-label': t('SyncCode') }, formatCode(st.Code)),
+					wordy ? h('div', { class: 'sync-pass' }, h('span', null, t('SyncPassword')), h('b', null, st.Key), h('button', { class: 'chip', type: 'button', onclick: () => navigator.clipboard?.writeText(st.Key).then(() => toast(t('Copied'))) }, icon('copy', 's'))) : null,
 					qr,
 					h('div', { class: 'sync-actions' },
 						h('button', { class: 'btn', onclick: () => navigator.clipboard?.writeText(st.Key ? syncLink(st.Code, st.Key) : formatCode(st.Code)).then(() => toast(t('Copied'))) }, icon('copy'), t('Copy')),
 						h('button', { class: 'btn', onclick: () => { stopSync(); draw(); } }, t('SyncStop')),
 					),
 				)),
-				st.Key ? note(t('SyncProtected')) : null,
+				st.Key ? note(t('SyncProtectedPw')) : null,
 				note(t('SyncOn'), t('SyncWarn'), 'warn'),
 			);
 			return;
 		}
-		const input = h('input', { class: 'sync-input', type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('SyncExample', { code: 'modry-vlak-tichy-kos-27' }), 'aria-label': t('SyncEnter'), value: args[0] && !args[0].includes('~') ? formatCode(parseCode(args[0]).Code) : '' });
+		const input = h('input', { class: 'sync-input', type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('SyncExample', { code: 'modry-vlak-tichy-kos-27' }), 'aria-label': t('SyncEnter'), value: typed, oninput: (e) => { typed = e.target.value; } });
+		const pass = h('input', { class: 'sync-input', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('SyncPasswordHint'), 'aria-label': t('SyncPassword'), value: typedPw, oninput: (e) => { typedPw = e.target.value; } });
 		const camBox = h('div');
 		patch(el,
 			topBar({ title: t('Sync'), back: ctx.back }),
 			h('p', { class: 'muted', style: { margin: '0 0 12px' } }, t('SyncSub')),
 			section(t('SyncUse'), h('div', { class: 'sync-box' },
 				input,
+				pass,
 				h('div', { class: 'sync-actions' },
-					h('button', { class: 'btn w', disabled: busy ? true : null, onclick: () => join(input.value) }, t('Continue')),
+					h('button', { class: 'btn w', disabled: busy ? true : null, onclick: () => join(input.value, pass.value) }, t('Continue')),
 					'BarcodeDetector' in window && navigator.mediaDevices ? h('button', { class: 'btn', onclick: () => scan(camBox) }, t('SyncScan')) : null,
 				),
 				camBox,

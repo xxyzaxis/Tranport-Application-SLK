@@ -78,7 +78,7 @@ function connect() {
 		if (ws !== sock) return;
 		ws = null;
 		code = '';
-		retry = Math.min(retry + 1, 6);
+		retry = Math.min(retry + 1, 3);
 		timer = setTimeout(connect, 1000 * 2 ** retry);
 	};
 }

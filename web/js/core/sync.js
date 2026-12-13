@@ -139,8 +139,9 @@ export async function createSync() {
 	return code;
 }
 
-export async function joinSync(input) {
+export async function joinSync(input, password = '') {
 	const p = parseCode(input);
+	if (password && !p.Key) p.Key = password.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 	if (!p.Code) throw new Error('not-found');
 	if (p.Claim) {
 		const before = syncState();
@@ -163,6 +164,23 @@ export async function joinSync(input) {
 
 export function receive(remote) {
 	if ((remote?.At ?? 0) > (syncState()?.At ?? 0)) apply(remote);
+}
+
+export function wordKey() {
+	const r = crypto.getRandomValues(new Uint32Array(4));
+	return [...r.slice(0, 3)].map((x) => WORDS[x % WORDS.length]).join('-') + '-' + (10 + (r[3] % 90));
+}
+
+export async function setPassword() {
+	const st = syncState();
+	if (!st?.Key) return '';
+	const NewKey = wordKey();
+	const At = Date.now();
+	const res = await call(st.Code, 'PUT', { At, Data: snapshot(), NewKey });
+	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	const saved = await res.json();
+	store.Set('sync', { ...syncState(), At, Key: saved.Key ?? NewKey });
+	return saved.Key ?? NewKey;
 }
 
 export function stopSync() {

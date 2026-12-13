@@ -539,3 +539,6 @@ html.large #view,html.large .modal>div,html.large .vcard{zoom:1.15}
 .pickfield.empty .pf-value{font-weight:400;color:var(--ink3)}
 .pickfield .chip{background:var(--surface);border-color:var(--line)}
 .pickfield.on .chip{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.sync-pass{display:flex;align-items:center;gap:var(--s2);justify-content:center;font-size:var(--fs-md);margin:var(--s2) 0}
+.sync-pass span{color:var(--ink3)}
+.sync-pass b{font-family:ui-monospace,monospace;letter-spacing:.02em}

@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.8.3
+
+### Improved
+- Protected sync codes have a password made of words. Settings → Sync on a device that uses the code shows it; on another device type the code and the password.
+- The sync screen keeps what you typed after an error.
+- Mirroring connects right away on a newly linked device.
+
 ## v2.8.2
 
 ### Fixed

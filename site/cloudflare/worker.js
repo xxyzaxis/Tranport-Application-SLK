@@ -115,6 +115,7 @@ async function sync(req, u, env) {
 		if (body.Create && current) return json({ Error: 'exists' }, 409);
 		if (!body.Create && !current) return json({ Error: 'not-found' }, 404);
 		let newKey = current?.Key ?? '';
+		if (current?.Key && typeof body.NewKey === 'string' && /^[a-z0-9]{2,20}(-[a-z0-9]{1,20}){2,5}$/.test(body.NewKey)) newKey = body.NewKey;
 		if (body.Create && RESERVED.has(code)) {
 			if (!env.CLAIM_KEY || !same(req.headers.get('x-claim') ?? '', env.CLAIM_KEY)) return json({ Error: 'protected' }, 403);
 			newKey = randomKey();
@@ -122,7 +123,7 @@ async function sync(req, u, env) {
 		if (current && current.At > body.At) return json(pub(current), 409);
 		const saved = { At: body.At, Data: body.Data, ...(newKey ? { Key: newKey } : {}) };
 		await store.put(code, JSON.stringify(saved));
-		return json(body.Create && newKey ? { ...pub(saved), Key: newKey } : pub(saved));
+		return json((body.Create || body.NewKey) && newKey ? { ...pub(saved), Key: newKey } : pub(saved));
 	}
 	if (req.method === 'DELETE') {
 		await store.delete(code);
@@ -164,8 +165,8 @@ async function live(req, u, env) {
 	if (!code) return new Response('bad code', { status: 400 });
 	if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
 	const current = await env.SYNC.get(code, 'json');
-	if (!current) return new Response('not found', { status: 404 });
-	if (current.Key && !same(u.searchParams.get('key') ?? '', current.Key)) return new Response('protected', { status: 403 });
+	if (!current && RESERVED.has(code)) return new Response('not ready', { status: 404 });
+	if (current?.Key && !same(u.searchParams.get('key') ?? '', current.Key)) return new Response('protected', { status: 403 });
 	return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
 }
 
