@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.8.0
+
+### Improved
+- Windows: one file. Spoje-Windows.exe installs itself on first start (with the icon matching your light or dark theme, shortcuts and an uninstall entry) and opens. No separate installer download.
+- Android: a smaller app. The app downloads its screens on first start instead of carrying a second copy inside the APK.
+- Widgets check live buses the moment they are added, resized or updated, and then every 30 seconds while the screen is on.
+- If some of the app's files are missing after an update, the app downloads them instead of starting empty.
+
 ## v2.7.3
 
 ### New

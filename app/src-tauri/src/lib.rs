@@ -1,3 +1,5 @@
+#[cfg(windows)]
+mod install;
 mod update;
 mod widgets;
 
@@ -104,6 +106,10 @@ fn percent_decode(s: &str) -> String {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+	#[cfg(windows)]
+	if install::run_first() {
+		return;
+	}
 	tauri::Builder::default()
 		.plugin(tauri_plugin_opener::init())
 		.invoke_handler(tauri::generate_handler![update::update_check, update::update_web, update::update_activate, update::update_engine, update::update_restart, widgets::widget_list, widgets::widget_save, widgets::widget_pending, widgets::widget_refresh])

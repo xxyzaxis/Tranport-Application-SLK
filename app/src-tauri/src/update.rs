@@ -52,8 +52,11 @@ fn assemble(m: &Value, dir: &Path, embedded: &Files) -> Option<Files> {
 				continue;
 			}
 		}
-		if let Some(b) = embedded.get(rel).filter(|b| sha(b) == hash) {
-			out.insert(rel.clone(), b.clone());
+		match embedded.get(rel).filter(|b| sha(b) == hash) {
+			Some(b) => {
+				out.insert(rel.clone(), b.clone());
+			}
+			None => return None,
 		}
 	}
 	out.contains_key("index.html").then_some(out)

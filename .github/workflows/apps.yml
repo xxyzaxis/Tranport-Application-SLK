@@ -25,7 +25,6 @@ jobs:
           workspaces: |
             engine -> target
             app/src-tauri -> target
-            installer -> target
       - uses: taiki-e/install-action@v2
         with:
           tool: wasm-bindgen@0.2.130
@@ -33,13 +32,11 @@ jobs:
         run: node scripts/site.js out --app
       - name: Build app
         run: cargo build --release --manifest-path app/src-tauri/Cargo.toml
-      - name: Build installer
-        run: cargo build --release --manifest-path installer/Cargo.toml
       - name: Collect
         shell: bash
         run: |
           mkdir -p dist
-          cp installer/target/release/spoje-setup.exe dist/Spoje-Windows.exe
+          cp app/src-tauri/target/release/spoje.exe dist/Spoje-Windows.exe
           cp app/src-tauri/target/release/spoje.exe dist/Spoje-App-x64.exe
       - uses: actions/upload-artifact@v4
         with:
@@ -74,8 +71,6 @@ jobs:
         with:
           tool: wasm-bindgen@0.2.130
       - run: npm ci
-      - name: App files
-        run: node scripts/site.js out --app
       - name: Create Android project
         working-directory: app
         run: |
