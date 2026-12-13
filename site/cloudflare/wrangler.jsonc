@@ -8,5 +8,5 @@
 		"binding": "ASSETS",
 		"run_worker_first": ["/up/*", "/download/*", "/sync/*"]
 	},
-	"kv_namespaces": [{ "binding": "SYNC", "id": "KV_ID" }]
+	"kv_namespaces": [{ "binding": "SYNC", "id": "23e1a5213f7849a3908ca9420c84b4cb" }]
 }
