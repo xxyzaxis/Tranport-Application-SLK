@@ -39,10 +39,9 @@ The same server is the website: it serves the web app (`web/`) and its API on on
 
 - Docker: `docker build -t spoje .` then `docker run -p 8080:8080 -v spoje-data:/data spoje`. Pushing a `v*` tag also publishes `ghcr.io/<owner>/<repo>` through `.github/workflows/web.yml`.
 - Any host that runs a container or a Linux binary works (VPS, Render, Fly.io, Railway). Keep `/data` on a volume so timetables survive restarts. Put HTTPS in front (most hosts do this automatically); location and notifications need HTTPS.
-- Without a server (Netlify): `npm run site -- <dir> --data` builds a static site in which the engine runs in the visitor's browser as WebAssembly (`engine/`, `site/worker.js`). Deploy `<dir>` (it contains `netlify.toml` and the edge function).
-- Cloudflare: the same `<dir>` contains `wrangler.jsonc` and `worker.js`. `npx wrangler deploy` inside it serves `public/` as Workers static assets; the Worker handles `/up/*` (cached upstream proxy), `/download/*` and `/sync/*` (stored in the `SYNC` KV namespace).
+- Without a server (Cloudflare Workers): `npm run site -- <dir> --data` builds a static site in which the engine runs in the visitor's browser as WebAssembly (`engine/`, `site/worker.js`). `<dir>` contains `wrangler.jsonc` and `worker.js`; `npx wrangler deploy` inside it serves `public/` as Workers static assets. The Worker handles `/up/*` (cached upstream proxy), `/download/*`, `/sync/*` (stored in the `SYNC` KV namespace) and `/live/*` (device mirroring through a Durable Object).
   - Timetables: the daily `data.yml` workflow publishes every feed to the `data` branch; the browser reads them from there, then from the operator's own open-data link, then from the few files bundled in `/data/` (DPMŽ is generated from MyBus and has no public file).
-  - Live data: `site/netlify/edge-functions/up.ts` forwards only an allowlist of live endpoints and keeps each answer in Netlify's shared cache for 10 to 15 s, so upstream load does not grow with visitors.
+  - Live data: `/up/*` in `site/cloudflare/worker.js` forwards only an allowlist of live endpoints and keeps each answer in Cloudflare's shared cache for 10 to 15 s, so upstream load does not grow with visitors.
   - Push notifications need a server and are off on the static site.
 
 ## Architecture

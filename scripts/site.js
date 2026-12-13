@@ -19,7 +19,7 @@ function run(cmd, args) {
 
 run('cargo', ['build', '--release', '--target', 'wasm32-unknown-unknown', '--manifest-path', 'engine/Cargo.toml']);
 
-for (const name of existsSync(out) ? readdirSync(out) : []) if (name !== '.netlify') rmSync(join(out, name), { recursive: true, force: true });
+for (const name of existsSync(out) ? readdirSync(out) : []) rmSync(join(out, name), { recursive: true, force: true });
 const pub = join(out, 'public');
 mkdirSync(pub, { recursive: true });
 cpSync(join(root, 'web'), pub, { recursive: true });
@@ -64,9 +64,6 @@ if (process.argv.includes('--app')) {
 	console.log(`[site] app bundle: ${Object.keys(files).length} files`);
 }
 
-cpSync(join(root, 'site', 'netlify.toml'), join(out, 'netlify.toml'));
-cpSync(join(root, 'site', 'package.json'), join(out, 'package.json'));
-cpSync(join(root, 'site', 'netlify'), join(out, 'netlify'), { recursive: true });
 cpSync(join(root, 'site', 'cloudflare', 'worker.js'), join(out, 'worker.js'));
 cpSync(join(root, 'site', 'cloudflare', 'wrangler.jsonc'), join(out, 'wrangler.jsonc'));
 cpSync(join(root, 'site', 'cloudflare', '_headers'), join(pub, '_headers'));
