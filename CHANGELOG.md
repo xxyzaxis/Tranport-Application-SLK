@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.7.0
+
+### Improved
+- Widgets show real times. For Žilina buses the widget itself checks the live position about once a minute while the screen is on, even when the app is closed: countdowns run to the actual departure and the delay is shown (for example +3 min). Without live data the widget shows the timetable time and says so.
+- In the app, every countdown already uses the live time when a vehicle reports it, with the timetable time struck through and the delay next to it.
+
 ## v2.6.1
 
 ### Improved

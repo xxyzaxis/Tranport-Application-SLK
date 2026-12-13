@@ -57,6 +57,7 @@ function entry(d, live, fav) {
 		E: predicted,
 		Live: predicted ? 1 : 0,
 		F: fav && isFav(fav, d) ? 1 : 0,
+		M: d.Provider === 'dpmz' && d.Start ? `dpmz|${String(d.Line?.Name ?? '').trim()}|${d.Start}` : '',
 		R: d.Trip ? `trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq ?? ''}` : '',
 	};
 }

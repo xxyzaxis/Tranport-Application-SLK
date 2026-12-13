@@ -24,6 +24,9 @@ import java.util.TimeZone
 
 object SpojeWidgets {
 	const val ACTION_TICK = "sk.spoje.transit.WIDGET_TICK"
+	const val ACTION_LIVE = "sk.spoje.transit.WIDGET_LIVE"
+	private const val SITE = "https://slovaktransit.xyz"
+	private var liveNow: Map<String, Long> = emptyMap()
 
 	private val kinds: List<Pair<Class<*>, String>> = listOf(
 		DeparturesWidget::class.java to "departures",
@@ -41,6 +44,7 @@ object SpojeWidgets {
 	fun refreshAll(c: Context) {
 		val ctx = c.applicationContext
 		val m = AppWidgetManager.getInstance(ctx)
+		liveNow = readLive(ctx)
 		var next = Long.MAX_VALUE
 		for ((cls, kind) in kinds) {
 			for (id in m.getAppWidgetIds(ComponentName(ctx, cls))) {
@@ -54,6 +58,127 @@ object SpojeWidgets {
 		}
 		writeRegistry(ctx, IntArray(0))
 		schedule(ctx, next)
+		scheduleLive(ctx, wanted(ctx).isNotEmpty())
+	}
+
+	private fun minutes(hhmm: String): Int {
+		val p = hhmm.trim().split(":")
+		if (p.size < 2) return -1
+		val h = p[0].trim().toIntOrNull() ?: return -1
+		val m = p[1].trim().toIntOrNull() ?: return -1
+		return (h * 60 + m) % 1440
+	}
+
+	private fun liveKey(m: String): String? {
+		if (!m.startsWith("dpmz|")) return null
+		val parts = m.split("|")
+		if (parts.size < 3) return null
+		val start = minutes(parts[2])
+		return if (start < 0) null else "${parts[1].trim()}|$start"
+	}
+
+	private fun readLive(c: Context): Map<String, Long> = try {
+		val o = JSONObject(File(dir(c), "live.json").readText())
+		if (System.currentTimeMillis() - o.optLong("At") > 180_000) emptyMap()
+		else {
+			val rows = o.optJSONObject("Rows") ?: JSONObject()
+			rows.keys().asSequence().associateWith { rows.optLong(it) }
+		}
+	} catch (e: Exception) {
+		emptyMap()
+	}
+
+	private fun collect(d: JSONObject?, out: MutableList<JSONObject>) {
+		if (d == null) return
+		d.optJSONArray("Items")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { out.add(it) } }
+		d.optJSONArray("Stops")?.let { a -> for (i in 0 until a.length()) collect(a.optJSONObject(i), out) }
+		d.optJSONArray("Blocks")?.let { a -> for (i in 0 until a.length()) collect(a.optJSONObject(i), out) }
+	}
+
+	private fun wanted(c: Context): Set<String> {
+		val m = AppWidgetManager.getInstance(c)
+		val now = System.currentTimeMillis() / 1000
+		val lines = HashSet<String>()
+		for ((cls, _) in kinds) {
+			for (id in m.getAppWidgetIds(ComponentName(c, cls))) {
+				val list = ArrayList<JSONObject>()
+				collect(read(c, id)?.optJSONObject("Data"), list)
+				for (o in list) {
+					val key = liveKey(o.optString("M")) ?: continue
+					val s = o.optLong("S")
+					if (s in (now - 900)..(now + 5400)) lines.add(key.substringBefore("|"))
+				}
+			}
+		}
+		return lines
+	}
+
+	private fun scheduleLive(c: Context, on: Boolean) {
+		val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+		val pi = PendingIntent.getBroadcast(c, 7002, Intent(c, DeparturesWidget::class.java).setAction(ACTION_LIVE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+		am.cancel(pi)
+		if (on) am.set(AlarmManager.RTC, System.currentTimeMillis() + 60_000, pi)
+	}
+
+	private fun unescape(s: String): String = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+	private fun fetch(url: String): String? = try {
+		val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+		conn.connectTimeout = 8000
+		conn.readTimeout = 8000
+		conn.setRequestProperty("Accept", "*/*")
+		val body = if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else null
+		conn.disconnect()
+		body
+	} catch (e: Exception) {
+		null
+	}
+
+	fun fetchLive(c: Context) {
+		val lines = wanted(c)
+		if (lines.isEmpty()) return
+		val rows = JSONObject()
+		for (line in lines.take(8)) {
+			val body = fetch("$SITE/up/mybus/Home/CNR_GetVehicles?r=${java.net.URLEncoder.encode(line, "UTF-8")}&d=&nb=&krs=") ?: continue
+			var rest = body
+			while (true) {
+				val a = rest.indexOf("<p>")
+				if (a < 0) break
+				val b = rest.indexOf("</p>", a)
+				if (b < 0) break
+				val raw = unescape(rest.substring(a + 3, b))
+				rest = rest.substring(b + 4)
+				val d = try {
+					JSONArray(raw)
+				} catch (e: Exception) {
+					continue
+				}
+				if (d.length() < 27) continue
+				val state = d.optInt(15)
+				val running = (state == 1 || state == 2) && d.optString(2).isNotBlank() && d.optString(16).isNotBlank()
+				val layover = state in listOf(3, 6, 7, 10) && d.optString(19).isNotBlank() && d.optString(18).isNotBlank()
+				val ln: String
+				val start: String
+				val delay: Long
+				if (running) {
+					ln = d.optString(2).trim()
+					start = d.optString(16)
+					delay = -d.optLong(13)
+				} else if (layover) {
+					ln = d.optString(19).trim()
+					start = d.optString(18)
+					delay = maxOf(0L, -d.optLong(22))
+				} else {
+					continue
+				}
+				val mins = minutes(start)
+				if (mins >= 0) rows.put("$ln|$mins", delay)
+			}
+		}
+		val o = JSONObject().put("At", System.currentTimeMillis()).put("Rows", rows)
+		val tmp = File(dir(c), "live.tmp")
+		tmp.writeText(o.toString())
+		tmp.renameTo(File(dir(c), "live.json"))
 	}
 
 	fun writeRegistry(c: Context, removed: IntArray) {
@@ -130,8 +255,9 @@ object SpojeWidgets {
 		for (i in 0 until arr.length()) {
 			val o = arr.optJSONObject(i) ?: continue
 			val s = o.optLong("S")
-			val e = o.optLong("E")
-			val live = fresh && o.optInt("Live") == 1 && e > 0
+			val own = liveKey(o.optString("M"))?.let { liveNow[it] }
+			val e = if (own != null) s + own else o.optLong("E")
+			val live = own != null || (fresh && o.optInt("Live") == 1 && e > 0)
 			val t = if (live) e else s
 			if (t < now - 30) continue
 			out.add(Item(o.optString("L"), color(o.optString("C"), accent), color(o.optString("T"), Color.WHITE), o.optString("H"), o.optString("P"), t, if (live) (e - s) / 60 else 0, live, o.optString("R"), o.optInt("F") == 1))
@@ -338,6 +464,19 @@ open class SpojeWidgetProvider : AppWidgetProvider() {
 	override fun onReceive(context: Context, intent: Intent) {
 		super.onReceive(context, intent)
 		if (intent.action == SpojeWidgets.ACTION_TICK) SpojeWidgets.refreshAll(context)
+		if (intent.action == SpojeWidgets.ACTION_LIVE) {
+			val pending = goAsync()
+			val app = context.applicationContext
+			Thread {
+				try {
+					SpojeWidgets.fetchLive(app)
+					SpojeWidgets.refreshAll(app)
+				} catch (e: Exception) {
+				} finally {
+					pending.finish()
+				}
+			}.start()
+		}
 	}
 }
 

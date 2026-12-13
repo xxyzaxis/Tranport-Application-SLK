@@ -76,6 +76,8 @@ pub struct DepartureDto {
 	pub toward: Option<TowardDto>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub via: Option<String>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub start: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

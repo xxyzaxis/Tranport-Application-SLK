@@ -333,7 +333,7 @@ async fn timetable(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let start = service_day_start(date, DEFAULT_TZ);
 	let end = service_day_start(add_days(date, 1), DEFAULT_TZ);
 	let r = departures_for(reg, &stops, start, 3000, end - start, false).await?;
-	let items: Vec<Value> = r.items.iter().filter(|d| d.scheduled >= start && d.scheduled < end).map(|d| json!({ "Time": d.scheduled, "Line": d.line, "Headsign": d.headsign, "Number": d.number, "Provider": d.provider, "Trip": d.trip, "Seq": d.seq, "Stop": d.stop })).collect();
+	let items: Vec<Value> = r.items.iter().filter(|d| d.scheduled >= start && d.scheduled < end).map(|d| json!({ "Time": d.scheduled, "Line": d.line, "Headsign": d.headsign, "Number": d.number, "Provider": d.provider, "Trip": d.trip, "Seq": d.seq, "Stop": d.stop, "Start": d.start })).collect();
 	reply(&json!({ "Date": date, "Items": items, "Stops": r.stops, "Errors": r.errors, "Time": now() }))
 }
 

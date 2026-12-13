@@ -982,6 +982,10 @@ impl Provider {
 			vehicle: p.vehicle.map(|v| VehicleRef { id: v.id, label: v.label }),
 			toward: None,
 			via: None,
+			start: Some({
+				let m = (f.trip_first[t] as i64 / 60).rem_euclid(1440);
+				format!("{:02}:{:02}", m / 60, m % 60)
+			}),
 		}
 	}
 
