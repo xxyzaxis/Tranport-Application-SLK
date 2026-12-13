@@ -10,6 +10,15 @@ import { setRoute, fit, whenMap, on, popup, closePopup, setPin, setCursor } from
 import { stopsFeed } from './shared.js';
 
 const state = { From: null, To: null, Time: null, Result: null, Open: -1 };
+let mounted = null;
+addEventListener('mirror-plan', (e) => {
+	const p = e.detail ?? {};
+	state.From = p.From ?? null;
+	state.To = p.To ?? null;
+	state.Time = p.Time ?? null;
+	state.Result = null;
+	mounted?.();
+});
 
 function placeLabel(p) {
 	return p?.Label ?? '';
@@ -254,7 +263,14 @@ export function mount(el, args, ctx) {
 		);
 	}
 
-	async function run() {
+	mounted = () => {
+		fromIn.value = placeLabel(state.From);
+		toIn.value = placeLabel(state.To);
+		drawPins();
+		run(true);
+	};
+
+	async function run(fromRemote = false) {
 		state.Open = -1;
 		if (!state.From || !state.To) return draw();
 		state.Result = null;
@@ -265,6 +281,7 @@ export function mount(el, args, ctx) {
 			r.Plans = [{ From: state.From, To: state.To }, ...r.Plans.filter((p) => !sameJourney(p, state))].slice(0, 6);
 		});
 		try {
+			if (!fromRemote) dispatchEvent(new CustomEvent('plan-changed', { detail: { From: state.From, To: state.To, Time: state.Time } }));
 			state.Result = await api('/api/plan', { signal: ctl.signal, params: { from: state.From.Spec, to: state.To.Spec, time: state.Time ?? undefined, providers, limit: 6 } });
 		} catch (e) {
 			if (isAbort(e)) return;
@@ -273,7 +290,7 @@ export function mount(el, args, ctx) {
 		draw();
 	}
 
-	if (state.From && state.To && (!state.Result || nowSec() - (state.Result.Time ?? 0) > 120)) run();
+	if (state.From && state.To && (!state.Result || nowSec() - (state.Result.Time ?? 0) > 120)) run(true);
 	else draw();
 
 	const fromPoint = (p) => (p.Stop ? { Label: p.Stop.Name, Spec: p.Stop.Id, Lat: p.Lat, Lon: p.Lon } : { Label: t('MapPoint'), Spec: `${p.Lat.toFixed(5)},${p.Lon.toFixed(5)}`, Lat: p.Lat, Lon: p.Lon });
@@ -303,6 +320,7 @@ export function mount(el, args, ctx) {
 	});
 
 	return () => {
+		mounted = null;
 		ctl?.abort();
 		stopFeed();
 		on('point', null);

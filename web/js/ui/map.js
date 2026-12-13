@@ -733,7 +733,18 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				if (String(e?.error?.message ?? '').includes('style') && currentStyle !== styleUrls.Light) map.setStyle(currentStyle = styleUrls.Light);
 			});
 			let moveTimer = 0;
-			map.on('moveend', () => {
+			let userMove = false;
+			let lastInput = 0;
+			for (const ev of ['pointerdown', 'wheel', 'touchstart', 'keydown']) map.getCanvasContainer().addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true });
+			map.on('movestart', (e) => {
+				userMove = !!e.originalEvent || Date.now() - lastInput < 1500;
+			});
+			map.on('moveend', (e) => {
+				if (userMove || e.originalEvent || Date.now() - lastInput < 1500) {
+					const c = map.getCenter();
+					for (const fn of cameraListeners) fn({ Lat: c.lat, Lon: c.lng, Zoom: map.getZoom(), Bearing: map.getBearing(), Pitch: map.getPitch() });
+				}
+				userMove = false;
 				clearTimeout(moveTimer);
 				moveTimer = setTimeout(() => handlers.move?.(bounds(), map.getZoom()), 250);
 			});
@@ -900,6 +911,17 @@ function controls() {
 	tools.append(ctlButton('locate', t('MyLocation'), () => dispatchEvent(new CustomEvent('maplocate'))), tilt, layers);
 	wrap.append(zoom, tools);
 	return wrap;
+}
+
+const cameraListeners = [];
+
+export function onCamera(fn) {
+	cameraListeners.push(fn);
+}
+
+export function setCamera(c) {
+	if (!map || !Number.isFinite(c?.Lat) || !Number.isFinite(c?.Lon)) return;
+	map.easeTo({ center: [c.Lon, c.Lat], zoom: c.Zoom ?? map.getZoom(), bearing: c.Bearing ?? 0, pitch: c.Pitch ?? 0, duration: 300 });
 }
 
 export function flyTo(lat, lon, z) {

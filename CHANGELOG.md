@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.8.1
+
+### Improved
+- Settings, favorites and recent searches now sync instantly between devices with the same code (under a second), instead of about once a minute.
+- Mirror on my devices mirrors everything: screens, stops, the bus you tap with its route, lines, timetables, the map view (moving and zooming) and planner trips. Turning it on on one device turns it on everywhere.
+
 ## v2.8.0
 
 ### Improved

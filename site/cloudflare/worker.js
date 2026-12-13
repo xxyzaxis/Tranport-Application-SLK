@@ -143,7 +143,7 @@ export class Room {
 	}
 
 	webSocketMessage(ws, msg) {
-		if (typeof msg !== 'string' || msg.length > 2048) return;
+		if (typeof msg !== 'string' || msg.length > 65536) return;
 		for (const other of this.state.getWebSockets()) {
 			if (other === ws) continue;
 			try {

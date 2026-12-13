@@ -1,6 +1,7 @@
 import { store } from './store.js';
 import { inBrowser } from './api.js';
-import { SITE } from './sync.js';
+import { SITE, receive } from './sync.js';
+import { onCamera, setCamera } from '../ui/map.js';
 
 const SKIP = /^#(settings|sync|widget|debug)?(\/|$)/;
 const device = localStorage.getItem('sp.device') || (() => {
@@ -15,6 +16,7 @@ let retry = 0;
 let timer = 0;
 let remote = '';
 let navigate = null;
+let camTimer = 0;
 
 function url(c) {
 	const base = inBrowser && location.protocol.startsWith('http') && !window.__TAURI_INTERNALS__ ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}` : SITE.replace(/^http/, 'ws');
@@ -22,11 +24,7 @@ function url(c) {
 	return `${base}/live/${encodeURIComponent(c)}${key ? `?key=${encodeURIComponent(key)}` : ''}`;
 }
 
-function wanted() {
-	const s = store.Get('settings');
-	const c = store.Get('sync')?.Code ?? '';
-	return s.Mirror && c ? c : '';
-}
+const mirroring = () => !!store.Get('settings').Mirror;
 
 function close() {
 	clearTimeout(timer);
@@ -38,8 +36,30 @@ function close() {
 	code = '';
 }
 
+function send(m) {
+	if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...m, D: device, At: m.At ?? Date.now() }));
+}
+
+function handle(m) {
+	if (!m || m.D === device) return;
+	if (m.T === 'state') return receive({ At: m.At, Data: m.Data });
+	if (!mirroring()) return;
+	if (m.T === 'go' && typeof m.H === 'string' && m.H.startsWith('#') && !SKIP.test(m.H) && location.hash !== m.H) {
+		remote = m.H;
+		navigate?.(m.H.slice(1));
+	} else if (m.T === 'cam' && m.C) {
+		setCamera(m.C);
+	} else if (m.T === 'plan' && m.P) {
+		dispatchEvent(new CustomEvent('mirror-plan', { detail: m.P }));
+		if (!location.hash.startsWith('#planner')) {
+			remote = '#planner';
+			navigate?.('planner');
+		}
+	}
+}
+
 function connect() {
-	const c = wanted();
+	const c = store.Get('sync')?.Code ?? '';
 	if (c === code && ws) return;
 	close();
 	if (!c) return;
@@ -50,16 +70,9 @@ function connect() {
 		retry = 0;
 	};
 	sock.onmessage = (e) => {
-		let m;
 		try {
-			m = JSON.parse(e.data);
-		} catch {
-			return;
-		}
-		if (m?.T !== 'go' || m.D === device || typeof m.H !== 'string' || !m.H.startsWith('#') || SKIP.test(m.H)) return;
-		if (location.hash === m.H) return;
-		remote = m.H;
-		navigate?.(m.H.slice(1));
+			handle(JSON.parse(e.data));
+		} catch {}
 	};
 	sock.onclose = () => {
 		if (ws !== sock) return;
@@ -70,22 +83,27 @@ function connect() {
 	};
 }
 
-function send() {
+function onHash() {
 	const h = location.hash;
 	if (h === remote) {
 		remote = '';
 		return;
 	}
 	remote = '';
-	if (!ws || ws.readyState !== WebSocket.OPEN || !h || SKIP.test(h)) return;
-	ws.send(JSON.stringify({ T: 'go', H: h, D: device, At: Date.now() }));
+	if (mirroring() && h && !SKIP.test(h)) send({ T: 'go', H: h });
 }
 
 export function startMirror(go) {
 	navigate = go;
 	connect();
-	addEventListener('hashchange', send);
-	store.On('settings', connect);
+	addEventListener('hashchange', onHash);
+	addEventListener('sync-pushed', (e) => send({ T: 'state', At: e.detail.At, Data: e.detail.Data }));
+	addEventListener('plan-changed', (e) => mirroring() && send({ T: 'plan', P: e.detail }));
+	onCamera((c) => {
+		if (!mirroring()) return;
+		clearTimeout(camTimer);
+		camTimer = setTimeout(() => send({ T: 'cam', C: c }), 150);
+	});
 	store.On('sync', connect);
 	addEventListener('online', connect);
 	addEventListener('visibilitychange', () => document.visibilityState === 'visible' && connect());

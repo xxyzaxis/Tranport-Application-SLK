@@ -98,6 +98,7 @@ async function push(create = false, claim = '') {
 	if (res.status === 409 && !create) return apply(await res.json());
 	if (!res.ok) throw new Error(res.status === 404 ? 'not-found' : res.status === 403 ? 'protected' : res.status === 409 ? 'taken' : `HTTP ${res.status}`);
 	const saved = await res.json().catch(() => ({}));
+	dispatchEvent(new CustomEvent('sync-pushed', { detail: { At, Data: snapshot() } }));
 	store.Set('sync', { ...syncState(), At, ...(saved.Key ? { Key: saved.Key } : {}) });
 }
 
@@ -113,7 +114,7 @@ export async function pull() {
 function changed() {
 	if (applying || !syncState()?.Code) return;
 	clearTimeout(timer);
-	timer = setTimeout(() => push().catch(() => {}), 1500);
+	timer = setTimeout(() => push().catch(() => {}), 400);
 }
 
 export function startSync() {
@@ -158,6 +159,10 @@ export async function joinSync(input) {
 	store.Set('sync', { Code: p.Code, At: 0, ...(p.Key ? { Key: p.Key } : {}) });
 	apply(remote);
 	return p.Code;
+}
+
+export function receive(remote) {
+	if ((remote?.At ?? 0) > (syncState()?.At ?? 0)) apply(remote);
 }
 
 export function stopSync() {
