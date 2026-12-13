@@ -1,20 +1,17 @@
 mod update;
 
 use include_dir::{include_dir, Dir};
-use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::http::{Request, Response};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-use tower::ServiceExt;
-use transit::config::{set_config, Config};
-use transit::core::registry::Registry;
-use transit::http::routes::AppState;
-use transit::http::server::app;
-use transit::util::time::set_clock_offset;
 
-static WEB: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../web");
+static BUNDLE: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/bundle");
 
-fn collect(dir: &'static Dir<'static>, out: &mut HashMap<String, Arc<Vec<u8>>>) {
+const RETIRE_SW: &str = "self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', (e) => e.waitUntil((async () => {\n\tfor (const k of await caches.keys()) await caches.delete(k);\n\tawait self.registration.unregister();\n})()));\n";
+
+const FIRST_RUN: &str = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spoje</title><style>html,body{height:100%;margin:0;font:15px system-ui,sans-serif;background:#f4f5f7;color:#14161b}@media(prefers-color-scheme:dark){html,body{background:#0b0c0f;color:#f2f2f5}}body{display:grid;place-items:center}main{display:grid;gap:14px;justify-items:center;width:220px}h1{margin:0;font-size:22px}.bar{width:100%;height:6px;border-radius:3px;background:rgba(127,127,127,.25);overflow:hidden}.bar i{display:block;height:100%;width:0;background:#0a63d1;transition:width .2s}button{display:none;font:inherit;padding:8px 18px;border-radius:10px;border:0;background:#0a63d1;color:#fff;cursor:pointer}</style></head><body><main><h1>Spoje</h1><div class="bar"><i id="f"></i></div><span id="p"></span><button id="r" type="button">&#x21bb;</button></main><script>const core=window.__TAURI__.core;async function go(){document.getElementById('r').style.display='none';const ch=new core.Channel();ch.onmessage=(m)=>{const p=m.Total?Math.round(m.Done/m.Total*100):0;document.getElementById('f').style.width=p+'%';document.getElementById('p').textContent=p+' %';};try{await core.invoke('update_web',{on:ch});location.reload();}catch(e){document.getElementById('p').textContent=String(e);document.getElementById('r').style.display='block';}}document.getElementById('r').onclick=go;go();</script></body></html>"#;
+
+fn collect(dir: &'static Dir<'static>, out: &mut update::Files) {
 	for f in dir.files() {
 		out.insert(f.path().to_string_lossy().replace('\\', "/"), Arc::new(f.contents().to_vec()));
 	}
@@ -23,70 +20,103 @@ fn collect(dir: &'static Dir<'static>, out: &mut HashMap<String, Arc<Vec<u8>>>) 
 	}
 }
 
-async fn handle(router: axum::Router, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
-	let (parts, body) = req.into_parts();
-	let path = parts.uri.path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
-	let mut builder = axum::http::Request::builder().method(parts.method.as_str()).uri(path);
-	for (k, v) in parts.headers.iter() {
-		builder = builder.header(k.as_str(), v.as_bytes());
+fn mime(rel: &str) -> &'static str {
+	match rel.rsplit('.').next().unwrap_or("") {
+		"html" => "text/html; charset=utf-8",
+		"js" | "mjs" => "text/javascript; charset=utf-8",
+		"css" => "text/css; charset=utf-8",
+		"json" => "application/json",
+		"webmanifest" => "application/manifest+json",
+		"wasm" => "application/wasm",
+		"svg" => "image/svg+xml",
+		"png" => "image/png",
+		"ico" => "image/x-icon",
+		"woff2" => "font/woff2",
+		"txt" | "md" => "text/plain; charset=utf-8",
+		_ => "application/octet-stream",
 	}
-	let Ok(request) = builder.body(axum::body::Body::from(body)) else {
-		return Response::builder().status(400).body(Vec::new()).unwrap();
-	};
-	let res = match router.oneshot(request).await {
-		Ok(r) => r,
-		Err(never) => match never {},
-	};
-	let (parts, body) = res.into_parts();
-	let bytes = axum::body::to_bytes(body, 64 * 1024 * 1024).await.map(|b| b.to_vec()).unwrap_or_default();
-	let mut out = Response::builder().status(parts.status.as_u16());
-	for (k, v) in parts.headers.iter() {
-		if k.as_str().eq_ignore_ascii_case("content-length") {
-			continue;
+}
+
+fn reply(status: u16, kind: &str, body: Vec<u8>) -> Response<Vec<u8>> {
+	Response::builder().status(status).header("content-type", kind).header("cache-control", "no-cache").body(body).unwrap()
+}
+
+async fn proxy(req: Request<Vec<u8>>, path: &str) -> Response<Vec<u8>> {
+	let url = format!("{}{}", update::site().trim_end_matches('/'), path);
+	let method = reqwest::Method::from_bytes(req.method().as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
+	let mut r = update::client().request(method, &url).timeout(std::time::Duration::from_secs(60));
+	for name in ["content-type", "accept", "x-sync-key"] {
+		if let Some(v) = req.headers().get(name) {
+			r = r.header(name, v.as_bytes());
 		}
-		out = out.header(k.as_str(), v.as_bytes());
 	}
-	out.body(bytes).unwrap_or_else(|_| Response::builder().status(500).body(Vec::new()).unwrap())
+	if !req.body().is_empty() {
+		r = r.body(req.body().clone());
+	}
+	match r.send().await {
+		Ok(res) => {
+			let status = res.status().as_u16();
+			let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
+			let cache = res.headers().get("cache-control").and_then(|v| v.to_str().ok()).unwrap_or("no-cache").to_string();
+			let body = res.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+			Response::builder().status(status).header("content-type", kind).header("cache-control", cache).body(body).unwrap()
+		}
+		Err(e) => reply(502, "text/plain", e.to_string().into_bytes()),
+	}
+}
+
+async fn handle(req: Request<Vec<u8>>) -> Response<Vec<u8>> {
+	let path = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or_else(|| "/".into());
+	let clean = req.uri().path().trim_start_matches('/');
+	let rel = if clean.is_empty() { "index.html".to_string() } else { percent_decode(clean) };
+	if rel == "sw.js" {
+		return reply(200, mime("x.js"), RETIRE_SW.as_bytes().to_vec());
+	}
+	if req.method() == "GET" {
+		if let Some(bytes) = update::file(&rel) {
+			return reply(200, mime(&rel), bytes.to_vec());
+		}
+		if rel == "index.html" && !update::ready() {
+			return reply(200, mime("x.html"), FIRST_RUN.as_bytes().to_vec());
+		}
+	}
+	proxy(req, &path).await
+}
+
+fn percent_decode(s: &str) -> String {
+	let b = s.as_bytes();
+	let mut out = Vec::with_capacity(b.len());
+	let mut i = 0;
+	while i < b.len() {
+		if b[i] == b'%' && i + 2 < b.len() {
+			if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+				out.push(v);
+				i += 3;
+				continue;
+			}
+		}
+		out.push(b[i]);
+		i += 1;
+	}
+	String::from_utf8_lossy(&out).into_owned()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-	let router: Arc<std::sync::OnceLock<axum::Router>> = Arc::new(std::sync::OnceLock::new());
-	let r2 = router.clone();
 	tauri::Builder::default()
 		.plugin(tauri_plugin_opener::init())
 		.invoke_handler(tauri::generate_handler![update::update_check, update::update_web, update::update_activate, update::update_engine, update::update_restart])
 		.register_asynchronous_uri_scheme_protocol("spoje", move |_ctx, request, responder| {
-			let router = r2.clone();
 			tauri::async_runtime::spawn(async move {
-				let res = match router.get() {
-					Some(r) => handle(r.clone(), request).await,
-					None => Response::builder().status(503).body(b"starting".to_vec()).unwrap(),
-				};
-				responder.respond(res);
+				responder.respond(handle(request).await);
 			});
 		})
 		.setup(move |app| {
 			let data_dir = app.path().app_data_dir()?;
 			std::fs::create_dir_all(&data_dir)?;
-			let mut files = HashMap::new();
-			collect(&WEB, &mut files);
+			let mut files = update::Files::new();
+			collect(&BUNDLE, &mut files);
 			update::init(files, &data_dir);
-			let mut cfg = Config::from_env();
-			cfg.data_dir = data_dir;
-			cfg.web_dir = std::path::PathBuf::from("embedded");
-			set_config(cfg);
-			set_clock_offset(0);
-			let registry = Arc::new(Registry::new());
-			let sweeper = registry.clone();
-			tauri::async_runtime::spawn(async move {
-				let mut iv = tokio::time::interval(std::time::Duration::from_secs(60));
-				loop {
-					iv.tick().await;
-					sweeper.sweep();
-				}
-			});
-			let _ = router.set(app_router(registry));
 			let url = if cfg!(any(windows, target_os = "android")) { "http://spoje.localhost/" } else { "spoje://localhost/" };
 			let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url.parse().expect("url")));
 			#[cfg(desktop)]
@@ -101,8 +131,4 @@ pub fn run() {
 		})
 		.run(tauri::generate_context!())
 		.expect("error while running Spoje");
-}
-
-fn app_router(registry: Arc<Registry>) -> axum::Router {
-	app(AppState { registry, push: None })
 }

@@ -1,6 +1,6 @@
 [package]
 name = "spoje"
-version = "2.4.3"
+version = "2.5.0"
 edition = "2021"
 publish = false
 
@@ -10,14 +10,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
-sha2 = "0.10"
 
 [dependencies]
 tauri = { version = "2", features = ["image-png"] }
 tauri-plugin-opener = "2"
-transit = { path = "../../server", package = "slovak-transit" }
-axum = { version = "0.7", default-features = false }
-tower = { version = "0.5", features = ["util"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 include_dir = "0.7"
 tokio = { version = "1", features = ["time", "fs"] }
 sha2 = "0.10"

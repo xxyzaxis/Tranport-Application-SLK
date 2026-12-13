@@ -1013,7 +1013,7 @@ export function setVehicles(list) {
 	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const moving = !reduce && next.length <= 400 && document.visibilityState === 'visible' ? next.filter((v) => {
 		const p = prev.get(v.Key);
-		return p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02;
+		return v.Kind === 'live' && p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02;
 	}) : [];
 	if (!moving.length) {
 		data.vehicles = next;

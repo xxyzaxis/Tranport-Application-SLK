@@ -83,7 +83,8 @@ async function runSetup() {
 	};
 	try {
 		await tauri.invoke('install', { icon: current(), on: ch });
-		finish(L.Open, () => tauri.invoke('launch'));
+		stage(L.Done);
+		setTimeout(() => tauri.invoke('launch'), 600);
 	} catch (e) {
 		fail(String(e));
 	}
@@ -161,10 +162,9 @@ if (platform === 'ios') {
 	go.textContent = L.OpenWeb;
 	go.onclick = () => (location.href = '/');
 } else {
-	if (platform === 'desktop' || platform === 'android') {
-		$('choose').style.display = 'none';
-		$('hint').style.display = 'none';
-	}
+	$('choose').style.display = 'none';
+	$('hint').style.display = 'none';
 	go.textContent = platform === 'setup' ? L.Install : platform === 'android' ? L.Download : L.DownloadPc;
 	go.onclick = start;
+	if (platform === 'setup') start();
 }

@@ -518,3 +518,11 @@ html.large #view,html.large .modal>div,html.large .vcard{zoom:1.15}
 .favnext{margin-bottom:var(--s2)}
 .favnext .lbl{display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);font-weight:600;color:var(--ink2);margin:var(--s1) 0}
 .favnext .lbl svg{color:var(--fav);fill:var(--fav)}
+.upd-progress{height:6px;border-radius:3px;background:var(--bg3);overflow:hidden;margin:var(--s2) 0}
+.upd-progress i{display:block;height:100%;width:0;background:var(--acc);transition:width var(--t-med)}
+.updbar{position:fixed;z-index:60;left:50%;top:max(var(--s3),env(safe-area-inset-top));transform:translateX(-50%);display:flex;align-items:center;gap:var(--s3);padding:var(--s2) var(--s2) var(--s2) var(--s4);border-radius:var(--r-lg);background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.18);max-width:min(560px,calc(100vw - 24px));animation:fo var(--t-slow)}
+.updbar>svg{color:var(--acc);flex:none}
+.updbar .main{display:grid;min-width:0;font-size:var(--fs-sm)}
+.updbar .main b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.updbar .lnk{justify-self:start;padding:0;color:var(--acc);font-size:var(--fs-xs)}
+.updbar .btn{height:36px;padding:0 14px;white-space:nowrap}

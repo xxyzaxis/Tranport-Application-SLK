@@ -37,25 +37,32 @@ function walk(dir, base, out, filter) {
 	return out;
 }
 
-function engineFingerprint() {
-	const files = ['server/src', 'app/src-tauri/src'].flatMap((d) => walk(join(root, d), d, [], (r) => r.endsWith('.rs')));
-	files.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-	const h = createHash('sha256');
-	for (const [rel, p] of files) h.update(`${rel}\n${readFileSync(p, 'utf8').replace(/\r/g, '')}\n`);
-	return h.digest('hex').slice(0, 16);
-}
-
 const version = readFileSync(join(root, 'web', 'js', 'core', 'version.js'), 'utf8').match(/APP_VERSION = '([^']+)'/)[1];
 const changelog = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
 const section = changelog.split(/^## /m).find((s) => s.startsWith(`v${version}`)) ?? '';
-const files = {};
-for (const [rel, p] of walk(join(root, 'web'), '', [])) files[rel] = createHash('sha256').update(readFileSync(p)).digest('hex');
-mkdirSync(join(pub, 'app'), { recursive: true });
-cpSync(join(root, 'web', 'index.html'), join(pub, 'app', 'index.html'));
-writeFileSync(join(pub, 'app', 'manifest.json'), JSON.stringify({ Version: version, Engine: engineFingerprint(), Notes: section.split('\n').slice(1).join('\n').trim(), Files: files, Sources: { 'index.html': 'app/index.html' } }));
+const shell = JSON.parse(readFileSync(join(root, 'app', 'src-tauri', 'tauri.conf.json'), 'utf8')).version;
+const notes = section.split('\n').slice(1).join('\n').trim();
 
 const index = join(pub, 'index.html');
 writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', '<head>\n\t<meta name="spoje-engine" content="browser">'));
+
+mkdirSync(join(pub, 'app'), { recursive: true });
+const files = {};
+for (const [rel, p] of walk(pub, '', [], (r) => !r.startsWith('app/') && !r.startsWith('data/') && !r.startsWith('install/'))) files[rel] = createHash('sha256').update(readFileSync(p)).digest('hex');
+writeFileSync(join(pub, 'app', 'files.json'), JSON.stringify({ Version: version, Shell: shell, Notes: notes, Files: files }));
+writeFileSync(join(pub, 'app', 'manifest.json'), JSON.stringify({ Version: shell, Engine: `shell-${shell}`, Notes: notes, Files: {}, Sources: {} }));
+
+if (process.argv.includes('--app')) {
+	const bundle = join(root, 'app', 'src-tauri', 'bundle');
+	rmSync(bundle, { recursive: true, force: true });
+	mkdirSync(bundle, { recursive: true });
+	for (const rel of [...Object.keys(files), 'app/files.json']) {
+		const target = join(bundle, rel);
+		mkdirSync(join(target, '..'), { recursive: true });
+		cpSync(join(pub, rel), target);
+	}
+	console.log(`[site] app bundle: ${Object.keys(files).length} files`);
+}
 
 cpSync(join(root, 'site', 'netlify.toml'), join(out, 'netlify.toml'));
 cpSync(join(root, 'site', 'package.json'), join(out, 'package.json'));

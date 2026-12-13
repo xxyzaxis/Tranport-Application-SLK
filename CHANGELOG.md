@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.5.0
+
+### New
+- The app updates itself without reinstalling: it asks when a new version is available, downloads only the files that changed and reloads. This is the last app you need to install; new versions arrive as small updates.
+- The website shows when a new version is available, with a Refresh button.
+- The Windows installer installs right away with the icon that matches your system theme and opens the app. The app follows your system theme, so onboarding only asks for your city and transport.
+
+### Fixed
+- The Android app has its icon on the home screen again.
+- Estimated vehicles no longer slide in straight lines across buildings; without route data they move from stop to stop.
+
 ## v2.4.3
 
 ### New

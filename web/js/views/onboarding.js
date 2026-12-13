@@ -2,7 +2,7 @@ import { h, icon, patch } from '../core/dom.js';
 import { t, lang, LANGUAGES } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { requestPosition } from '../core/location.js';
-import { dropdown, themeSwitch } from '../ui/components.js';
+import { dropdown } from '../ui/components.js';
 
 export function providerList(catalog, cityId, selected, onChange) {
 	const c = catalog.Cities.find((x) => x.Id === cityId);
@@ -62,7 +62,6 @@ export function runOnboarding(catalog) {
 						document.documentElement.lang = v;
 						render();
 					} }),
-					themeSwitch(store.Get('settings').Theme, (v) => store.Update('settings', (x) => { x.Theme = v; })),
 				)];
 			} else if (step === 1) {
 				content = [h('h1', null, t('ChooseProviders')), h('p', null, t('ChooseProvidersSub')), h('div', null, providerList(catalog, cityId, selected)), h('div', { style: { flex: 1 } }), h('button', { class: 'btn w', onclick: () => { step = 2; render(); } }, t('Continue'))];
