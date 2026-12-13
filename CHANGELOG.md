@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.8.2
+
+### Fixed
+- Mirroring now follows every tap: a stop or bus picked from search, a departure list or the map, going back, and switching tabs. Before, other devices sometimes only moved the map.
+
 ## v2.8.1
 
 ### Improved

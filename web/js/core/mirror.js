@@ -83,20 +83,25 @@ function connect() {
 	};
 }
 
+let lastSent = '';
+
 function onHash() {
 	const h = location.hash;
 	if (h === remote) {
 		remote = '';
+		lastSent = h;
 		return;
 	}
 	remote = '';
+	if (h === lastSent) return;
+	lastSent = h;
 	if (mirroring() && h && !SKIP.test(h)) send({ T: 'go', H: h });
 }
 
 export function startMirror(go) {
 	navigate = go;
 	connect();
-	addEventListener('hashchange', onHash);
+	addEventListener('navigated', onHash);
 	addEventListener('sync-pushed', (e) => send({ T: 'state', At: e.detail.At, Data: e.detail.Data }));
 	addEventListener('plan-changed', (e) => mirroring() && send({ T: 'plan', P: e.detail }));
 	onCamera((c) => {

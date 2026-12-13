@@ -80,6 +80,7 @@ function parse() {
 }
 
 async function route() {
+	dispatchEvent(new CustomEvent('navigated'));
 	const { Name, Args } = parse();
 	if (tabs.some((tb) => tb.Id === Name)) {
 		currentTab = Name;
