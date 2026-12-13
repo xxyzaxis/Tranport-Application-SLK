@@ -48,7 +48,7 @@ async fn proxy(req: Request<Vec<u8>>, path: &str) -> Response<Vec<u8>> {
 	let url = format!("{}{}", update::site().trim_end_matches('/'), path);
 	let method = reqwest::Method::from_bytes(req.method().as_str().as_bytes()).unwrap_or(reqwest::Method::GET);
 	let mut r = update::client().request(method, &url).timeout(std::time::Duration::from_secs(60));
-	for name in ["content-type", "accept", "x-sync-key"] {
+	for name in ["content-type", "accept", "x-key", "x-claim"] {
 		if let Some(v) = req.headers().get(name) {
 			r = r.header(name, v.as_bytes());
 		}

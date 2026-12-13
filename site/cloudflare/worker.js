@@ -18,7 +18,7 @@ const memory = new Map();
 const cors = {
 	'access-control-allow-origin': '*',
 	'access-control-allow-methods': 'GET, PUT, DELETE, OPTIONS',
-	'access-control-allow-headers': 'content-type',
+	'access-control-allow-headers': 'content-type, x-key, x-claim',
 	'cache-control': 'no-store',
 };
 

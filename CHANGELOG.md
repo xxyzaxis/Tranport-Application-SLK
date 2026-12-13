@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.8.4
+
+### Fixed
+- Joining a protected sync code with its password works in the Windows and Android apps, not only on the website.
+
 ## v2.8.3
 
 ### Improved

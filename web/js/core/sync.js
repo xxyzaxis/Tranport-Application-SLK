@@ -3,7 +3,7 @@ import { inBrowser, logDebug } from './api.js';
 import { WORDS } from './words.js';
 
 export const SITE = 'https://slovaktransit.xyz';
-const BASE = inBrowser ? '' : SITE;
+const BASE = inBrowser && !window.__TAURI_INTERNALS__ ? '' : SITE;
 const LOCAL_ONLY = ['Debug', 'LocationAsked'];
 
 let applying = false;
