@@ -18,7 +18,8 @@ let navigate = null;
 
 function url(c) {
 	const base = inBrowser && location.protocol.startsWith('http') && !window.__TAURI_INTERNALS__ ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}` : SITE.replace(/^http/, 'ws');
-	return `${base}/live/${c}`;
+	const key = store.Get('sync')?.Key;
+	return `${base}/live/${encodeURIComponent(c)}${key ? `?key=${encodeURIComponent(key)}` : ''}`;
 }
 
 function wanted() {

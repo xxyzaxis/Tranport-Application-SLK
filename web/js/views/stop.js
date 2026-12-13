@@ -206,10 +206,11 @@ export function mount(el, args, ctx) {
 		patch(sub, ...modeIcons(place.Modes), status, lost ? h('span', { class: 'pill', title: t('NoLocationSub') }, icon('pin', 's'), t('NoLocation')) : null);
 	}
 
-	async function offlineTimetable(signal) {
-		const r = await api('/api/timetable', { signal, params: { stops: ids, date: todayKey() } });
+	async function offlineTimetable(signal, days = 1) {
+		const all = await Promise.all(Array.from({ length: days }, (_, i) => api('/api/timetable', { signal, params: { stops: ids, date: todayKey(i) } })));
+		const r = all[0];
 		const now = nowSec() - 60;
-		const items = r.Items.filter((d) => d.Time >= now).slice(0, 60).map((d) => ({ ...d, Id: `${d.Trip}:${d.Seq}`, Scheduled: d.Time, Predicted: null, Delay: null, Status: 'scheduled' }));
+		const items = all.flatMap((x) => x.Items).filter((d) => d.Time >= now).sort((a, b) => a.Time - b.Time).slice(0, 60).map((d) => ({ ...d, Id: `${d.Trip}:${d.Seq}`, Scheduled: d.Time, Predicted: null, Delay: null, Status: 'scheduled' }));
 		return { Items: items, Stops: r.Stops, Realtime: [], Errors: r.Errors };
 	}
 
@@ -259,6 +260,17 @@ export function mount(el, args, ctx) {
 			prefetched = true;
 			api('/api/timetable', { params: { stops: ids, date: todayKey() } }).catch(() => null);
 		}
+		let later = false;
+		if (!offline && r && !r.Items.length && mode === 'dep') {
+			const next = await offlineTimetable(signal, 2).catch((e) => {
+				if (e.name === 'AbortError') throw e;
+				return null;
+			});
+			if (next?.Items.length) {
+				r = { ...r, Items: next.Items.slice(0, 15), Stops: r.Stops.length ? r.Stops : next.Stops };
+				later = true;
+			}
+		}
 		document.documentElement.classList.toggle('offline', offline);
 		last = r;
 		drawHeader(r);
@@ -270,7 +282,7 @@ export function mount(el, args, ctx) {
 			whenMap().then(() => focus(s.Lat, s.Lon, 17));
 		}
 		filterBar.classList.toggle('hide', r.Items.length < 15);
-		patch(notes, offline ? note(t('OfflineTimetable')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
+		patch(notes, offline ? note(t('OfflineTimetable')) : later ? note(t('LaterDepartures')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
 		draw();
 		return offline ? 30 : r.Refresh ?? 60;
 	}, { interval: 30, min: 10 });

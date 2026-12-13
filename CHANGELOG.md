@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.7.3
+
+### New
+- Sync codes are easy words now, for example modry-vlak-tichy-kos-27. Existing codes keep working.
+- Protected codes: a code can carry a hidden key, so the name alone is not enough to join. Other devices are added with the link or QR code.
+- When nothing departs in the next hours, a stop shows the next departures from the timetable instead of an empty list.
+
 ## v2.7.2
 
 ### New

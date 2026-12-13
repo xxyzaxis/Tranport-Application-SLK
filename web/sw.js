@@ -1,4 +1,4 @@
-const SHELL = 'shell-v17';
+const SHELL = 'shell-v18';
 const API = 'api-v1';
 const shell = ['/', '/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/js/app.js', '/js/core/dom.js', '/js/core/i18n.js', '/js/core/store.js', '/js/core/api.js', '/js/core/live.js', '/js/core/location.js', '/js/core/format.js', '/js/core/catalog.js', '/js/core/text.js', '/js/ui/map.js', '/js/ui/sheet.js', '/js/ui/components.js', '/js/views/home.js', '/js/views/shared.js', '/js/views/tracker.js', '/js/views/notify.js', '/js/views/stop.js', '/js/views/timetable.js', '/js/views/update.js', '/js/core/version.js', '/js/views/trip.js', '/js/views/trains.js', '/js/views/planner.js', '/js/views/lines.js', '/js/views/line.js', '/js/views/disruptions.js', '/js/views/settings.js', '/js/views/onboarding.js'];
 

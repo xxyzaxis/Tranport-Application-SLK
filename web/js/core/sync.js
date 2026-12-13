@@ -1,9 +1,9 @@
 import { store } from './store.js';
 import { inBrowser, logDebug } from './api.js';
+import { WORDS } from './words.js';
 
 export const SITE = 'https://slovaktransit.xyz';
 const BASE = inBrowser ? '' : SITE;
-const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const LOCAL_ONLY = ['Debug', 'LocationAsked'];
 
 let applying = false;
@@ -11,21 +11,44 @@ let timer = 0;
 let started = false;
 
 export function newCode() {
-	return [...crypto.getRandomValues(new Uint8Array(16))].map((x) => ALPHA[x % 32]).join('');
+	const r = crypto.getRandomValues(new Uint32Array(5));
+	return [...r.slice(0, 4)].map((x) => WORDS[x % WORDS.length]).join('-') + '-' + (10 + (r[4] % 90));
+}
+
+export function legacyCode(code) {
+	return /^[A-Z2-9]{16}$/.test(code);
+}
+
+export function parseCode(input) {
+	const s = String(input ?? '').trim();
+	const m = s.match(/sync\/([^\s?#]+)/);
+	let c = m ? decodeURIComponent(m[1]) : s;
+	let key = '';
+	let claim = '';
+	const at = c.indexOf('~');
+	if (at >= 0) {
+		const extra = c.slice(at + 1);
+		c = c.slice(0, at);
+		if (extra.startsWith('claim:')) claim = extra.slice(6);
+		else key = extra;
+	}
+	const legacy = c.toUpperCase().replace(/[^A-Z0-9]/g, '');
+	const parts = c.split(/[^A-Za-z0-9]+/).filter(Boolean);
+	if (legacyCode(legacy) && parts.every((p) => p.length === 4 || parts.length === 1)) return { Code: legacy, Key: key, Claim: claim };
+	const words = parts.join('-').toLowerCase();
+	return { Code: /^[a-z0-9]{1,20}(-[a-z0-9]{1,20}){2,7}$/.test(words) ? words : '', Key: key, Claim: claim };
 }
 
 export function cleanCode(input) {
-	const s = String(input ?? '');
-	const m = s.match(/sync\/([A-Za-z0-9-]+)/);
-	return (m ? m[1] : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+	return parseCode(input).Code;
 }
 
 export function formatCode(code) {
-	return code.match(/.{1,4}/g)?.join('-') ?? code;
+	return legacyCode(code) ? code.match(/.{1,4}/g).join('-') : code;
 }
 
-export function syncLink(code) {
-	return `${SITE}/#sync/${code}`;
+export function syncLink(code, key = '') {
+	return `${SITE}/#sync/${code}${key ? '~' + key : ''}`;
 }
 
 export function syncState() {
@@ -38,10 +61,14 @@ function snapshot() {
 	return { settings: s, favorites: store.Get('favorites'), recent: store.Get('recent') };
 }
 
-async function call(code, method, body) {
+async function call(code, method, body, extra = {}) {
 	const started = performance.now();
-	const url = `${BASE}/sync/${code}`;
-	const res = await fetch(url, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout?.(15000) });
+	const url = `${BASE}/sync/${encodeURIComponent(code)}`;
+	const headers = { ...extra };
+	if (body) headers['content-type'] = 'application/json';
+	const key = syncState()?.Key;
+	if (key && !('x-key' in headers)) headers['x-key'] = key;
+	const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout?.(15000) });
 	logDebug({ Kind: 'sync', Url: `${BASE}/sync/${code.slice(0, 4)}…`, Status: res.status, Ms: Math.round(performance.now() - started), Note: method });
 	return res;
 }
@@ -63,14 +90,15 @@ function apply(remote) {
 	}
 }
 
-async function push(create = false) {
+async function push(create = false, claim = '') {
 	const st = syncState();
 	if (!st?.Code) return;
 	const At = Date.now();
-	const res = await call(st.Code, 'PUT', { At, Data: snapshot(), Create: create });
+	const res = await call(st.Code, 'PUT', { At, Data: snapshot(), Create: create }, claim ? { 'x-claim': claim } : {});
 	if (res.status === 409 && !create) return apply(await res.json());
-	if (!res.ok) throw new Error(res.status === 404 ? 'not-found' : `HTTP ${res.status}`);
-	store.Set('sync', { ...st, At });
+	if (!res.ok) throw new Error(res.status === 404 ? 'not-found' : res.status === 403 ? 'protected' : res.status === 409 ? 'taken' : `HTTP ${res.status}`);
+	const saved = await res.json().catch(() => ({}));
+	store.Set('sync', { ...syncState(), At, ...(saved.Key ? { Key: saved.Key } : {}) });
 }
 
 export async function pull() {
@@ -111,14 +139,25 @@ export async function createSync() {
 }
 
 export async function joinSync(input) {
-	const code = cleanCode(input);
-	if (code.length !== 16) throw new Error('not-found');
-	const res = await call(code, 'GET');
-	if (!res.ok) throw new Error(res.status === 404 ? 'not-found' : `HTTP ${res.status}`);
+	const p = parseCode(input);
+	if (!p.Code) throw new Error('not-found');
+	if (p.Claim) {
+		const before = syncState();
+		store.Set('sync', { Code: p.Code, At: 0 });
+		try {
+			await push(true, p.Claim);
+		} catch (e) {
+			store.Set('sync', before);
+			throw e;
+		}
+		return p.Code;
+	}
+	const res = await call(p.Code, 'GET', null, p.Key ? { 'x-key': p.Key } : { 'x-key': '' });
+	if (!res.ok) throw new Error(res.status === 404 ? 'not-found' : res.status === 403 ? 'protected' : `HTTP ${res.status}`);
 	const remote = await res.json();
-	store.Set('sync', { Code: code, At: 0 });
+	store.Set('sync', { Code: p.Code, At: 0, ...(p.Key ? { Key: p.Key } : {}) });
 	apply(remote);
-	return code;
+	return p.Code;
 }
 
 export function stopSync() {

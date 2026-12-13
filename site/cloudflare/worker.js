@@ -12,7 +12,6 @@ const RULES = [
 
 const REPO = 'xxyzaxis/Tranport-Application-SLK';
 const ASSET = /^(Spoje-Windows\.exe|Spoje-Android\.apk)$/;
-const CODE = /^[A-Z2-9]{16}$/;
 const MAX = 64 * 1024;
 const memory = new Map();
 
@@ -70,15 +69,39 @@ async function up(req, u, ctx) {
 	return new Response(body, { status: r.status, headers: { 'content-type': type, 'cache-control': r.ok ? 'public, max-age=0, must-revalidate' : 'no-store', 'x-cache': 'miss' } });
 }
 
+const RESERVED = new Set(['tung-tung-tung-sahur']);
+
+function normCode(raw) {
+	const s = decodeURIComponent(raw);
+	const legacy = s.toUpperCase();
+	if (/^[A-Z2-9]{16}$/.test(legacy)) return legacy;
+	const words = s.toLowerCase();
+	return /^[a-z0-9]{1,20}(-[a-z0-9]{1,20}){2,7}$/.test(words) && words.length <= 80 ? words : '';
+}
+
+function randomKey() {
+	const a = 'abcdefghijkmnpqrstuvwxyz23456789';
+	return [...crypto.getRandomValues(new Uint8Array(24))].map((x) => a[x % a.length]).join('');
+}
+
+function same(a, b) {
+	if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+	let d = 0;
+	for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+	return d === 0;
+}
+
+const pub = (v) => ({ At: v.At, Data: v.Data });
+
 async function sync(req, u, env) {
 	if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-	const code = decodeURIComponent(u.pathname.slice(6)).toUpperCase();
-	if (!CODE.test(code)) return json({ Error: 'bad-code' }, 400);
+	const code = normCode(u.pathname.slice(6));
+	if (!code) return json({ Error: 'bad-code' }, 400);
 	const store = env.SYNC;
-	if (req.method === 'GET') {
-		const v = await store.get(code, 'json');
-		return v ? json(v) : json({ Error: 'not-found' }, 404);
-	}
+	const key = req.headers.get('x-key') ?? '';
+	const current = await store.get(code, 'json');
+	if (current?.Key && !same(key, current.Key)) return json({ Error: 'protected' }, 403);
+	if (req.method === 'GET') return current ? json(pub(current)) : json({ Error: 'not-found' }, 404);
 	if (req.method === 'PUT') {
 		const text = await req.text();
 		if (text.length > MAX) return json({ Error: 'too-large' }, 413);
@@ -89,13 +112,17 @@ async function sync(req, u, env) {
 			return json({ Error: 'bad-body' }, 400);
 		}
 		if (typeof body?.At !== 'number' || typeof body?.Data !== 'object') return json({ Error: 'bad-body' }, 400);
-		const current = await store.get(code, 'json');
 		if (body.Create && current) return json({ Error: 'exists' }, 409);
 		if (!body.Create && !current) return json({ Error: 'not-found' }, 404);
-		if (current && current.At > body.At) return json(current, 409);
-		const saved = { At: body.At, Data: body.Data };
+		let newKey = current?.Key ?? '';
+		if (body.Create && RESERVED.has(code)) {
+			if (!env.CLAIM_KEY || !same(req.headers.get('x-claim') ?? '', env.CLAIM_KEY)) return json({ Error: 'protected' }, 403);
+			newKey = randomKey();
+		}
+		if (current && current.At > body.At) return json(pub(current), 409);
+		const saved = { At: body.At, Data: body.Data, ...(newKey ? { Key: newKey } : {}) };
 		await store.put(code, JSON.stringify(saved));
-		return json(saved);
+		return json(body.Create && newKey ? { ...pub(saved), Key: newKey } : pub(saved));
 	}
 	if (req.method === 'DELETE') {
 		await store.delete(code);
@@ -132,10 +159,13 @@ export class Room {
 	}
 }
 
-function live(req, u, env) {
-	const code = decodeURIComponent(u.pathname.slice(6)).toUpperCase();
-	if (!CODE.test(code)) return new Response('bad code', { status: 400 });
+async function live(req, u, env) {
+	const code = normCode(u.pathname.slice(6));
+	if (!code) return new Response('bad code', { status: 400 });
 	if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
+	const current = await env.SYNC.get(code, 'json');
+	if (!current) return new Response('not found', { status: 404 });
+	if (current.Key && !same(u.searchParams.get('key') ?? '', current.Key)) return new Response('protected', { status: 403 });
 	return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
 }
 

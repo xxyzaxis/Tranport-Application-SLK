@@ -1,7 +1,7 @@
 import { h, icon, patch, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { topBar, section, note } from '../ui/components.js';
-import { createSync, joinSync, stopSync, syncState, formatCode, syncLink, cleanCode } from '../core/sync.js';
+import { createSync, joinSync, stopSync, syncState, formatCode, syncLink, parseCode } from '../core/sync.js';
 
 let qrLib = null;
 
@@ -45,7 +45,7 @@ export function mount(el, args, ctx) {
 			stopScan();
 			ctx.go('sync', { replace: true });
 		} catch (e) {
-			toast(e.message === 'not-found' ? t('SyncBad') : t('SyncFail'));
+			toast(e.message === 'not-found' ? t('SyncBad') : e.message === 'protected' ? t('SyncNeedsLink') : e.message === 'taken' ? t('SyncTaken') : t('SyncFail'));
 		} finally {
 			busy = false;
 			draw();
@@ -64,7 +64,7 @@ export function mount(el, args, ctx) {
 		const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
 		scanTimer = setInterval(async () => {
 			const codes = await detector.detect(video).catch(() => []);
-			const hit = codes.map((c) => cleanCode(c.rawValue)).find((c) => c.length === 16);
+			const hit = codes.map((c) => c.rawValue).find((v) => parseCode(v).Code);
 			if (hit) join(hit);
 		}, 400);
 	};
@@ -73,22 +73,23 @@ export function mount(el, args, ctx) {
 		const st = syncState();
 		if (st?.Code) {
 			const qr = h('div', { class: 'sync-qr', 'aria-label': 'QR' });
-			qrInto(qr, syncLink(st.Code));
+			qrInto(qr, syncLink(st.Code, st.Key));
 			patch(el,
 				topBar({ title: t('Sync'), back: ctx.back }),
 				section(t('SyncCode'), h('div', { class: 'sync-box' },
 					h('div', { class: 'sync-code', 'aria-label': t('SyncCode') }, formatCode(st.Code)),
 					qr,
 					h('div', { class: 'sync-actions' },
-						h('button', { class: 'btn', onclick: () => navigator.clipboard?.writeText(formatCode(st.Code)).then(() => toast(t('Copied'))) }, icon('copy'), t('Copy')),
+						h('button', { class: 'btn', onclick: () => navigator.clipboard?.writeText(st.Key ? syncLink(st.Code, st.Key) : formatCode(st.Code)).then(() => toast(t('Copied'))) }, icon('copy'), t('Copy')),
 						h('button', { class: 'btn', onclick: () => { stopSync(); draw(); } }, t('SyncStop')),
 					),
 				)),
+				st.Key ? note(t('SyncProtected')) : null,
 				note(t('SyncOn'), t('SyncWarn'), 'warn'),
 			);
 			return;
 		}
-		const input = h('input', { class: 'sync-input', type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX-XXXX', 'aria-label': t('SyncEnter'), value: args[0] ? formatCode(cleanCode(args[0])) : '' });
+		const input = h('input', { class: 'sync-input', type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('SyncExample', { code: 'modry-vlak-tichy-kos-27' }), 'aria-label': t('SyncEnter'), value: args[0] && !args[0].includes('~') ? formatCode(parseCode(args[0]).Code) : '' });
 		const camBox = h('div');
 		patch(el,
 			topBar({ title: t('Sync'), back: ctx.back }),
@@ -121,5 +122,7 @@ export function mount(el, args, ctx) {
 	}
 
 	draw();
+	const link = args[0] ? decodeURIComponent(args.join('/')) : '';
+	if (link.includes('~') && parseCode(link).Code !== syncState()?.Code) join(link);
 	return stopScan;
 }
