@@ -11,6 +11,9 @@ import { focus, fit, setStops, setVehicles, setLines, on, whenMap } from '../ui/
 import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { bearing, meters } from '../core/motion.js';
+import { current } from '../core/arrival.js';
+import { pref } from '../core/prefs.js';
+import { onClock } from '../core/clock.js';
 
 const centers = new Map();
 
@@ -150,6 +153,8 @@ export function mount(el, args, ctx) {
 
 	function visible(items) {
 		let out = only ? items.filter((d) => d.Stop?.Id === only) : items;
+		if (!pref('Dep.ShowCancelled')) out = out.filter((d) => d.Status !== 'cancelled' && d.Status !== 'skipped');
+		if (pref('Dep.Sort') === 'line') out = [...out].sort((a, b) => String(a.Line.Name).localeCompare(String(b.Line.Name), undefined, { numeric: true }) || (a.Predicted ?? a.Scheduled) - (b.Predicted ?? b.Scheduled));
 		if (filter) out = out.filter((d) => normalize(`${d.Line.Name} ${d.Headsign} ${d.Number ?? ''}`).includes(filter));
 		return out;
 	}
@@ -188,8 +193,8 @@ export function mount(el, args, ctx) {
 	function draw() {
 		if (!last) return;
 		drawChips(last.Items);
-		const items = visible(last.Items);
-		const favs = items.filter(isFav).slice(0, 3);
+		const items = visible(current(last.Items));
+		const favs = pref('Dep.HighlightFav') ? items.filter(isFav).slice(0, 3) : [];
 		patch(favBox, favs.length && favs.length < items.length ? h('div', { class: 'favnext' }, h('div', { class: 'lbl' }, icon('star', 's'), h('span', null, t('FavComing'))), favs.map(row)) : null);
 		patch(list, items.length ? items.map(row) : empty(t('NoDepartures'), 'clock'));
 		vehicles.Now();
@@ -311,6 +316,7 @@ export function mount(el, args, ctx) {
 	}, { interval: 15, min: 5 });
 
 	const tick = setInterval(() => document.visibilityState === 'visible' && draw(), 15000);
+	const offClock = onClock(() => draw());
 	const goOnline = () => task.Now();
 	addEventListener('online', goOnline);
 	addEventListener('offline', goOnline);
@@ -332,6 +338,7 @@ export function mount(el, args, ctx) {
 		task.Stop();
 		vehicles.Stop();
 		clearInterval(tick);
+		offClock();
 		removeEventListener('online', goOnline);
 		removeEventListener('offline', goOnline);
 		on('stop', null);

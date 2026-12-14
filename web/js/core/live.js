@@ -1,4 +1,5 @@
 import { store } from './store.js';
+import { onClock } from './clock.js';
 
 const tasks = new Set();
 
@@ -17,6 +18,7 @@ export class LiveTask {
 		this.Stopped = false;
 		this.Failures = 0;
 		this.LastRun = 0;
+		this.LastWall = 0;
 		tasks.add(this);
 		if (immediate) this.Tick();
 		else this.Schedule();
@@ -28,7 +30,8 @@ export class LiveTask {
 		if (document.visibilityState === 'hidden') return;
 		this.Controller?.abort();
 		const c = this.Controller = new AbortController();
-		this.LastRun = Date.now();
+		this.LastRun = performance.now();
+		this.LastWall = Date.now();
 		try {
 			const next = await this.Run(c.signal);
 			if (typeof next === 'number' && next > 0) this.Interval = next;
@@ -53,6 +56,10 @@ export class LiveTask {
 		this.Tick();
 	}
 
+	Age() {
+		return Math.max(performance.now() - this.LastRun, Math.abs(Date.now() - this.LastWall));
+	}
+
 	Stop() {
 		this.Stopped = true;
 		clearTimeout(this.Timer);
@@ -66,11 +73,18 @@ document.addEventListener('visibilitychange', () => {
 		if (document.visibilityState === 'hidden') {
 			clearTimeout(t.Timer);
 			t.Controller?.abort();
-		} else if (Date.now() - t.LastRun > t.Interval * 1000 * factor() * .8) {
+		} else if (t.Age() > t.Interval * 1000 * factor() * .8) {
 			t.Tick();
 		} else {
 			t.Schedule();
 		}
+	}
+});
+
+onClock((reason) => {
+	if (document.visibilityState === 'hidden') return;
+	for (const t of tasks) {
+		if (reason === 'clock' || t.Age() > Math.min(t.Interval * 1000 * factor() * .8, 20000)) t.Tick();
 	}
 });
 

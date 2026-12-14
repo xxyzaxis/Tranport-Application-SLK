@@ -6,6 +6,9 @@ import { initMap, themeChanged, clearLayers, setMapPrefs, setMe, flyTo } from '.
 import { requestPosition } from './core/location.js';
 import { initSheet, setSnap, reapply } from './ui/sheet.js';
 import { startTracker } from './views/tracker.js';
+import { startClock, setServerTime } from './core/clock.js';
+import { inBrowser } from './core/api.js';
+import { pref, pruneHistory } from './core/prefs.js';
 
 const tabsEl = document.getElementById('tabs');
 const viewEl = document.getElementById('view');
@@ -33,7 +36,7 @@ const loaders = {
 };
 
 let current = null;
-let currentTab = sessionStorage.getItem('sp.tab') || store.Get('settings').StartTab || 'city';
+let currentTab = sessionStorage.getItem('sp.tab') || (pref('StartMode') === 'last' && localStorage.getItem('sp.lastTab')) || store.Get('settings').StartTab || 'city';
 let depth = 0;
 let mountId = 0;
 
@@ -46,7 +49,9 @@ function applyTheme() {
 	else delete document.documentElement.dataset.accent;
 	document.documentElement.lang = lang();
 	document.documentElement.classList.toggle('large', s.TextSize === 'large');
-	setMapPrefs({ Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, ...s.Map });
+	document.documentElement.classList.toggle('compact', pref('Density', s) === 'compact');
+	document.documentElement.classList.toggle('reduce-motion', pref('Motion', s) === 'reduce');
+	setMapPrefs({ ...pref('Map', s), ...Object.fromEntries(['Style', 'Buildings', 'Colors', 'Labels', 'LateMin', 'Rotate', 'Start', 'StopSize', 'FavStars', 'Platforms', 'Routes'].map((k) => [k, pref(`Map.${k}`, s)])) });
 	themeChanged();
 }
 
@@ -85,6 +90,7 @@ async function route() {
 	if (tabs.some((tb) => tb.Id === Name)) {
 		currentTab = Name;
 		sessionStorage.setItem('sp.tab', Name);
+		localStorage.setItem('sp.lastTab', Name);
 	}
 	renderTabs();
 	const id = ++mountId;
@@ -102,6 +108,7 @@ async function route() {
 }
 
 async function boot() {
+	startClock();
 	if (!store.Get('settings').EstOff) store.Update('settings', (x) => { x.ShowEstimated = false; x.EstOff = true; });
 	applyTheme();
 	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
@@ -141,8 +148,7 @@ async function boot() {
 			patch(viewEl, h('div', { class: 'empty' }, t('Loading')));
 		}
 	}
-	window.__clockOffset = Math.round(catalog.Time - Date.now() / 1000);
-	if (Math.abs(window.__clockOffset) < 5) window.__clockOffset = 0;
+	if (!inBrowser) setServerTime(catalog.Time);
 	if (location.hash.startsWith('#sync/') && !store.Get('settings').Onboarded) {
 		const { joinSync } = await import('./core/sync.js');
 		await joinSync(location.hash.slice(6)).then(() => history.replaceState(null, '', '#sync'), () => {});
@@ -158,9 +164,17 @@ async function boot() {
 			x.Scope = 2;
 		});
 	}
+	pruneHistory();
 	const c = city() ?? catalog.Cities[0];
-	const pos = store.Get('position');
-	initMap(document.getElementById('map'), { center: pos && Date.now() - pos.At < 3600000 ? pos : c, zoom: 13, styles: catalog.Map }).then(reapply);
+	const pos = pref('UseLocation') ? store.Get('position') : null;
+	const start = pref('Map.Start');
+	let cam = null;
+	try {
+		cam = start === 'last' ? JSON.parse(localStorage.getItem('sp.camera') ?? 'null') : null;
+	} catch {}
+	const center = cam?.Lat ? cam : start !== 'city' && pos && Date.now() - pos.At < 3600000 ? pos : c;
+	initMap(document.getElementById('map'), { center, zoom: cam?.Zoom ?? 13, styles: catalog.Map }).then(reapply);
+	import('./ui/map.js').then((m) => m.onCamera((c2) => localStorage.setItem('sp.camera', JSON.stringify({ Lat: c2.Lat, Lon: c2.Lon, Zoom: Math.round(c2.Zoom * 10) / 10 })))).catch(() => {});
 	window.addEventListener('popstate', () => {
 		if (depth > 0) depth--;
 		route();

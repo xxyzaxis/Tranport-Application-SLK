@@ -707,6 +707,86 @@ pub async fn alerts(base: &str) -> Result<FeedMessage, String> {
 	Ok(alert_feed(&rows, now_ms() / 1000))
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct StopPrediction {
+	pub trip: String,
+	pub stop: String,
+	pub seq: Option<i32>,
+	pub secs: i64,
+}
+
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+	let key = format!(" {name}=\"");
+	let a = tag.find(&key)? + key.len();
+	let b = tag[a..].find('"')? + a;
+	Some(tag[a..b].trim())
+}
+
+pub fn parse_next_departures(xml: &str, stop: &str) -> Vec<StopPrediction> {
+	xml.split("<D ")
+		.skip(1)
+		.filter_map(|rest| {
+			let tag = format!(" {}", rest.split("/>").next()?);
+			let vehicle = attr(&tag, "n")?;
+			if vehicle.is_empty() || vehicle == "0" {
+				return None;
+			}
+			let trip = attr(&tag, "iks")?;
+			if trip.is_empty() || trip == "0" {
+				return None;
+			}
+			Some(StopPrediction { trip: trip.to_string(), stop: attr(&tag, "ip").filter(|s| !s.is_empty()).unwrap_or(stop).to_string(), seq: None, secs: attr(&tag, "vr")?.parse().ok()? })
+		})
+		.collect()
+}
+
+pub fn parse_vehicle_timetable(xml: &str, trip: &str) -> Vec<StopPrediction> {
+	xml.split("<Stop ")
+		.skip(1)
+		.filter_map(|rest| {
+			let tag = format!(" {}", rest.split("/>").next()?);
+			Some(StopPrediction { trip: trip.to_string(), stop: attr(&tag, "id")?.to_string(), seq: attr(&tag, "lp").and_then(|x| x.parse().ok()), secs: attr(&tag, "s")?.parse().ok()? })
+		})
+		.collect()
+}
+
+async fn get_live(base: &str, path: &str) -> Result<(String, i64), String> {
+	let url = crate::gtfs::source::upstream(&format!("{}/Home/{}", base.trim_end_matches('/'), path));
+	let started = now_ms();
+	match http_client().get(&url).header("x-requested-with", "XMLHttpRequest").timeout(Duration::from_secs(8)).send().await {
+		Ok(r) if r.status().is_success() => {
+			crate::rt::note(&url, r.status().as_u16(), started, None);
+			let age = r.headers().get("age").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0).clamp(0, 60);
+			let at = crate::util::time::now() - age;
+			r.text().await.map(|t| (t, at)).map_err(|e| e.to_string())
+		}
+		Ok(r) => {
+			crate::rt::note(&url, r.status().as_u16(), started, None);
+			Err(format!("{path}: HTTP {}", r.status().as_u16()))
+		}
+		Err(e) => {
+			crate::rt::note(&url, 0, started, Some(e.to_string()));
+			Err(format!("{path}: {e}"))
+		}
+	}
+}
+
+pub async fn next_departures(base: &str, stop: &str) -> Result<(Vec<StopPrediction>, i64), String> {
+	let (xml, at) = get_live(base, &format!("GetNextDepartues?busStopId={stop}")).await?;
+	if !xml.contains("<Departures") {
+		return Err("GetNextDepartues: unexpected answer".into());
+	}
+	Ok((parse_next_departures(&xml, stop), at))
+}
+
+pub async fn vehicle_timetable(base: &str, vehicle: &str, trip: &str) -> Result<(Vec<StopPrediction>, i64), String> {
+	let (xml, at) = get_live(base, &format!("CNR_GetVehicleTimeTable?n={vehicle}")).await?;
+	if !xml.contains("<Schedules") {
+		return Err("CNR_GetVehicleTimeTable: unexpected answer".into());
+	}
+	Ok((parse_vehicle_timetable(&xml, trip), at))
+}
+
 #[cfg(test)]
 mod tests {
 	#[test]
@@ -761,6 +841,28 @@ mod tests {
 		at.insert(2, vec![603]);
 		let reference = vec![Some(100), Some(103), Some(106), Some(110)];
 		assert_eq!(assemble(&stops, &at, &reference), vec![Some(600), Some(603), Some(606), Some(610)]);
+	}
+
+	#[test]
+	fn parses_stop_predictions() {
+		let xml = r#"<Departures time="08:49" i="255" xmlns="">
+  <N />
+  <D i="8264" di="371408" n="0" t="46560" r="1" d="DOPRAVNÝ PODNIK" dd="P" p="R" kn="    " vr="14807" m="3" v="12:56" vn="" iks="2361079" ip="255" />
+  <D i="11362" di="371680" n="265" t="32160" r="6" d="H Á J I K" dd="T" p="R" kn="    " vr="407" m="2" v="6 min" vn="T,N,Z" iks="2363636" ip="255" />
+</Departures>"#;
+		let p = parse_next_departures(xml, "255");
+		assert_eq!(p, vec![StopPrediction { trip: "2363636".into(), stop: "255".into(), seq: None, secs: 407 }]);
+	}
+
+	#[test]
+	fn parses_vehicle_predictions() {
+		let xml = r#"<Schedules id="11362" nr="6" type="B" o="H Á J I K" xmlns="">
+  <Stop lp="8" id="127" name="ŽELEZNIČNÁ STANICA" th="" tm="&lt;1min" s="28" m="1" />
+  <Stop lp="11" id="255" name="HÁLKOVA" th="" tm="6 min" s="388" m="2" />
+</Schedules>"#;
+		let p = parse_vehicle_timetable(xml, "2363636");
+		assert_eq!(p.len(), 2);
+		assert_eq!(p[1], StopPrediction { trip: "2363636".into(), stop: "255".into(), seq: Some(11), secs: 388 });
 	}
 
 	#[test]

@@ -62,6 +62,27 @@ struct Sub {
 	sent: HashMap<String, i64>,
 	#[serde(default)]
 	lang: String,
+	#[serde(default)]
+	prefs: Value,
+}
+
+fn clean_prefs(p: &Value) -> Value {
+	let minute = |k: &str| p[k].as_i64().filter(|v| (0..1440).contains(v));
+	json!({
+		"Silent": p["Silent"].as_bool().unwrap_or(false),
+		"Vibrate": p["Vibrate"].as_bool().unwrap_or(true),
+		"Urgent": p["Urgent"].as_bool().unwrap_or(false),
+		"QuietFrom": minute("QuietFrom"),
+		"QuietTo": minute("QuietTo"),
+	})
+}
+
+pub fn in_quiet_hours(prefs: &Value, minute_of_day: i64) -> bool {
+	let (Some(from), Some(to)) = (prefs["QuietFrom"].as_i64(), prefs["QuietTo"].as_i64()) else { return false };
+	if from == to {
+		return false;
+	}
+	if from < to { minute_of_day >= from && minute_of_day < to } else { minute_of_day >= from || minute_of_day < to }
 }
 
 struct Msg {
@@ -167,7 +188,7 @@ impl PushService {
 		let _ = tokio::fs::write(config().data_dir.join("push.json"), serde_json::to_vec(&list).unwrap_or_default()).await;
 	}
 
-	pub async fn upsert(&self, subscription: &Value, watches: &Value, lang: Option<&str>) -> Result<Value, String> {
+	pub async fn upsert(&self, subscription: &Value, watches: &Value, lang: Option<&str>, prefs: &Value) -> Result<Value, String> {
 		let endpoint = subscription["endpoint"].as_str().ok_or("[PushService] invalid subscription")?;
 		let id = sub_id(endpoint);
 		let mut clean = vec![];
@@ -196,7 +217,7 @@ impl PushService {
 		let n = clean.len();
 		let mut subs = self.subs.lock().await;
 		let sent = subs.get(&id).map(|s| s.sent.clone()).unwrap_or_default();
-		subs.insert(id.clone(), Sub { id: id.clone(), subscription: subscription.clone(), watches: clean, sent, lang: if lang == Some("en") { "en".into() } else { "sk".into() } });
+		subs.insert(id.clone(), Sub { id: id.clone(), subscription: subscription.clone(), watches: clean, sent, lang: if lang == Some("en") { "en".into() } else { "sk".into() }, prefs: clean_prefs(prefs) });
 		self.save(&subs).await;
 		Ok(json!({ "Id": id, "Watches": n }))
 	}
@@ -217,14 +238,16 @@ impl PushService {
 		Some(format!("vapid t={input}.{}, k={}", URL_SAFE_NO_PAD.encode(sig.to_bytes()), self.public))
 	}
 
-	async fn send(&self, sub: &Value, m: &Msg) -> Result<(), u16> {
+	async fn send(&self, sub: &Value, m: &Msg, prefs: &Value) -> Result<(), u16> {
 		let endpoint = sub["endpoint"].as_str().ok_or(0u16)?;
-		let payload = serde_json::to_vec(&json!({ "title": m.title, "body": m.body, "tag": m.tag, "url": m.url })).map_err(|_| 0u16)?;
+		let urgent = prefs["Urgent"].as_bool().unwrap_or(false);
+		let payload = serde_json::to_vec(&json!({ "title": m.title, "body": m.body, "tag": m.tag, "url": m.url, "silent": prefs["Silent"].as_bool().unwrap_or(false), "vibrate": prefs["Vibrate"].as_bool().unwrap_or(true), "urgent": urgent })).map_err(|_| 0u16)?;
 		let body = encrypt(sub["keys"]["p256dh"].as_str().unwrap_or(""), sub["keys"]["auth"].as_str().unwrap_or(""), &payload).map_err(|_| 0u16)?;
 		let auth = self.vapid_header(endpoint).ok_or(0u16)?;
 		let res = http_client()
 			.post(endpoint)
 			.header("TTL", "600")
+			.header("Urgency", if urgent { "high" } else { "normal" })
 			.header("Content-Encoding", "aes128gcm")
 			.header("Content-Type", "application/octet-stream")
 			.header("Authorization", auth)
@@ -255,9 +278,14 @@ impl PushService {
 					continue;
 				}
 				let msgs = self.evaluate(&mut w, &mut sub.sent, t, &sub.lang).await;
+				let (h, mi) = crate::util::time::zoned_hms(t, crate::util::time::DEFAULT_TZ);
+				let quiet = in_quiet_hours(&sub.prefs, (h * 60 + mi) as i64);
 				for m in msgs {
 					dirty = true;
-					if let Err(code) = self.send(&sub.subscription, &m).await {
+					if quiet {
+						continue;
+					}
+					if let Err(code) = self.send(&sub.subscription, &m, &sub.prefs).await {
 						if code == 404 || code == 410 {
 							gone.push(sub.id.clone());
 						}
@@ -326,7 +354,7 @@ impl PushService {
 					sent.insert(format!("{}:d", w.id), delay_min);
 					out.push(Msg { title: title.clone(), body: format!("{l_delay} {delay_min} min · {l_dep} {} ({})", hm(dep), stop.stop.name), tag: w.id.clone(), url: url.clone() });
 				}
-				if dep - t <= w.lead_min * 60 && !sent.contains_key(&format!("{}:l", w.id)) {
+				if dep - t <= w.lead_min * 60 && dep >= t - 30 && !sent.contains_key(&format!("{}:l", w.id)) {
 					sent.insert(format!("{}:l", w.id), t);
 					let mins = ((dep - t) as f64 / 60.0).round().max(0.0) as i64;
 					let extra = stop.delay.filter(|d| *d != 0).map(|d| format!(" · +{} min", (d as f64 / 60.0).round() as i64)).unwrap_or_default();
@@ -390,6 +418,18 @@ fn urlencode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn quiet_hours_wrap_midnight() {
+		let p = clean_prefs(&json!({ "QuietFrom": 22 * 60, "QuietTo": 7 * 60 }));
+		assert!(in_quiet_hours(&p, 23 * 60));
+		assert!(in_quiet_hours(&p, 6 * 60 + 59));
+		assert!(!in_quiet_hours(&p, 7 * 60));
+		assert!(!in_quiet_hours(&p, 12 * 60));
+		let day = clean_prefs(&json!({ "QuietFrom": 13 * 60, "QuietTo": 14 * 60 }));
+		assert!(in_quiet_hours(&day, 13 * 60 + 30));
+		assert!(!in_quiet_hours(&clean_prefs(&json!({})), 0));
+	}
 
 	#[test]
 	fn encrypted_body_layout() {

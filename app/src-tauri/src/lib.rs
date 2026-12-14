@@ -61,8 +61,9 @@ async fn proxy(req: Request<Vec<u8>>, path: &str) -> Response<Vec<u8>> {
 			let status = res.status().as_u16();
 			let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("application/octet-stream").to_string();
 			let cache = res.headers().get("cache-control").and_then(|v| v.to_str().ok()).unwrap_or("no-cache").to_string();
+			let age = res.headers().get("age").and_then(|v| v.to_str().ok()).unwrap_or("0").to_string();
 			let body = res.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
-			Response::builder().status(status).header("content-type", kind).header("cache-control", cache).body(body).unwrap()
+			Response::builder().status(status).header("content-type", kind).header("cache-control", cache).header("age", age).body(body).unwrap()
 		}
 		Err(e) => reply(502, "text/plain", e.to_string().into_bytes()),
 	}

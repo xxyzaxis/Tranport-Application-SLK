@@ -97,4 +97,14 @@ async fn provider_realtime_and_planner() {
 	assert_eq!(rides, vec!["1", "Os 100"]);
 	assert_eq!(j["Transfers"], 1);
 	assert_eq!(j["Arrival"].as_i64().unwrap(), base + 8 * 3600 + 50 * 60);
+
+	use transit::planner::plan::{plan_with, PlanOptions};
+	let at = Some(base + 7 * 3600 + 50 * 60);
+	let ids = ["plain".to_string()];
+	let direct_only = plan_with(&registry, "plain:A", "plain:D", at, &ids, 5, &PlanOptions { max_transfers: 0, ..Default::default() }).await;
+	assert!(direct_only["Journeys"].as_array().unwrap().is_empty(), "no transfers allowed: {direct_only}");
+	let buses_only = plan_with(&registry, "plain:A", "plain:D", at, &ids, 5, &PlanOptions { modes: vec!["bus".into()], ..Default::default() }).await;
+	assert!(buses_only["Journeys"].as_array().unwrap().is_empty(), "trains excluded: {buses_only}");
+	let slow = plan_with(&registry, "plain:A", "plain:C", at, &ids, 5, &PlanOptions { walk_factor: 1.5, ..Default::default() }).await;
+	assert!(!slow["Journeys"].as_array().unwrap().is_empty());
 }

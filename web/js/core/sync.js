@@ -1,10 +1,10 @@
 import { store } from './store.js';
 import { inBrowser, logDebug } from './api.js';
 import { WORDS } from './words.js';
+import { LOCAL_ONLY } from './prefs.js';
 
 export const SITE = 'https://slovaktransit.xyz';
 const BASE = inBrowser && !window.__TAURI_INTERNALS__ ? '' : SITE;
-const LOCAL_ONLY = ['Debug', 'LocationAsked'];
 
 let applying = false;
 let timer = 0;

@@ -6,6 +6,8 @@ const HOSTS = {
 const RULES = [
 	[/^\/up\/jbb\/gtfs\/zsr\/(VehiclePositions|TripUpdates|Alerts)$/, 10],
 	[/^\/up\/mybus\/Home\/CNR_GetVehicles$/, 5],
+	[/^\/up\/mybus\/Home\/GetNextDepartues$/, 5],
+	[/^\/up\/mybus\/Home\/CNR_GetVehicleTimeTable$/, 5],
 	[/^\/up\/mybus\/Home\/GetRouteList$/, 3600],
 	[/^\/up\/mybus\/Home\/GetDispatcherMessages$/, 120],
 ];
@@ -42,15 +44,17 @@ async function up(req, u, ctx) {
 	const key = u.pathname + u.search;
 	const now = Date.now();
 	const hit = memory.get(key);
-	if (hit && now - hit.At < ttl * 1000) return new Response(hit.Body, { status: 200, headers: { 'content-type': hit.Type, 'cache-control': 'public, max-age=0, must-revalidate', 'x-cache': 'hit' } });
+	const aged = (at) => String(Math.max(0, Math.floor((now - at) / 1000)));
+	if (hit && now - hit.At < ttl * 1000) return new Response(hit.Body, { status: 200, headers: { 'content-type': hit.Type, 'cache-control': 'public, max-age=0, must-revalidate', 'x-cache': 'hit', age: aged(hit.At) } });
 	const cache = caches.default;
 	const cacheKey = new Request(`https://cache.spoje${key}`);
 	const cached = await cache.match(cacheKey);
 	if (cached) {
 		const body = await cached.arrayBuffer();
 		const type = cached.headers.get('content-type') ?? 'application/octet-stream';
-		memory.set(key, { At: now, Body: body, Type: type });
-		return new Response(body, { status: 200, headers: { 'content-type': type, 'cache-control': 'public, max-age=0, must-revalidate', 'x-cache': 'hit' } });
+		const at = Number(cached.headers.get('x-at')) || now;
+		memory.set(key, { At: at, Body: body, Type: type });
+		return new Response(body, { status: 200, headers: { 'content-type': type, 'cache-control': 'public, max-age=0, must-revalidate', 'x-cache': 'hit', age: aged(at) } });
 	}
 	const [, , host, ...rest] = u.pathname.split('/');
 	let r;
@@ -64,9 +68,9 @@ async function up(req, u, ctx) {
 	if (r.ok) {
 		memory.set(key, { At: now, Body: body, Type: type });
 		if (memory.size > 500) memory.delete(memory.keys().next().value);
-		ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { 'content-type': type, 'cache-control': `public, max-age=${ttl}` } })));
+		ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { 'content-type': type, 'cache-control': `public, max-age=${ttl}`, 'x-at': String(now) } })));
 	}
-	return new Response(body, { status: r.status, headers: { 'content-type': type, 'cache-control': r.ok ? 'public, max-age=0, must-revalidate' : 'no-store', 'x-cache': 'miss' } });
+	return new Response(body, { status: r.status, headers: { 'content-type': type, 'cache-control': r.ok ? 'public, max-age=0, must-revalidate' : 'no-store', 'x-cache': 'miss', age: '0' } });
 }
 
 const RESERVED = new Set(['tung-tung-tung-sahur']);
@@ -176,6 +180,7 @@ export default {
 		if (u.pathname.startsWith('/live/')) return live(req, u, env);
 		if (u.pathname.startsWith('/sync/')) return sync(req, u, env);
 		if (u.pathname.startsWith('/download/')) return download(decodeURIComponent(u.pathname.slice(10)));
+		if (u.pathname === '/up/time') return new Response(JSON.stringify({ Now: Date.now() }), { headers: { ...cors, 'content-type': 'application/json' } });
 		if (u.pathname.startsWith('/up/')) return up(req, u, ctx);
 		return env.ASSETS.fetch(req);
 	},

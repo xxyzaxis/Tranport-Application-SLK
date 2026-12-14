@@ -21,11 +21,13 @@ self.fetch = async (input, opts) => {
 };
 
 let ready = null;
+let clock = 0;
 let booted = false;
 
 function boot() {
 	ready = init({ module_or_path: new URL('./spoje_engine_bg.wasm', import.meta.url) }).then(() => {
 		const engine = new Engine(`${origin}/up`, [`https://raw.githubusercontent.com/${RELEASE_REPO}/data/{file}`], [`${origin}/data/{file}`]);
+		engine.set_clock?.(clock);
 		setInterval(() => engine.sweep(), 60000);
 		booted = true;
 		return engine;
@@ -41,6 +43,11 @@ boot();
 self.onmessage = async (e) => {
 	if ('debug' in e.data) {
 		debug = !!e.data.debug;
+		return;
+	}
+	if ('clock' in e.data) {
+		clock = Number(e.data.clock) || 0;
+		ready?.then((engine) => engine.set_clock?.(clock)).catch(() => {});
 		return;
 	}
 	const { id, url } = e.data;

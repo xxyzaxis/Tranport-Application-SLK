@@ -3,6 +3,7 @@ import { h, icon, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { badge } from '../ui/components.js';
 import { store } from '../core/store.js';
+import { keepHistory } from '../core/prefs.js';
 import { provider, usableIds } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { track, motion } from '../core/motion.js';
@@ -65,8 +66,9 @@ export function favoriteTripRows(list, go) {
 }
 
 export function addRecentPlace(place) {
+	if (!keepHistory()) return;
 	store.Update('recent', (r) => {
-		r.Places = [place, ...r.Places.filter((p) => p.Key !== place.Key)].slice(0, 8);
+		r.Places = [{ ...place, At: Date.now() }, ...r.Places.filter((p) => p.Key !== place.Key)].slice(0, 8);
 	});
 }
 

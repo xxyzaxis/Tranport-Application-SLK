@@ -14,4 +14,9 @@
 	<string name="w_on_time">on time</string>
 	<string name="w_edit">Edit widget</string>
 	<string name="w_refresh">Open Spoje to refresh</string>
+	<string name="w_min">%1$d min</string>
+	<string name="w_lt_min">&lt;1 min</string>
+	<string name="w_hm">%1$d h %2$d min</string>
+	<string name="w_scheduled">timetable</string>
+	<string name="w_cancelled">cancelled</string>
 </resources>

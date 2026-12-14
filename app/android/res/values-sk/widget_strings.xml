@@ -14,4 +14,9 @@
 	<string name="w_on_time">načas</string>
 	<string name="w_edit">Upraviť widget</string>
 	<string name="w_refresh">Otvoriť Spoje a obnoviť</string>
+	<string name="w_min">%1$d min</string>
+	<string name="w_lt_min">&lt;1 min</string>
+	<string name="w_hm">%1$d h %2$d min</string>
+	<string name="w_scheduled">podľa CP</string>
+	<string name="w_cancelled">zrušený</string>
 </resources>

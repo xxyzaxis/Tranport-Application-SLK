@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.9.0
+
+### New
+- Žilina buses count down to the arrival time DPMŽ itself predicts for your stop, not the timetable time plus a delay. Stop departures, favorites, the planner, trip details, widgets and notifications all use the same prediction.
+- Settings are organized into categories (General, Appearance, Map, Transport & departures, Journey planner, Notifications, Widgets, Favorites & history, Data & privacy, Advanced), with a search, quick settings you can choose, and presets: Default, Minimal, Detailed and Battery saver. On computers the categories stay in a sidebar.
+- New settings: start where you left off, compact density, reduced animations, map rotation, where the map starts, stop marker size, favorite stars, platform arrows and route lines on the map, sorting departures by line, hiding platforms, "via" stops, delays or cancelled trips, and turning off favorite highlighting.
+- Journey planner settings: maximum walking distance, maximum transfers, walking speed, minimum transfer time, transport types, operators, a default start and destination, and how results are ordered.
+- Notification settings: reminder time, sound, quiet hours and priority. History settings: keep recent searches or not, and for how long. Data settings: turn off location, clear saved answers, and a network check.
+- Widgets: the nearest stops widget lists up to three stops with walking distance, the trip widget shows transfers, walking and connections at risk, the disruptions widget puts your favorite lines first and shows the operator, and large widgets show disruptions on their lines. Tap a line badge to open the line; the refresh button updates live times without opening the app.
+
+### Fixed
+- Countdowns never go negative and never show "0 min". After the phone sleeps or the app is in the background, every countdown is recalculated from the real departure time the moment you return, departed buses disappear, and old live data is no longer shown as live.
+- The app corrects for a wrong clock on the device, also when the time is changed while the app is open.
+- Android widgets count "5 min, 1 min, <1 min" from the departure time, update at the moment the minute changes, and react to time and time zone changes.
+- Mirroring the map between a computer and a phone shows the same area on both, instead of zooming to the other screen's size.
+
 ## v2.8.4
 
 ### Fixed

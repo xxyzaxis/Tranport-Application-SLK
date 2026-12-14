@@ -97,7 +97,7 @@ async fn push_subscribe(State(s): State<AppState>, h: HeaderMap, body: axum::bod
 	let r = async {
 		let push = s.push.as_ref().ok_or_else(|| fail(503, "push-disabled"))?;
 		let v: Value = serde_json::from_slice(&body).map_err(|_| fail(400, "bad-body"))?;
-		let res = push.upsert(&v["Subscription"], &v["Watches"], v["Lang"].as_str()).await.map_err(|e| ApiError { status: 400, code: "bad-subscription".into(), message: e })?;
+		let res = push.upsert(&v["Subscription"], &v["Watches"], v["Lang"].as_str(), &v["Prefs"]).await.map_err(|e| ApiError { status: 400, code: "bad-subscription".into(), message: e })?;
 		reply(&res)
 	}
 	.await;

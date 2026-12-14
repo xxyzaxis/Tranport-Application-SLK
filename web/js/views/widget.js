@@ -4,7 +4,7 @@ import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
 import { usableIds } from '../core/catalog.js';
 import { section, topBar, dropdown, searchField, placeRow, badge, empty, skeleton, note } from '../ui/components.js';
-import { listWidgets, saveWidget, widgetName, dayKey, favKey, typeOf, TYPES } from '../core/widgets.js';
+import { listWidgets, saveWidget, widgetName, dayKey, favKey, typeOf, TYPES, widgetDefaults } from '../core/widgets.js';
 import { on, setStops, focus, whenMap } from '../ui/map.js';
 import { stopsFeed, majorFeed } from './shared.js';
 import { directionLabel } from './stop.js';
@@ -46,7 +46,7 @@ export function mount(el, args, ctx) {
 	listWidgets().then((list) => {
 		w = list.find((x) => x.Id === id);
 		if (!w) return patch(body, empty(t('WidgetGone'), 'info'));
-		cfg = { Theme: 'auto', Opacity: 100, Time: 'both', Lines: [], Platform: '', Title: '', ...(w.Config || {}) };
+		cfg = { ...widgetDefaults(), Lines: [], Platform: '', Title: '', ...(w.Config || {}) };
 		cfg.Type = typeOf(w);
 		patch(body, typeBox, pickBox, searchWrap, results, linesBox, dirBox, extraBox, displayBox, h('div', { style: { padding: '12px 0 24px' } }, saveBtn));
 		draw();

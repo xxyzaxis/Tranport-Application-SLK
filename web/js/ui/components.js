@@ -3,6 +3,9 @@ import { t, locale } from '../core/i18n.js';
 import { hm, until, delayText, dist, dayLabel, nowSec, ago } from '../core/format.js';
 import { getCatalog } from '../core/catalog.js';
 import { colorOfLine } from './map.js';
+import { resolve, goneAt } from '../core/arrival.js';
+import { onClock } from '../core/clock.js';
+import { pref } from '../core/prefs.js';
 
 let tipEl = null;
 let tipTimer = 0;
@@ -116,29 +119,34 @@ export function modeIcons(modes, cls = 's') {
 	return (modes ?? []).slice(0, 3).map((m) => icon(m, cls));
 }
 
+export function countdownEl(d, cls = 'min') {
+	if (d.Status === 'cancelled' || d.Status === 'skipped') return h('span', { class: `${cls} cancel` }, hm(d.Scheduled));
+	const r = resolve(d);
+	return h('span', { class: `${cls} ${r.Live ? 'live' : ''}`.trim(), 'data-due': r.At, 'data-sched': d.Scheduled, 'data-live-until': r.LiveUntil ?? null }, until(r.At));
+}
+
 export function depTime(d) {
-	const tm = d.Predicted ?? d.Scheduled;
-	if (d.Status === 'cancelled' || d.Status === 'skipped') return h('span', { class: 'min cancel' }, hm(d.Scheduled));
-	return h('span', { class: `min ${d.Status === 'live' ? 'live' : ''}` }, until(tm));
+	return countdownEl(d);
 }
 
 export function depSub(d) {
-	const tm = d.Predicted ?? d.Scheduled;
-	const late = d.Delay !== null && d.Delay !== undefined && Math.abs(d.Delay) >= 60;
+	const r = resolve(d);
+	const late = r.Live && r.Delay !== null && Math.abs(r.Delay) >= 60;
 	return h('span', { class: 'tm' },
 		late ? h('s', null, hm(d.Scheduled)) : null,
-		hm(tm),
-		dayLabel(tm) ? ` ${dayLabel(tm)}` : '',
+		hm(r.At),
+		dayLabel(r.At) ? ` ${dayLabel(r.At)}` : '',
 	);
 }
 
 export function delayTag(d) {
 	if (d.Status === 'cancelled') return h('span', { class: 'tag cancel' }, t('Cancelled'));
 	if (d.Status === 'skipped') return h('span', { class: 'tag cancel' }, t('Skipped'));
-	if (d.Status !== 'live' || d.Delay === null || d.Delay === undefined) return null;
-	const m = Math.round(d.Delay / 60);
+	const r = resolve(d);
+	if (!r.Live || r.Delay === null || r.Delay === undefined || !pref('Dep.ShowDelay')) return null;
+	const m = Math.round(r.Delay / 60);
 	if (m === 0) return null;
-	return h('span', { class: `dl ${m < 0 ? 'ok' : m >= 5 ? 'bad' : ''}` }, icon('timer', 's'), delayText(d.Delay));
+	return h('span', { class: `dl ${m < 0 ? 'ok' : m >= 5 ? 'bad' : ''}` }, icon('timer', 's'), delayText(r.Delay));
 }
 
 function operatorName(d) {
@@ -147,16 +155,20 @@ function operatorName(d) {
 
 export function departureRow(d, onClick, { showStop = false, showOperator = false, fav = null } = {}) {
 	const star = fav ? h('span', { class: 'favbtn', role: 'button', tabindex: '0', title: t('Removed'), 'aria-label': t('Favorites'), onclick: (e) => { e.stopPropagation(); fav(); }, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); fav(); } } }, icon('star', 's')) : null;
-	return h('button', { class: `row dep ${fav ? 'isfav' : ''}`.trim(), onclick: onClick },
+	const live = resolve(d).Live;
+	if (!pref('Dep.HighlightFav')) fav = null;
+	const showVia = pref('Dep.ShowVia');
+	const showPlatform = pref('Dep.ShowPlatform');
+	return h('button', { class: `row dep ${fav ? 'isfav' : ''}`.trim(), onclick: onClick, 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 },
 		star,
 		badge(d.Line, 'big'),
 		h('div', { class: 'main' },
 			h('span', { class: 't1' }, d.Headsign || ''),
 			h('span', { class: 't2' },
-				d.Status === 'live' ? h('span', { class: 'livedot', title: t('Live'), 'aria-label': t('Live'), role: 'img' }) : null,
+				live ? h('span', { class: 'livedot', title: t('Live'), 'aria-label': t('Live'), role: 'img' }) : null,
 				d.Line?.Mode === 'train' && d.Number && !String(d.Line.Name).includes(d.Number) ? h('span', null, `${t('TrainNo')} ${d.Number}`) : null,
-				d.Via ? h('span', { class: 'via' }, t('Via', { name: d.Via })) : null,
-				d.Stop?.Platform ? h('span', null, `${t('Platform')} ${d.Stop.Platform}`) : null,
+				d.Via && showVia ? h('span', { class: 'via' }, t('Via', { name: d.Via })) : null,
+				d.Stop?.Platform && showPlatform ? h('span', null, `${t('Platform')} ${d.Stop.Platform}`) : null,
 				showStop && d.Stop?.Name ? h('span', null, d.Stop.Name) : null,
 				showOperator ? h('span', null, operatorName(d)) : null,
 			),
@@ -199,7 +211,7 @@ export function favCard(p, onClick) {
 	const deps = (p.Departures ?? []).slice(0, 2);
 	return h('button', { class: 'fcard', onclick: onClick },
 		h('span', { class: 'fn' }, icon('star', 's'), h('span', null, p.Name)),
-		deps.length ? deps.map((d) => h('span', { class: 'fd' }, badge(d.Line), h('span', { class: 'h' }, d.Headsign), h('span', { class: `m ${d.Status === 'live' ? 'live' : ''}` }, d.Status === 'cancelled' ? '×' : until(d.Predicted ?? d.Scheduled)))) : h('span', { class: 'fe' }, t('NoDepartures')),
+		deps.length ? deps.map((d) => h('span', { class: 'fd', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 }, badge(d.Line), h('span', { class: 'h' }, d.Headsign), d.Status === 'cancelled' ? h('span', { class: 'm' }, '×') : countdownEl(d, 'm'))) : h('span', { class: 'fe' }, t('NoDepartures')),
 	);
 }
 
@@ -220,7 +232,7 @@ export function placeRow(p, onClick, { departures = true, query = '' } = {}) {
 				p.Dist !== undefined && p.Dist !== null ? dist(p.Dist) : null,
 				departures && p.Departures?.length ? null : h('span', { class: 'lines' }, (p.Lines ?? []).slice(0, 8).map((l) => badge(l))),
 			),
-			departures && p.Departures?.length ? h('span', { class: 't2' }, p.Departures.slice(0, 3).map((d) => h('span', { style: { display: 'inline-flex', gap: '4px', alignItems: 'center', marginRight: '6px' } }, badge(d.Line), h('span', { class: d.Status === 'live' ? 'dl ok' : d.Status === 'cancelled' ? 'dl bad' : '' }, d.Status === 'cancelled' ? '×' : until(d.Predicted ?? d.Scheduled))))) : null,
+			departures && p.Departures?.length ? h('span', { class: 't2' }, p.Departures.slice(0, 3).map((d) => h('span', { style: { display: 'inline-flex', gap: '4px', alignItems: 'center', marginRight: '6px' }, 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 }, badge(d.Line), d.Status === 'cancelled' ? h('span', { class: 'dl bad' }, '×') : countdownEl(d, resolve(d).Live ? 'dl ok' : '')))) : null,
 		),
 		icon('chev', 's'),
 	);
@@ -343,10 +355,36 @@ export function since(ts) {
 	return h('span', { class: 'since', 'data-since': ts }, t('UpdatedAgo', { t: ago(ts) }));
 }
 
-setInterval(() => {
-	if (document.visibilityState !== 'visible') return;
-	for (const el of document.querySelectorAll('[data-since]')) el.textContent = t('UpdatedAgo', { t: ago(+el.dataset.since) });
-}, 1000);
+function downgrade(el) {
+	const sched = +el.dataset.sched;
+	el.dataset.due = sched;
+	delete el.dataset.liveUntil;
+	el.classList.remove('live', 'ok');
+	const row = el.closest('[data-gone]');
+	if (!row) return;
+	row.dataset.gone = row.dataset.goneSched ?? sched + 30;
+	row.querySelector('.livedot')?.remove();
+	row.querySelector('.dl')?.remove();
+	const tm = row.querySelector('.tm');
+	if (tm) tm.textContent = `${hm(sched)}${dayLabel(sched) ? ` ${dayLabel(sched)}` : ''}`;
+}
+
+export function refreshTimes(root = document) {
+	const now = nowSec();
+	for (const el of root.querySelectorAll('[data-due]')) {
+		if (el.dataset.liveUntil && now > +el.dataset.liveUntil) downgrade(el);
+		const text = until(+el.dataset.due);
+		if (el.textContent !== text) el.textContent = text;
+	}
+	for (const el of root.querySelectorAll('[data-gone]')) {
+		const gone = now > +el.dataset.gone;
+		if (el.hidden !== gone) el.hidden = gone;
+	}
+	for (const el of root.querySelectorAll('[data-since]')) el.textContent = t('UpdatedAgo', { t: ago(+el.dataset.since) });
+}
+
+setInterval(() => document.visibilityState === 'visible' && refreshTimes(), 1000);
+onClock(() => refreshTimes());
 
 function smsHref(number, body) {
 	const sep = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? '&' : '?';

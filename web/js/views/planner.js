@@ -5,7 +5,9 @@ import { store } from '../core/store.js';
 import { usableIds } from '../core/catalog.js';
 import { lastPosition, requestPosition } from '../core/location.js';
 import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../core/format.js';
-import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor } from '../ui/components.js';
+import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor, countdownEl } from '../ui/components.js';
+import { resolve } from '../core/arrival.js';
+import { pref, keepHistory } from '../core/prefs.js';
 import { setRoute, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
 import { stopsFeed } from './shared.js';
 
@@ -28,8 +30,30 @@ function sameJourney(a, b) {
 	return a && b && a.From.Spec === b.From.Spec && a.To.Spec === b.To.Spec;
 }
 
+function plannerProviders() {
+	const all = usableIds(null);
+	const chosen = pref('Planner.Providers').filter((id) => all.includes(id));
+	return chosen.length ? chosen : all;
+}
+
+function defaultPlaces() {
+	if (state.From || state.To) return;
+	const pos = pref('Planner.From') === 'location' ? lastPosition() : null;
+	if (pos) state.From = { Label: t('CurrentLocation'), Spec: `${pos.Lat.toFixed(5)},${pos.Lon.toFixed(5)}`, Lat: pos.Lat, Lon: pos.Lon, Icon: 'locate' };
+	const to = pref('Planner.To');
+	const fav = to ? store.Get('favorites').Stops.find((f) => f.Ids.join(',') === to) : null;
+	if (fav) state.To = { Label: fav.Name, Spec: fav.Ids[0], Lat: fav.Lat, Lon: fav.Lon };
+}
+
+function sortJourneys(list) {
+	const by = pref('Planner.Sort');
+	const key = by === 'fastest' ? (j) => j.Duration : by === 'transfers' ? (j) => j.Transfers * 1e6 + j.Arrival : by === 'walk' ? (j) => (j.Walk ?? 0) * 1e3 + j.Arrival : null;
+	return key ? [...list].sort((a, b) => key(a) - key(b)) : list;
+}
+
 export function mount(el, args, ctx) {
-	const providers = usableIds(null);
+	defaultPlaces();
+	const providers = plannerProviders();
 	const fromIn = h('input', { placeholder: t('From'), 'aria-label': t('From'), autocomplete: 'off', value: placeLabel(state.From) });
 	const toIn = h('input', { placeholder: t('To'), 'aria-label': t('To'), autocomplete: 'off', value: placeLabel(state.To) });
 	const sug = h('ul', { class: 'sug' });
@@ -238,9 +262,11 @@ export function mount(el, args, ctx) {
 		if (r.Error === 'no-stops-nearby' || !r.Journeys.length) return patch(results, empty(t('NoJourneys')), r.WalkOnly ? note(`${t('Walk')} ${dist(r.WalkOnly.Distance)}`, `${walkMin(r.WalkOnly.Distance)} ${t('Min')}`) : null);
 		patch(results,
 			r.WalkOnly && r.WalkOnly.Duration < 900 ? h('div', { class: 'row' }, icon('walk'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${t('Walk')} ${dist(r.WalkOnly.Distance)}`)), h('span', { class: 'tm' }, `${walkMin(r.WalkOnly.Distance)} ${t('Min')}`)) : null,
-			r.Journeys.map((j, i) => {
+			sortJourneys(r.Journeys).map((j, i) => {
 				const first = j.Legs.find((l) => l.Kind === 'ride');
-				const live = first?.Realtime.Departure;
+				const dep = first ? { Scheduled: first.Start, Predicted: first.Realtime.Departure, Delay: first.Realtime.Delay, Status: first.Realtime.Status, LiveAt: first.Realtime.LiveAt } : null;
+				const fresh = dep ? resolve(dep) : null;
+				const live = fresh?.Live ? fresh.At : null;
 				const wrap = h('div');
 				const row = h('button', { class: 'jr', 'aria-expanded': state.Open === i ? 'true' : 'false', onclick: () => {
 					state.Open = state.Open === i ? -1 : i;
@@ -250,7 +276,7 @@ export function mount(el, args, ctx) {
 					h('div', { class: 'a' }, h('span', { class: 'tt' }, `${hm(j.Departure)} – ${hm(j.Arrival)}`), dayLabel(j.Departure) ? h('span', { class: 'tm' }, dayLabel(j.Departure)) : null, h('span', { class: 'du' }, duration(j.Duration))),
 					h('div', { class: 'legs' }, legChips(j)),
 					h('div', { class: 'meta' },
-						first ? h('span', null, j.Live ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : icon('clock', 's'), `${hm(live ?? first.Start)} ${first.From.Name}`) : null,
+						first ? h('span', null, live ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : icon('clock', 's'), `${hm(live ?? first.Start)} ${first.From.Name} · `, countdownEl(dep, 'cd')) : null,
 						h('span', null, icon('transfer', 's'), j.Transfers ? `${j.Transfers} ${j.Transfers === 1 ? t('Transfer') : t('Transfers')}` : t('Direct')),
 						j.Walk > 50 ? h('span', null, icon('walk', 's'), `${walkMin(j.Walk)} ${t('Min')}`) : null,
 						j.Cancelled ? h('span', { class: 'tag cancel' }, t('Cancelled')) : null,
@@ -277,12 +303,12 @@ export function mount(el, args, ctx) {
 		draw();
 		ctl?.abort();
 		ctl = new AbortController();
-		store.Update('recent', (r) => {
-			r.Plans = [{ From: state.From, To: state.To }, ...r.Plans.filter((p) => !sameJourney(p, state))].slice(0, 6);
+		if (keepHistory()) store.Update('recent', (r) => {
+			r.Plans = [{ From: state.From, To: state.To, At: Date.now() }, ...r.Plans.filter((p) => !sameJourney(p, state))].slice(0, 6);
 		});
 		try {
 			if (!fromRemote) dispatchEvent(new CustomEvent('plan-changed', { detail: { From: state.From, To: state.To, Time: state.Time } }));
-			state.Result = await api('/api/plan', { signal: ctl.signal, params: { from: state.From.Spec, to: state.To.Spec, time: state.Time ?? undefined, providers, limit: 6 } });
+			state.Result = await api('/api/plan', { signal: ctl.signal, params: { from: state.From.Spec, to: state.To.Spec, time: state.Time ?? undefined, providers, limit: 6, transfers: pref('Planner.MaxTransfers'), walk: pref('Planner.MaxWalk'), pace: { slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? undefined, change: pref('Planner.Change'), modes: pref('Planner.Modes') } });
 		} catch (e) {
 			if (isAbort(e)) return;
 			state.Result = { Journeys: [], Error: 'failed' };

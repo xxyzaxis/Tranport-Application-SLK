@@ -290,7 +290,37 @@ const FONTS = {
 function family() {
 	return EXTRA_STYLES[prefs.Style]?.Family ?? 'openfreemap';
 }
-let prefs = { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5 };
+let prefs = { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, StopSize: 'normal', FavStars: true, Platforms: true, Routes: true };
+
+export function reducedMotion() {
+	return document.documentElement.classList.contains('reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function stopSize() {
+	const k = prefs.StopSize === 'large' ? 1.35 : 1;
+	return ['interpolate', ['linear'], ['zoom'], 13, ['case', ['==', ['get', 'sel'], 1], 0.85 * k, 0.55 * k], 17, ['case', ['==', ['get', 'sel'], 1], 1.3 * k, 0.95 * k]];
+}
+
+function applyRotate() {
+	if (!map) return;
+	if (prefs.Rotate) {
+		map.dragRotate.enable();
+		map.touchZoomRotate.enableRotation();
+	} else {
+		map.dragRotate.disable();
+		map.touchZoomRotate.disableRotation();
+		if (map.getBearing() !== 0) map.easeTo({ bearing: 0, duration: reducedMotion() ? 0 : 300 });
+	}
+}
+
+function applyLayerPrefs() {
+	if (!map) return;
+	const vis = (id, on) => map.getLayer(id) && map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+	if (map.getLayer('stops')) map.setLayoutProperty('stops', 'icon-size', stopSize());
+	vis('lines', prefs.Routes);
+	vis('lines-casing', prefs.Routes);
+	vis('stop-heading', prefs.Platforms);
+}
 
 function styleUrl() {
 	if (prefs.Style === 'auto' || !MAP_STYLES.includes(prefs.Style)) return isDark() ? styleUrls.Dark : styleUrls.Light;
@@ -310,6 +340,8 @@ export function setMapPrefs(p) {
 	if (old.Style !== prefs.Style) return themeChanged();
 	if (map.getLayer('buildings-3d')) map.setLayoutProperty('buildings-3d', 'visibility', prefs.Buildings ? 'visible' : 'none');
 	if (map.getLayer('vehicles')) map.setLayoutProperty('vehicles', 'text-field', prefs.Labels ? ['get', 'label'] : '');
+	if (old.Rotate !== prefs.Rotate) applyRotate();
+	applyLayerPrefs();
 	push();
 }
 
@@ -317,7 +349,7 @@ let pingAnim = 0;
 
 function pingLate() {
 	cancelAnimationFrame(pingAnim);
-	if (!map?.getLayer('vehicle-late-ping') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+	if (!map?.getLayer('vehicle-late-ping') || reducedMotion()) return;
 	const start = performance.now();
 	const step = (now) => {
 		const k = Math.min(1, (now - start) / 1300);
@@ -395,7 +427,7 @@ function addLayers() {
 	map.addLayer({ id: 'stop-cluster-count', type: 'symbol', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': FONTS[family()].Bold, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': dark ? '#f2f2f5' : '#14161b' } });
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
 		'icon-image': ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 13, ['case', ['==', ['get', 'sel'], 1], 0.85, 0.55], 17, ['case', ['==', ['get', 'sel'], 1], 1.3, 0.95]],
+		'icon-size': stopSize(),
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
 		'symbol-sort-key': ['get', 'sel'],
@@ -487,6 +519,7 @@ function addLayers() {
 		'text-optional': true,
 	}, paint: { 'text-color': ['get', 'color'], 'text-halo-color': bg, 'text-halo-width': 2 } });
 	addModeImages(dark);
+	applyLayerPrefs();
 	push();
 }
 
@@ -700,7 +733,7 @@ function push() {
 	map.getSource('lines')?.setData(data.lines.length && data.linesFc ? data.linesFc : fc([]));
 	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
 	map.getSource('alerts')?.setData(fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
-	map.getSource('major')?.setData(fc(data.major.map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
+	map.getSource('major')?.setData(fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
 	map.getSource('me').setData(data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
 
@@ -713,7 +746,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			if (!lib.supported?.({ failIfMajorPerformanceCaveat: false }) && lib.supported) throw new Error('webgl');
 			currentStyle = styleUrl();
 			map = new lib.Map({ container: el, style: currentStyle, center: [center.Lon, center.Lat], zoom, attributionControl: { compact: true }, pitchWithRotate: true, dragRotate: false, maxPitch: 60, fadeDuration: 0, renderWorldCopies: false });
-			map.touchZoomRotate.disableRotation();
+			applyRotate();
 			el.append(controls());
 			map.on('style.load', () => {
 				osmKey = '';
@@ -742,7 +775,8 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			map.on('moveend', (e) => {
 				if (userMove || e.originalEvent || Date.now() - lastInput < 1500) {
 					const c = map.getCenter();
-					for (const fn of cameraListeners) fn({ Lat: c.lat, Lon: c.lng, Zoom: map.getZoom(), Bearing: map.getBearing(), Pitch: map.getPitch() });
+					const v = viewSize();
+					for (const fn of cameraListeners) fn({ Lat: c.lat, Lon: c.lng, Zoom: map.getZoom(), Bearing: map.getBearing(), Pitch: map.getPitch(), W: v.W, H: v.H });
 				}
 				userMove = false;
 				clearTimeout(moveTimer);
@@ -919,14 +953,26 @@ export function onCamera(fn) {
 	cameraListeners.push(fn);
 }
 
+function viewSize() {
+	const p = map.getPadding();
+	const canvas = map.getCanvas();
+	return { W: Math.max(1, canvas.clientWidth - p.left - p.right), H: Math.max(1, canvas.clientHeight - p.top - p.bottom) };
+}
+
 export function setCamera(c) {
 	if (!map || !Number.isFinite(c?.Lat) || !Number.isFinite(c?.Lon)) return;
-	map.easeTo({ center: [c.Lon, c.Lat], zoom: c.Zoom ?? map.getZoom(), bearing: c.Bearing ?? 0, pitch: c.Pitch ?? 0, duration: 300 });
+	let z = c.Zoom ?? map.getZoom();
+	if (c.W > 0 && c.H > 0) {
+		const v = viewSize();
+		z += Math.log2(Math.min(v.W / c.W, v.H / c.H));
+	}
+	z = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), z));
+	map.easeTo({ center: [c.Lon, c.Lat], zoom: z, bearing: c.Bearing ?? 0, pitch: c.Pitch ?? 0, duration: reducedMotion() ? 0 : 300 });
 }
 
 export function flyTo(lat, lon, z) {
 	if (!located({ Lat: lat, Lon: lon })) return;
-	map?.easeTo({ center: [lon, lat], zoom: z ?? Math.max(map.getZoom(), 14), duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 });
+	map?.easeTo({ center: [lon, lat], zoom: z ?? Math.max(map.getZoom(), 14), duration: reducedMotion() ? 0 : 600 });
 }
 
 export function focus(lat, lon, z) {
@@ -941,7 +987,7 @@ export function fit(points, maxZoom = 15) {
 	for (const [la, lo] of points) {
 		s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo);
 	}
-	map.fitBounds([[w, s], [e, n]], { padding: 50, maxZoom, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 600 });
+	map.fitBounds([[w, s], [e, n]], { padding: 50, maxZoom, duration: reducedMotion() ? 0 : 600 });
 }
 
 const located = (x) => Number.isFinite(x?.Lat) && Number.isFinite(x?.Lon) && !(x.Lat === 0 && x.Lon === 0);
@@ -1035,7 +1081,7 @@ export function setVehicles(list) {
 	if (prefs.LateMin > 0 && list.some((v) => v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60)) setTimeout(pingLate, 50);
 	const prev = new Map(data.vehicles.map((v) => [v.Key, v]));
 	const next = list.map((v) => ({ ...v }));
-	const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	const reduce = reducedMotion();
 	const moving = !reduce && next.length <= 400 && document.visibilityState === 'visible' ? next.filter((v) => {
 		const p = prev.get(v.Key);
 		return v.Kind === 'live' && p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02;
@@ -1075,7 +1121,7 @@ export function setSelected(v) {
 	}
 	const same = prev && prev.Key === v.Key;
 	const updated = !same || prev.Ts !== v.Ts;
-	const jump = !same || matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(prev.Lat - v.Lat) + Math.abs(prev.Lon - v.Lon) > .02;
+	const jump = !same || reducedMotion() || Math.abs(prev.Lat - v.Lat) + Math.abs(prev.Lon - v.Lon) > .02;
 	if (jump) {
 		data.selected = { ...v };
 		push();

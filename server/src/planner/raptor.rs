@@ -31,7 +31,26 @@ struct WalkParent {
 	dur: i32,
 }
 
+pub struct Options {
+	pub max_rounds: usize,
+	pub min_transfer: i32,
+	pub walk_factor: f64,
+	pub max_walk_sec: i32,
+	pub allowed: Option<Vec<bool>>,
+}
+
+impl Default for Options {
+	fn default() -> Self {
+		Options { max_rounds: 5, min_transfer: 60, walk_factor: 1.0, max_walk_sec: i32::MAX, allowed: None }
+	}
+}
+
 pub fn raptor(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], depart: i32, max_rounds: usize, min_transfer: i32) -> Vec<Journey> {
+	raptor_with(net, access, egress, depart, &Options { max_rounds, min_transfer, ..Default::default() })
+}
+
+pub fn raptor_with(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], depart: i32, opt: &Options) -> Vec<Journey> {
+	let (max_rounds, min_transfer) = (opt.max_rounds.max(1), opt.min_transfer);
 	let n = net.n;
 	let mut tau: Vec<Vec<i32>> = vec![];
 	let mut best = vec![INF; n];
@@ -68,6 +87,9 @@ pub fn raptor(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], depar
 			}
 			for i in net.sp_offsets[s] as usize..net.sp_offsets[s + 1] as usize {
 				let (p, pos) = (net.sp_pattern[i] as usize, net.sp_pos[i]);
+				if opt.allowed.as_ref().is_some_and(|a| !a.get(p).copied().unwrap_or(true)) {
+					continue;
+				}
 				if queue_pos[p] == u32::MAX {
 					queue.push(p);
 					queue_pos[p] = pos;
@@ -138,11 +160,15 @@ pub fn raptor(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], depar
 			}
 			for i in net.foot_offsets[s] as usize..net.foot_offsets[s + 1] as usize {
 				let m = net.foot_to[i] as usize;
-				let t = cur[s].saturating_add(net.foot_dur[i]);
+				let dur = (net.foot_dur[i] as f64 * opt.walk_factor).round() as i32;
+				if net.foot_dur[i] > opt.max_walk_sec {
+					continue;
+				}
+				let t = cur[s].saturating_add(dur);
 				if t < best[m] && t < target_best {
 					cur[m] = t;
 					best[m] = t;
-					wp[m] = Some(WalkParent { from: s as u32, dur: net.foot_dur[i] });
+					wp[m] = Some(WalkParent { from: s as u32, dur });
 					tp[m] = None;
 					walk_marked.push(m);
 					if let Some(e) = egress_map.get(&(m as u32)) {

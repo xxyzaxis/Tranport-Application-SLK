@@ -5,7 +5,14 @@ let watchId = null;
 let watchers = 0;
 const subs = new Set();
 
+const allowed = () => store.Get('settings').UseLocation !== false;
+
+export function locationAllowed() {
+	return allowed();
+}
+
 export function lastPosition() {
+	if (!allowed()) return null;
 	const p = store.Get('position');
 	return p && Date.now() - p.At < 30 * 60000 ? p : null;
 }
@@ -21,6 +28,7 @@ export async function permissionState() {
 
 export function requestPosition({ timeout = 10000 } = {}) {
 	return new Promise((resolve, reject) => {
+		if (!allowed()) return reject(new Error('disabled'));
 		if (!navigator.geolocation) return reject(new Error('unsupported'));
 		navigator.geolocation.getCurrentPosition((pos) => {
 			const p = { Lat: pos.coords.latitude, Lon: pos.coords.longitude, Acc: pos.coords.accuracy, At: Date.now() };
@@ -34,7 +42,7 @@ export function requestPosition({ timeout = 10000 } = {}) {
 export function watchPosition(fn) {
 	subs.add(fn);
 	watchers++;
-	if (watchId === null && navigator.geolocation) {
+	if (watchId === null && navigator.geolocation && allowed()) {
 		watchId = navigator.geolocation.watchPosition((pos) => {
 			const prev = store.Get('position');
 			const p = { Lat: pos.coords.latitude, Lon: pos.coords.longitude, Acc: pos.coords.accuracy, At: Date.now() };

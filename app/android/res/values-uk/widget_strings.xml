@@ -14,4 +14,9 @@
 	<string name="w_on_time">вчасно</string>
 	<string name="w_edit">Змінити віджет</string>
 	<string name="w_refresh">Відкрити Spoje й оновити</string>
+	<string name="w_min">%1$d хв</string>
+	<string name="w_lt_min">&lt;1 хв</string>
+	<string name="w_hm">%1$d год %2$d хв</string>
+	<string name="w_scheduled">за розкладом</string>
+	<string name="w_cancelled">скасовано</string>
 </resources>

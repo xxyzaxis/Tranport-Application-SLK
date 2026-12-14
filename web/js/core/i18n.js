@@ -1,4 +1,5 @@
 import { store } from './store.js';
+import { SETTINGS_TEXT } from './i18n-settings.js';
 
 const dict = {
 	sk: {
@@ -298,6 +299,8 @@ const dict = {
 		ExtraMode: 'Режим подробностей', ExtraModeSub: 'Скорость, направление, пройденное расстояние и другое на карточке транспорта. Рассчитано по позициям, может быть неточным.', Vibration: 'Вибрация', VibrationSub: 'Когда найдено местоположение, при онлайн-обновлениях и важных событиях', SpeedNow: 'Скорость', HeadingL: 'Направление', AvgSpeed: 'Средняя скорость', MaxSpeed: 'Максимальная скорость', Traveled: 'Пройдено', MovingShare: 'В движении', GpsEvery: 'GPS каждые', DelayTrend: 'Изменение задержки', ToNextStop: 'До следующей остановки', ToEnd: 'До конечной', Coords: 'Координаты',
 	},
 };
+
+for (const [l, add] of Object.entries(SETTINGS_TEXT)) Object.assign(dict[l] ??= {}, add);
 
 export const LANGUAGES = [
 	['sk', 'Slovenčina', 'sk-SK'],

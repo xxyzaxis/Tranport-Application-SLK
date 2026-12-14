@@ -45,7 +45,10 @@ export async function sync(ask = false) {
 	}
 	const sub = await subscription(ask);
 	if (!sub) return false;
-	await post('/api/push/subscribe', { Subscription: sub.toJSON(), Watches: all, Lang: lang() });
+	const n = s.Notify;
+	const minute = (v) => (typeof v === 'string' && /^\d\d:\d\d$/.test(v) ? +v.slice(0, 2) * 60 + +v.slice(3) : null);
+	const prefs = { Silent: n.Sound === false, Vibrate: n.Vibrate !== false, Urgent: n.Priority === 'high', QuietFrom: n.Quiet ? minute(n.QuietFrom) : null, QuietTo: n.Quiet ? minute(n.QuietTo) : null };
+	await post('/api/push/subscribe', { Subscription: sub.toJSON(), Watches: all.map((w) => (w.Type === 'departure' && !w.LeadMin ? { ...w, LeadMin: n.Lead ?? 5 } : w)), Lang: lang(), Prefs: prefs });
 	return true;
 }
 

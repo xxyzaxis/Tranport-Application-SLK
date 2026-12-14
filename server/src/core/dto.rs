@@ -71,6 +71,8 @@ pub struct DepartureDto {
 	pub predicted: Option<i64>,
 	pub delay: Option<i64>,
 	pub status: &'static str,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub live_at: Option<i64>,
 	pub vehicle: Option<VehicleRef>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub toward: Option<TowardDto>,
@@ -118,6 +120,8 @@ pub struct TripStopDto {
 	pub pred_arr: Option<i64>,
 	pub pred_dep: Option<i64>,
 	pub delay: Option<i64>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub live_at: Option<i64>,
 	pub status: &'static str,
 }
 

@@ -132,13 +132,24 @@ pub struct Pred {
 	pub delay: Option<i64>,
 	pub status: &'static str,
 	pub vehicle: Option<VehicleDesc>,
+	pub at: Option<i64>,
 }
 
 impl Pred {
 	fn sched(t: i64) -> Pred {
-		Pred { scheduled: t, predicted: None, delay: None, status: "scheduled", vehicle: None }
+		Pred { scheduled: t, predicted: None, delay: None, status: "scheduled", vehicle: None, at: None }
 	}
 }
+
+#[derive(Clone, Copy)]
+struct StopPred {
+	at: i64,
+	time: i64,
+	seq: Option<i32>,
+}
+
+const STOP_PRED_EVERY: i64 = 10;
+const STOP_PRED_MAX_AGE: i64 = 90;
 
 pub struct Provider {
 	pub def: ProviderDef,
@@ -151,6 +162,8 @@ pub struct Provider {
 	vp_index: Mutex<Option<Arc<VpIndex>>>,
 	number_idx: Mutex<Option<(usize, Arc<HashMap<String, Vec<u32>>>)>>,
 	start_idx: Mutex<Option<(usize, Arc<HashMap<(String, i32), Vec<u32>>>)>>,
+	stop_preds: Mutex<HashMap<(String, String), StopPred>>,
+	pred_fetch: Mutex<HashMap<String, i64>>,
 }
 
 pub struct Resolved {
@@ -184,6 +197,8 @@ impl Provider {
 			vp_index: Mutex::new(None),
 			number_idx: Mutex::new(None),
 			start_idx: Mutex::new(None),
+			stop_preds: Mutex::new(HashMap::new()),
+			pred_fetch: Mutex::new(HashMap::new()),
 		})
 	}
 
@@ -660,6 +675,91 @@ impl Provider {
 	}
 
 	pub fn predict(&self, f: &GtfsFeed, rt: Option<&TuIndex>, ti: u32, date: u32, st: usize, arr: bool) -> Pred {
+		let p = self.predict_feed(f, rt, ti, date, st, arr);
+		if p.status == "cancelled" || p.status == "skipped" {
+			return p;
+		}
+		match self.stop_pred(f, ti, date, st, p.scheduled) {
+			Some(sp) => Pred { scheduled: p.scheduled, predicted: Some(sp.time), delay: Some(sp.time - p.scheduled), status: "live", vehicle: p.vehicle, at: Some(sp.at) },
+			None => p,
+		}
+	}
+
+	fn mybus_base(&self) -> Option<&str> {
+		let url = self.rt_tu.as_ref()?.url.strip_prefix(crate::mybus::PREFIX)?;
+		(!url.contains('#')).then_some(url)
+	}
+
+	fn stop_pred(&self, f: &GtfsFeed, ti: u32, date: u32, st: usize, sched: i64) -> Option<StopPred> {
+		self.mybus_base()?;
+		let raw = f.trip_ids[ti as usize].rsplit('-').next()?.to_string();
+		let si = f.st_stop[st];
+		let p = *self.stop_preds.lock().unwrap().get(&(raw, f.stop_ids[si as usize].clone()))?;
+		if now() - p.at > STOP_PRED_MAX_AGE || (p.time - sched).abs() > 3600 {
+			return None;
+		}
+		if let Some(q) = p.seq {
+			if q != f.st_seq[st] {
+				return None;
+			}
+		}
+		let base = service_day_start(date, f.tz);
+		let here = (p.time - sched).abs();
+		let closer = (f.trip_start[ti as usize] as usize..f.trip_end[ti as usize] as usize).any(|k| k != st && f.st_stop[k] == si && (p.time - (base + f.st_dep[k] as i64)).abs() < here);
+		(!closer).then_some(p)
+	}
+
+	fn store_preds(&self, list: Vec<crate::mybus::StopPrediction>, at: i64, replace_stop: Option<&str>, replace_trip: Option<&str>) {
+		let t = now();
+		let mut m = self.stop_preds.lock().unwrap();
+		m.retain(|k, v| t - v.at < 600 && Some(k.1.as_str()) != replace_stop && Some(k.0.as_str()) != replace_trip);
+		for p in list {
+			m.insert((p.trip, p.stop), StopPred { at, time: at + p.secs, seq: p.seq });
+		}
+	}
+
+	fn due(&self, key: String) -> bool {
+		let t = now();
+		let mut m = self.pred_fetch.lock().unwrap();
+		if m.get(&key).is_some_and(|&at| t - at < STOP_PRED_EVERY) {
+			return false;
+		}
+		m.insert(key, t);
+		if m.len() > 400 {
+			m.retain(|_, at| t - *at < 600);
+		}
+		true
+	}
+
+	pub async fn refresh_stop_predictions(&self, f: &GtfsFeed, stops: &[u32]) {
+		let Some(base) = self.mybus_base() else { return };
+		let mut ids: Vec<String> = stops.iter().filter(|&&si| f.stop_type[si as usize] == 0 && f.stop_served[si as usize]).map(|&si| f.stop_ids[si as usize].clone()).collect();
+		ids.sort();
+		ids.dedup();
+		let todo: Vec<String> = ids.into_iter().filter(|id| self.due(format!("s{id}"))).take(8).collect();
+		if todo.is_empty() {
+			return;
+		}
+		let got = futures::future::join_all(todo.iter().map(|id| crate::mybus::next_departures(base, id))).await;
+		for (id, r) in todo.iter().zip(got) {
+			if let Ok((list, at)) = r {
+				self.store_preds(list, at, Some(id), None);
+			}
+		}
+	}
+
+	pub async fn refresh_vehicle_predictions(&self, f: &GtfsFeed, ti: u32, vehicle: &str) {
+		let Some(base) = self.mybus_base() else { return };
+		let Some(raw) = f.trip_ids[ti as usize].rsplit('-').next().map(String::from) else { return };
+		if vehicle.is_empty() || !self.due(format!("v{vehicle}")) {
+			return;
+		}
+		if let Ok((list, at)) = crate::mybus::vehicle_timetable(base, vehicle, &raw).await {
+			self.store_preds(list, at, None, Some(&raw));
+		}
+	}
+
+	fn predict_feed(&self, f: &GtfsFeed, rt: Option<&TuIndex>, ti: u32, date: u32, st: usize, arr: bool) -> Pred {
 		let base = service_day_start(date, f.tz);
 		let sched = base + if arr { f.st_arr[st] } else { f.st_dep[st] } as i64;
 		let Some(rt) = rt else { return Pred::sched(sched) };
@@ -724,7 +824,7 @@ impl Provider {
 			delay = Some(d);
 		}
 		let Some(d) = delay else { return Pred { vehicle: tu.vehicle.clone(), ..Pred::sched(sched) } };
-		Pred { scheduled: sched, predicted: Some(predicted.unwrap_or(sched + d)), delay: Some(d), status: "live", vehicle: tu.vehicle.clone() }
+		Pred { scheduled: sched, predicted: Some(predicted.unwrap_or(sched + d)), delay: Some(d), status: "live", vehicle: tu.vehicle.clone(), at: Some((rt.at / 1000) as i64) }
 	}
 
 	pub fn stop_dto(&self, f: &GtfsFeed, si: u32, dist: Option<f64>) -> StopDto {
@@ -935,6 +1035,9 @@ impl Provider {
 		let f = self.ensure().await?;
 		let Some(stop) = self.resolve_stop(&f, stop_id) else { return Ok(DeparturesResult { stop: None, items: vec![], realtime: None }) };
 		let rt = self.trip_updates().await;
+		if from <= now() + 7200 {
+			self.refresh_stop_predictions(&f, &stop.family).await;
+		}
 		let lookback = if rt.is_some() { 1800 } else { 60 };
 		let raw = f.departures(&stop.family, from, window_sec, limit * 3 + 40, lookback, arrivals);
 		let majors = self.major_names(&f);
@@ -979,6 +1082,7 @@ impl Provider {
 			predicted: p.predicted,
 			delay: p.delay,
 			status: p.status,
+			live_at: p.at.filter(|_| p.status == "live"),
 			vehicle: p.vehicle.map(|v| VehicleRef { id: v.id, label: v.label }),
 			toward: None,
 			via: None,
@@ -1037,6 +1141,13 @@ impl Provider {
 		let vp = self.vehicle_positions().await;
 		let base = service_day_start(date, f.tz);
 		let t = ti as usize;
+		if self.mybus_base().is_some() {
+			let key = format!("{}@{date}", f.trip_ids[t]);
+			let label = rt.as_ref().and_then(|r| r.map.get(&key)).and_then(|tu| tu.vehicle.as_ref()).and_then(|v| v.label.clone().or_else(|| v.id.clone()));
+			if let Some(label) = label {
+				self.refresh_vehicle_predictions(&f, ti, &label).await;
+			}
+		}
 		let mut stops = vec![];
 		for k in f.trip_start[t] as usize..f.trip_end[t] as usize {
 			let a = self.predict(&f, rt.as_deref(), ti, date, k, true);
@@ -1056,6 +1167,7 @@ impl Provider {
 				pred_arr: a.predicted,
 				pred_dep: d.predicted,
 				delay: d.delay.or(a.delay),
+				live_at: d.at.or(a.at).filter(|_| status == "live"),
 				status,
 			});
 		}

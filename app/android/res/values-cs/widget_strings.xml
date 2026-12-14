@@ -14,4 +14,9 @@
 	<string name="w_on_time">včas</string>
 	<string name="w_edit">Upravit widget</string>
 	<string name="w_refresh">Otevřít Spoje a obnovit</string>
+	<string name="w_min">%1$d min</string>
+	<string name="w_lt_min">&lt;1 min</string>
+	<string name="w_hm">%1$d h %2$d min</string>
+	<string name="w_scheduled">dle JŘ</string>
+	<string name="w_cancelled">zrušeno</string>
 </resources>

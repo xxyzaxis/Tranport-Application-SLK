@@ -1,8 +1,13 @@
 import { t, locale } from './i18n.js';
 import { store } from './store.js';
+import { nowSec } from './clock.js';
+import { remainingSec } from './arrival.js';
 
-export function nowSec() {
-	return Math.floor(Date.now() / 1000) + (window.__clockOffset ?? 0);
+export { nowSec };
+
+export function countdown(sec) {
+	const r = remainingSec(sec);
+	return r >= 60 ? `${Math.floor(r / 60)} ${t('Min')}` : `<1 ${t('Min')}`;
 }
 
 export function hm(sec) {
@@ -26,11 +31,8 @@ export function dayLabel(sec) {
 }
 
 export function until(sec) {
-	if (store.Get('settings').TimeFormat === 'clock') return hm(sec);
-	const m = (sec - nowSec()) / 60;
-	if (m < 1) return `<1 ${t('Min')}`;
-	if (m < 60) return `${Math.floor(m)} ${t('Min')}`;
-	return hm(sec);
+	if (store.Get('settings').TimeFormat === 'clock' || remainingSec(sec) >= 3600) return hm(sec);
+	return countdown(sec);
 }
 
 export function duration(sec) {

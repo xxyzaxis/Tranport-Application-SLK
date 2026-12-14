@@ -11,6 +11,13 @@ import { stopHash, mapFeed, favoriteTrip, toggleFavoriteTrip, tripIdOf } from '.
 import { usableIds, provider } from '../core/catalog.js';
 import { track, motion, compass } from '../core/motion.js';
 import { haptic } from '../core/haptic.js';
+import { stopTimes } from '../core/arrival.js';
+import { onClock } from '../core/clock.js';
+
+function freshStops(stops) {
+	const now = nowSec();
+	return stops.map((s) => (s.Status !== 'live' || stopTimes(s, now).Live ? s : { ...s, PredArr: null, PredDep: null, Delay: null, Status: 'scheduled' }));
+}
 
 function meters(a, b, c, d) {
 	const k = Math.PI / 180;
@@ -87,7 +94,7 @@ export function mount(el, args, ctx) {
 	function render() {
 		if (!data) return;
 		const offline = !!data.$Stale || !navigator.onLine;
-		const tr = offline ? { ...data, Vehicle: null, Realtime: null, Stops: data.Stops.map((s) => ({ ...s, PredArr: null, PredDep: null, Delay: null })) } : data;
+		const tr = offline ? { ...data, Vehicle: null, Realtime: null, Stops: data.Stops.map((s) => ({ ...s, PredArr: null, PredDep: null, Delay: null })) } : { ...data, Stops: freshStops(data.Stops) };
 		const pos = position(tr);
 		const color = vehicleColor(tr.Line.Mode, tr.Line.Color, provider(prov)?.Color, tr.Line.Name);
 		const from = seq !== null ? tr.Stops.find((s) => s.Seq === seq) : null;
@@ -220,6 +227,7 @@ export function mount(el, args, ctx) {
 		return pos.Done && !data.Vehicle ? 300 : data.Refresh ?? 30;
 	}, { interval: 20, min: 8 });
 	const tick = setInterval(() => document.visibilityState === 'visible' && render(), 15000);
+	const offClock = onClock(() => render());
 	const off = store.On('tracked', () => render());
 	const feed = mapFeed([prov], { withStops: false, only: (x) => !!data && x.Provider === prov && x.Line?.Id === data.Line.Id && x.Trip !== ref });
 	on('vehicle', (id) => {
@@ -234,6 +242,7 @@ export function mount(el, args, ctx) {
 	return () => {
 		task.Stop();
 		clearInterval(tick);
+		offClock();
 		off();
 		feed();
 		on('vehicle', null);

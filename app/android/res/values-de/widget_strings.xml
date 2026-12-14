@@ -14,4 +14,9 @@
 	<string name="w_on_time">pünktlich</string>
 	<string name="w_edit">Widget bearbeiten</string>
 	<string name="w_refresh">Spoje öffnen und aktualisieren</string>
+	<string name="w_min">%1$d Min.</string>
+	<string name="w_lt_min">&lt;1 Min.</string>
+	<string name="w_hm">%1$d Std. %2$d Min.</string>
+	<string name="w_scheduled">laut Fahrplan</string>
+	<string name="w_cancelled">fällt aus</string>
 </resources>

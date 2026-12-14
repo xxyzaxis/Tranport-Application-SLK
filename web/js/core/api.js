@@ -1,4 +1,7 @@
+import { setEngineClockHook } from './clock.js';
+
 const memo = new Map();
+let clockSec = 0;
 
 export class ApiError extends Error {}
 
@@ -68,6 +71,7 @@ function engine() {
 	if (worker) return worker;
 	worker = new Worker('/engine/worker.js', { type: 'module' });
 	if (debug.On) worker.postMessage({ debug: true });
+	if (clockSec) worker.postMessage({ clock: clockSec });
 	worker.onmessage = (e) => {
 		if (e.data.log) return logDebug({ Kind: 'upstream', ...e.data.log });
 		const w = waiting.get(e.data.id);
@@ -174,6 +178,11 @@ export async function api(path, { signal, ttl = 0, params, quiet = false } = {})
 	}
 	return data;
 }
+
+if (inBrowser) setEngineClockHook((sec) => {
+	clockSec = sec;
+	worker?.postMessage({ clock: sec });
+});
 
 export async function post(path, body) {
 	if (inBrowser) throw new ApiError('push-disabled');

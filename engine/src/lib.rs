@@ -34,6 +34,10 @@ impl Engine {
 		})
 	}
 
+	pub fn set_clock(&self, offset_sec: f64) {
+		transit::util::time::set_clock_offset(offset_sec.round() as i64);
+	}
+
 	pub fn sweep(&self) {
 		self.registry.sweep();
 	}

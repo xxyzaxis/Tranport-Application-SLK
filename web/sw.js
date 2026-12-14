@@ -1,6 +1,6 @@
-const SHELL = 'shell-v23';
+const SHELL = 'shell-v24';
 const API = 'api-v1';
-const shell = ['/', '/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/js/app.js', '/js/core/dom.js', '/js/core/i18n.js', '/js/core/store.js', '/js/core/api.js', '/js/core/live.js', '/js/core/location.js', '/js/core/format.js', '/js/core/catalog.js', '/js/core/text.js', '/js/ui/map.js', '/js/ui/sheet.js', '/js/ui/components.js', '/js/views/home.js', '/js/views/shared.js', '/js/views/tracker.js', '/js/views/notify.js', '/js/views/stop.js', '/js/views/timetable.js', '/js/views/update.js', '/js/core/version.js', '/js/views/trip.js', '/js/views/trains.js', '/js/views/planner.js', '/js/views/lines.js', '/js/views/line.js', '/js/views/disruptions.js', '/js/views/settings.js', '/js/views/onboarding.js'];
+const shell = ['/', '/app.css', '/manifest.webmanifest', '/icons/icon.svg', '/js/app.js', '/js/core/dom.js', '/js/core/i18n.js', '/js/core/store.js', '/js/core/api.js', '/js/core/live.js', '/js/core/location.js', '/js/core/format.js', '/js/core/catalog.js', '/js/core/text.js', '/js/ui/map.js', '/js/ui/sheet.js', '/js/ui/components.js', '/js/views/home.js', '/js/views/shared.js', '/js/views/tracker.js', '/js/views/notify.js', '/js/views/stop.js', '/js/views/timetable.js', '/js/views/update.js', '/js/core/version.js', '/js/core/clock.js', '/js/core/arrival.js', '/js/core/prefs.js', '/js/core/i18n-settings.js', '/js/views/trip.js', '/js/views/trains.js', '/js/views/planner.js', '/js/views/lines.js', '/js/views/line.js', '/js/views/disruptions.js', '/js/views/settings.js', '/js/views/onboarding.js'];
 
 self.addEventListener('install', (e) => {
 	e.waitUntil(caches.open(SHELL).then((c) => c.addAll(shell)).then(() => self.skipWaiting()));
@@ -78,7 +78,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
 	let d = {};
 	try { d = e.data.json(); } catch {}
-	e.waitUntil(self.registration.showNotification(d.title ?? 'Spoje', { body: d.body ?? '', tag: d.tag, icon: '/icons/icon.svg', badge: '/icons/icon.svg', data: { url: d.url ?? '/' } }));
+	e.waitUntil(self.registration.showNotification(d.title ?? 'Spoje', { body: d.body ?? '', tag: d.tag, renotify: !!d.tag, icon: '/icons/icon.svg', badge: '/icons/icon.svg', silent: !!d.silent, vibrate: d.vibrate === false || d.silent ? undefined : [120, 60, 120], requireInteraction: !!d.urgent, data: { url: d.url ?? '/' } }));
 });
 
 self.addEventListener('notificationclick', (e) => {

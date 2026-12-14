@@ -1,5 +1,5 @@
 use super::network::{get_network, Network};
-use super::raptor::{raptor, Journey, Leg};
+use super::raptor::{raptor_with, Journey, Leg, Options};
 use crate::core::provider::{non_empty, Provider};
 use crate::core::registry::Registry;
 use crate::util::geo::distance;
@@ -19,15 +19,31 @@ fn walk_sec(m: f64) -> i32 {
 	(m * 1.25 / 1.3).round() as i32
 }
 
+#[derive(Clone, Debug)]
+pub struct PlanOptions {
+	pub max_transfers: usize,
+	pub max_walk: f64,
+	pub walk_factor: f64,
+	pub min_transfer: i32,
+	pub modes: Vec<String>,
+}
+
+impl Default for PlanOptions {
+	fn default() -> Self {
+		PlanOptions { max_transfers: 4, max_walk: 1500.0, walk_factor: 1.0, min_transfer: 60, modes: vec![] }
+	}
+}
+
 fn is_coord(spec: &str) -> Option<(f64, f64)> {
 	let (a, b) = spec.split_once(',')?;
 	Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
 }
 
-fn parse_place(spec: &str, net: &Network) -> Option<Place> {
+fn parse_place(spec: &str, net: &Network, o: &PlanOptions) -> Option<Place> {
+	let walk = |d: f64| (walk_sec(d) as f64 * o.walk_factor).round() as i32;
 	if let Some((la, lo)) = is_coord(spec) {
-		let near = net.near(la, lo, 1500.0);
-		let points = near.into_iter().take(80).map(|(g, d)| (g, walk_sec(d), d)).collect();
+		let near = net.near(la, lo, o.max_walk);
+		let points = near.into_iter().take(80).map(|(g, d)| (g, walk(d), d)).collect();
 		return Some(Place { lat: la, lon: lo, name: None, points });
 	}
 	let (pid, stop_id) = spec.split_once(':')?;
@@ -43,9 +59,9 @@ fn parse_place(spec: &str, net: &Network) -> Option<Place> {
 			pts.push((g, 0, 0.0));
 		}
 	}
-	for (g, d) in net.near(la, lo, 1500.0).into_iter().take(60) {
+	for (g, d) in net.near(la, lo, o.max_walk).into_iter().take(60) {
 		if !pts.iter().any(|p| p.0 == g) {
-			pts.push((g, (d * 1.25 / 1.3).round() as i32 + 60, d));
+			pts.push((g, walk(d) + 60, d));
 		}
 	}
 	Some(Place { lat: la, lon: lo, name: Some(f.stop_names[r.si as usize].clone()), points: pts })
@@ -79,6 +95,10 @@ fn tighten(net: &Network, j: &mut Journey) {
 }
 
 pub async fn plan(registry: &Registry, from: &str, to: &str, time: Option<i64>, provider_ids: &[String], limit: usize) -> Value {
+	plan_with(registry, from, to, time, provider_ids, limit, &PlanOptions::default()).await
+}
+
+pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i64>, provider_ids: &[String], limit: usize, o: &PlanOptions) -> Value {
 	let mut providers: Vec<Arc<Provider>> = vec![];
 	let mut feeds = vec![];
 	for p in registry.select(provider_ids, None) {
@@ -95,7 +115,19 @@ pub async fn plan(registry: &Registry, from: &str, to: &str, time: Option<i64>, 
 		let (p, f) = (providers.clone(), feeds.clone());
 		crate::rt::blocking(move || get_network(p, f, t)).await.unwrap()
 	};
-	let (Some(a), Some(b)) = (parse_place(from, &net), parse_place(to, &net)) else { return json!({ "Journeys": [], "Error": "bad-place" }) };
+	let (Some(a), Some(b)) = (parse_place(from, &net, o), parse_place(to, &net, o)) else { return json!({ "Journeys": [], "Error": "bad-place" }) };
+	let allowed = (!o.modes.is_empty()).then(|| {
+		net.patterns
+			.iter()
+			.map(|p| {
+				p.trips.first().is_none_or(|run| {
+					let mode = net.providers[run.feed].line_of(&net.feeds[run.feed], run.ti).mode;
+					o.modes.iter().any(|m| m == mode)
+				})
+			})
+			.collect::<Vec<bool>>()
+	});
+	let ropt = Options { max_rounds: o.max_transfers.min(4) + 1, min_transfer: o.min_transfer.clamp(0, 900), walk_factor: o.walk_factor, max_walk_sec: walk_sec(o.max_walk), allowed };
 	if a.points.is_empty() || b.points.is_empty() {
 		return json!({ "Journeys": [], "Error": "no-stops-nearby" });
 	}
@@ -112,7 +144,7 @@ pub async fn plan(registry: &Registry, from: &str, to: &str, time: Option<i64>, 
 				if found.len() >= limit + 2 {
 					break;
 				}
-				let js = raptor(&net, &access, &egress, depart, 5, 60);
+				let js = raptor_with(&net, &access, &egress, depart, &ropt);
 				if js.is_empty() {
 					break;
 				}
@@ -167,7 +199,7 @@ pub async fn plan(registry: &Registry, from: &str, to: &str, time: Option<i64>, 
 	json!({
 		"From": { "Name": a.name, "Lat": a.lat, "Lon": a.lon },
 		"To": { "Name": b.name, "Lat": b.lat, "Lon": b.lon },
-		"WalkOnly": if direct < 1500.0 { json!({ "Distance": (direct * 1.3).round() as i64, "Duration": walk_sec(direct * 1.3) }) } else { Value::Null },
+		"WalkOnly": if direct < o.max_walk.max(500.0) { json!({ "Distance": (direct * 1.3).round() as i64, "Duration": (walk_sec(direct * 1.3) as f64 * o.walk_factor).round() as i64 }) } else { Value::Null },
 		"Journeys": pareto,
 		"Providers": providers.iter().map(|p| p.id().to_string()).collect::<Vec<_>>(),
 	})
@@ -208,6 +240,9 @@ async fn describe(net: &Network, j: &Journey, a: &Place, b: &Place, rt_cache: &m
 						r
 					}
 				};
+				if (abs(run.times[from * 2 + 1]) - now()).abs() < 7200 {
+					prov.refresh_stop_predictions(f, &[f.st_stop[st0]]).await;
+				}
 				let pb = prov.predict(f, rt.as_deref(), run.ti, run.date, st0, false);
 				let pa = prov.predict(f, rt.as_deref(), run.ti, run.date, st1, true);
 				let status = if pb.status == "cancelled" || pb.status == "skipped" {
@@ -240,7 +275,7 @@ async fn describe(net: &Network, j: &Journey, a: &Place, b: &Place, rt_cache: &m
 					"Stops": to - from,
 					"FromSeq": f.st_seq[st0],
 					"ToSeq": f.st_seq[st1],
-					"Realtime": { "Departure": pb.predicted, "Arrival": pa.predicted, "Delay": pb.delay.or(pa.delay), "Status": status },
+					"Realtime": { "Departure": pb.predicted, "Arrival": pa.predicted, "Delay": pb.delay.or(pa.delay), "Status": status, "LiveAt": pb.at.or(pa.at).filter(|_| status == "live") },
 				}));
 			}
 		}

@@ -67,10 +67,15 @@ impl RealtimeSource {
 			}
 			return data;
 		}
-		match crate::rt::timeout(std::time::Duration::from_secs(8), self.refresh()).await {
+		let out = match crate::rt::timeout(std::time::Duration::from_secs(8), self.refresh()).await {
 			Some(r) => r.or(data),
 			None => data,
-		}
+		};
+		out.filter(|_| now_ms().saturating_sub(self.fetched_at()) <= self.max_age_ms())
+	}
+
+	pub fn max_age_ms(&self) -> u64 {
+		(self.refresh_sec * 6).max(60) * 1000
 	}
 
 	pub async fn recent(self: &Arc<Self>, wait_ms: u64) -> Option<Arc<FeedMessage>> {
@@ -92,7 +97,7 @@ impl RealtimeSource {
 				return self.state.lock().unwrap().data.clone();
 			}
 		}
-		if age < self.refresh_sec * 4000 { data } else { None }
+		if age < self.refresh_sec * 4000 && age <= self.max_age_ms() { data } else { None }
 	}
 
 	pub fn peek(self: &Arc<Self>) -> Option<Arc<FeedMessage>> {
@@ -168,5 +173,25 @@ impl RealtimeSource {
 		if idle && now_ms().saturating_sub(s.fetched_at) > 600_000 {
 			s.data = None;
 		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[tokio::test]
+	async fn old_feed_is_not_served_after_a_failed_refresh() {
+		let src = Arc::new(RealtimeSource::new("http://127.0.0.1:9/unreachable".into(), 10, HashMap::new()));
+		{
+			let mut s = src.state.lock().unwrap();
+			s.data = Some(Arc::new(FeedMessage::default()));
+			s.fetched_at = now_ms() - 30_000;
+		}
+		assert!(src.get().await.is_some(), "30 s old data is still usable while a refresh runs");
+		src.state.lock().unwrap().fetched_at = now_ms() - 3_600_000;
+		assert!(src.get().await.is_none(), "hour-old data must not be presented as live");
+		assert!(src.recent(10).await.is_none());
+		assert!(src.peek().is_none());
 	}
 }

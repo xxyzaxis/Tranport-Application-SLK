@@ -1,9 +1,11 @@
 import { api } from './api.js';
 import { store } from './store.js';
 import { t } from './i18n.js';
-import { nowSec, hm, duration } from './format.js';
-import { usableIds } from './catalog.js';
+import { nowSec, hm, duration, dist } from './format.js';
+import { usableIds, provider } from './catalog.js';
 import { lastPosition } from './location.js';
+import { resolve, expired } from './arrival.js';
+import { clockOffsetSec, onClock } from './clock.js';
 
 const core = () => window.__TAURI__?.core;
 
@@ -32,6 +34,11 @@ export function widgetName(type) {
 	return t(TYPE_LABEL[type] ?? 'W_departures');
 }
 
+export function widgetDefaults() {
+	const d = store.Get('settings').Widget ?? {};
+	return { Theme: d.Theme ?? 'auto', Opacity: d.Opacity ?? 100, Time: d.Time ?? 'both', MaxRows: d.MaxRows ?? 0, ShowInfo: d.ShowInfo !== false, ShowDelay: d.ShowDelay !== false };
+}
+
 export function dayKey(offset = 0) {
 	return Number(new Date((nowSec() + offset * 86400) * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', ''));
 }
@@ -45,8 +52,16 @@ function favorites() {
 
 const isFav = (fav, d) => fav.Lines.has(`${d.Provider}|${d.Line?.Id}`) || fav.Trips.has(`${d.Provider}|${String(d.Trip ?? '').split('@')[0]}`);
 
+function liveKey(d) {
+	if (d.Provider !== 'dpmz') return '';
+	const stop = String(d.Stop?.Id ?? '').split(':').pop();
+	const trip = String(d.Trip ?? '').split('@')[0].split('-').pop();
+	return `dpmz|${String(d.Line?.Name ?? '').trim()}|${d.Start ?? ''}|${stop}|${trip}`;
+}
+
 function entry(d, live, fav) {
-	const predicted = live?.Status === 'live' && live.Predicted ? live.Predicted : 0;
+	const r = live ? resolve(live) : null;
+	const cancelled = live?.Status === 'cancelled' || live?.Status === 'skipped';
 	return {
 		L: String(d.Line?.Name ?? ''),
 		C: d.Line?.Color || '',
@@ -54,11 +69,14 @@ function entry(d, live, fav) {
 		H: d.Headsign || '',
 		P: d.Stop?.Platform ? `${t('Platform')} ${d.Stop.Platform}` : '',
 		S: d.Scheduled ?? d.Time,
-		E: predicted,
-		Live: predicted ? 1 : 0,
+		E: r?.Live ? r.At : 0,
+		A: r?.Live ? live.LiveAt ?? nowSec() : 0,
+		Live: r?.Live ? 1 : 0,
+		X: cancelled ? 1 : 0,
 		F: fav && isFav(fav, d) ? 1 : 0,
-		M: d.Provider === 'dpmz' && d.Start ? `dpmz|${String(d.Line?.Name ?? '').trim()}|${d.Start}` : '',
+		M: liveKey(d),
 		R: d.Trip ? `trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq ?? ''}` : '',
+		B: d.Line?.Id ? `line/${d.Provider}/${encodeURIComponent(d.Line.Id)}` : '',
 	};
 }
 
@@ -74,16 +92,17 @@ export async function stopItems(ids, { lines = [], only = '', head = '', max = 6
 	const all = new Map();
 	for (const d of [...(t0?.Items ?? []), ...(t1?.Items ?? [])]) all.set(key(d), { ...d, Scheduled: d.Time });
 	for (const d of dep?.Items ?? []) if (!all.has(key(d))) all.set(key(d), d);
-	const now = nowSec() - 60;
+	const now = nowSec();
 	const fav = favorites();
 	const items = [...all.values()]
 		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only) && (!head || d.Headsign === head))
+		.filter((d) => !expired(live.get(key(d)) ?? { Scheduled: d.Scheduled, Status: 'scheduled' }, now))
 		.map((d) => entry(d, live.get(key(d)), fav))
-		.filter((e) => (e.E || e.S) >= now)
 		.sort((a, b) => (a.E || a.S) - (b.E || b.S))
 		.slice(0, max);
 	const name = dep?.Stops?.[0]?.Name ?? t0?.Stops?.[0]?.Name ?? '';
-	return { Name: name, Route: `stop/${encodeURIComponent(ids.join(','))}`, Items: items };
+	const lineNames = new Set(items.map((i) => i.L));
+	return { Name: name, Route: `stop/${encodeURIComponent(ids.join(','))}`, Items: items, Lines: lineNames, Live: (dep?.Realtime ?? []).length > 0 };
 }
 
 function journeyItems(list) {
@@ -95,18 +114,28 @@ function journeyItems(list) {
 		const key = `${j.Departure}|${first.Line?.Name}`;
 		if (seen.has(key)) continue;
 		seen.add(key);
-		const live = first.Realtime?.Status === 'live' && first.Realtime.Departure ? first.Realtime.Departure : 0;
+		const r = resolve({ Scheduled: first.Start ?? j.Departure, Predicted: first.Realtime?.Departure, Delay: first.Realtime?.Delay, Status: first.Realtime?.Status, LiveAt: first.Realtime?.LiveAt });
+		if (expired({ Scheduled: first.Start ?? j.Departure, Predicted: first.Realtime?.Departure, Status: first.Realtime?.Status, LiveAt: first.Realtime?.LiveAt })) continue;
 		const rides = j.Legs.filter((l) => l.Kind === 'ride').map((l) => l.Line?.Name).filter(Boolean);
+		const info = [rides.length > 1 ? rides.join(' → ') : first.From?.Platform ? `${t('Platform')} ${first.From.Platform}` : ''];
+		info.push(j.Transfers ? `${j.Transfers} ${j.Transfers === 1 ? t('Transfer') : t('Transfers')}` : t('Direct'));
+		if (j.Walk > 50) info.push(`${t('Walk')} ${Math.max(1, Math.round(j.Walk / 1.3 / 60))} ${t('Min')}`);
+		if (j.TransferAtRisk) info.push(`⚠ ${t('TransferRisk')}`);
+		if (j.Cancelled) info.push(t('Cancelled'));
 		out.push({
 			L: String(first.Line?.Name ?? ''),
 			C: first.Line?.Color || '',
 			T: first.Line?.TextColor || '#ffffff',
 			H: `${hm(j.Departure)} → ${hm(j.Arrival)} · ${duration(j.Duration)}`,
-			P: rides.length > 1 ? rides.join(' → ') : first.From?.Platform ? `${t('Platform')} ${first.From.Platform}` : '',
+			P: info.filter(Boolean).join(' · '),
 			S: first.Start ?? j.Departure,
-			E: live,
-			Live: live ? 1 : 0,
-			R: 'planner',
+			E: r.Live ? r.At : 0,
+			A: r.Live ? first.Realtime.LiveAt ?? nowSec() : 0,
+			Live: r.Live ? 1 : 0,
+			X: j.Cancelled ? 1 : 0,
+			W: j.TransferAtRisk || j.Cancelled ? 1 : 0,
+			R: first.Trip ? `trip/${first.Provider}/${encodeURIComponent(first.Trip)}/${first.FromSeq ?? ''}` : 'planner',
+			B: first.Line?.Id ? `line/${first.Provider}/${encodeURIComponent(first.Line.Id)}` : '',
 		});
 	}
 	return out.sort((x, y) => (x.E || x.S) - (y.E || y.S));
@@ -116,20 +145,42 @@ async function routeData(from, to) {
 	const providers = usableIds(null);
 	const base = nowSec();
 	const runs = await Promise.all([0, 3600, 7200, 10800].map((off) => api('/api/plan', { params: { from: from.Ids[0], to: to.Ids[0], time: off ? base + off : undefined, providers, limit: 6 } }).then((r) => r.Journeys ?? [], () => [])));
-	return { Title: `${from.Name} → ${to.Name}`, Sub: '', Route: 'planner', Items: journeyItems(runs.flat()).filter((i) => (i.E || i.S) >= nowSec() - 60).slice(0, 30) };
+	return { Title: `${from.Name} → ${to.Name}`, Sub: '', Route: 'planner', Items: journeyItems(runs.flat()).slice(0, 30) };
+}
+
+let alertCache = { At: 0, Items: [] };
+
+async function disruptions() {
+	if (nowSec() - alertCache.At < 120) return alertCache.Items;
+	const r = await api('/api/disruptions', { params: { providers: usableIds(null) } }).catch(() => null);
+	if (r) alertCache = { At: nowSec(), Items: r.Items ?? [] };
+	return alertCache.Items;
+}
+
+function alertText(a) {
+	const op = provider(a.Provider)?.Short ?? '';
+	if (a.Kind === 'cancelled') return { T: `${t('CancelledServices')}: ${a.Lines.join(', ')}`, B: [op, `${a.Count ?? a.Items?.length ?? ''}×`].filter(Boolean).join(' · ') };
+	if (a.Kind === 'delayed') return { T: `${t('DelayedServices')}: ${a.Lines.join(', ')}`, B: [op, a.MaxDelay ? t('DelayMin', { n: a.MaxDelay }) : ''].filter(Boolean).join(' · ') };
+	return { T: a.Header || a.Lines.join(', '), B: [op, a.Lines.join(', '), a.Start ? `${hm(a.Start)}${a.End ? '–' + hm(a.End) : ''}` : ''].filter(Boolean).join(' · ') };
+}
+
+function notesFor(lines, alerts) {
+	return alerts.filter((a) => a.Kind === 'alert' && (a.Lines ?? []).some((l) => lines.has(String(l)))).slice(0, 3).map((a) => ({ ...alertText(a), R: 'disruptions' }));
 }
 
 const last = new Map();
-const EVERY = { route: 300, alerts: 300, favorites: 60, next: 60, departures: 60, nearby: 60 };
+const EVERY = { route: 120, alerts: 300, favorites: 60, next: 60, departures: 60, nearby: 60 };
 
 async function build(w, force) {
 	const s = store.Get('settings');
 	const favs = store.Get('favorites').Stops;
 	const type = typeOf(w);
-	const cfg = { Theme: 'auto', Opacity: 100, Time: 'both', ...(w.Config || {}), Type: type, Clock: s.Clock ?? '24' };
+	const cfg = { ...widgetDefaults(), ...(w.Config || {}), Type: type, Clock: s.Clock ?? '24' };
 	const small = w.Kind === 'next';
-	if (!force && nowSec() - (last.get(w.Id) ?? 0) < (EVERY[type] ?? 60)) return null;
+	const every = (EVERY[type] ?? 60) * ({ saver: 2.5, fast: 0.6 }[s.Widget?.Refresh] ?? 1);
+	if (!force && nowSec() - (last.get(w.Id) ?? 0) < every) return null;
 	last.set(w.Id, nowSec());
+	const base = { Skew: clockOffsetSec(), BuiltAt: nowSec() };
 	if (type === 'favorites') {
 		const chosen = cfg.Stops?.length ? cfg.Stops.map((k) => favs.find((f) => favKey(f) === k)).filter(Boolean) : favs.slice(0, 4);
 		if (!chosen.length) return { cfg, data: null };
@@ -137,32 +188,41 @@ async function build(w, force) {
 			const r = await stopItems(f.Ids, { max: 8 });
 			return { Title: f.Name, Route: r.Route, Items: r.Items };
 		}));
-		return { cfg, data: { Layout: 'groups', Title: cfg.Title || '', Sub: '', Route: '', Stops: stops } };
+		return { cfg, data: { ...base, Layout: 'groups', Title: cfg.Title || '', Sub: '', Route: '', Stops: stops } };
 	}
 	if (type === 'alerts') {
-		const r = await api('/api/disruptions', { params: { providers: usableIds(null) } }).catch(() => null);
-		const alerts = (r?.Items ?? []).filter((x) => x.Kind === 'alert');
-		const texts = alerts.slice(0, 10).map((a) => ({ T: a.Header || a.Lines.join(', '), B: [a.Lines.join(', '), a.Start ? `${hm(a.Start)}${a.End ? '–' + hm(a.End) : ''}` : ''].filter(Boolean).join(' · '), R: 'disruptions' }));
-		return { cfg, data: { Layout: 'text', Title: cfg.Title || t('W_alerts'), Sub: '', Route: 'disruptions', Texts: texts, Empty: t('NoDisruptions') } };
+		const fav = store.Get('favorites');
+		const favLines = new Set((fav.Lines ?? []).map((l) => String(l.Name ?? '')));
+		const all = await disruptions();
+		const score = (a) => ((a.Lines ?? []).some((l) => favLines.has(String(l))) ? 0 : 2) + (a.Kind === 'alert' ? 0 : 1);
+		const texts = [...all].sort((a, b) => score(a) - score(b)).slice(0, 12).map((a) => ({ ...alertText(a), F: score(a) < 2 ? 1 : 0, R: `disruptions/city/${a.Provider}` }));
+		return { cfg, data: { ...base, Layout: 'text', Title: cfg.Title || t('W_alerts'), Sub: '', Route: 'disruptions', Texts: texts, Empty: t('NoDisruptions') } };
 	}
 	if (type === 'route') {
 		if (!cfg.From || !cfg.To) return { cfg, data: null };
 		const layout = small ? 'big' : 'list';
 		const there = { Layout: layout, ...(await routeData(cfg.From, cfg.To)) };
 		if (cfg.Title) there.Title = cfg.Title;
-		if (cfg.ReturnAt == null || cfg.ReturnAt === '') return { cfg, data: there };
+		if (cfg.ReturnAt == null || cfg.ReturnAt === '') return { cfg, data: { ...base, ...there } };
 		const back = { Layout: layout, ...(await routeData(cfg.To, cfg.From)) };
 		const at = Number(cfg.ReturnAt);
-		return { cfg, data: { Blocks: [{ ...there, From: 0, To: at }, { ...back, From: at, To: 24 }] } };
+		return { cfg, data: { ...base, Blocks: [{ ...there, From: 0, To: at }, { ...back, From: at, To: 24 }] } };
 	}
 	if (type === 'nearby') {
 		const pos = lastPosition() ?? store.Get('position');
-		if (!pos) return { cfg, data: { Layout: small ? 'big' : 'list', Title: t('W_nearby'), Items: [], Empty: t('WidgetNoLocation') } };
-		const near = await api('/api/stops/nearby', { params: { lat: pos.Lat.toFixed(5), lon: pos.Lon.toFixed(5), providers: usableIds(null), radius: 1500, departures: 0, limit: 1 } }).catch(() => null);
-		const place = near?.Places?.[0];
-		if (!place) return { cfg, data: { Layout: small ? 'big' : 'list', Title: t('W_nearby'), Items: [], Empty: t('NoResults') } };
-		const r = await stopItems(place.Stops, { max: small ? 6 : 60 });
-		return { cfg, data: { Layout: small ? 'big' : 'list', Title: cfg.Title || `${t('WidgetNearYou')}: ${place.Name}`, Sub: '', Route: r.Route, Items: r.Items } };
+		const layout = small ? 'big' : 'groups';
+		if (!pos) return { cfg, data: { ...base, Layout: small ? 'big' : 'list', Title: t('W_nearby'), Items: [], Empty: t('WidgetNoLocation') } };
+		const near = await api('/api/stops/nearby', { params: { lat: pos.Lat.toFixed(5), lon: pos.Lon.toFixed(5), providers: usableIds(null), radius: 1500, departures: 0, limit: 4 } }).catch(() => null);
+		const places = (near?.Places ?? []).slice(0, small ? 1 : 3);
+		if (!places.length) return { cfg, data: { ...base, Layout: small ? 'big' : 'list', Title: t('W_nearby'), Items: [], Empty: t('NoResults') } };
+		const stops = await Promise.all(places.map(async (p) => {
+			const r = await stopItems(p.Stops, { max: small ? 6 : 8 });
+			const soon = r.Items.some((i) => (i.E || i.S) - nowSec() < 1200);
+			return { Title: `${p.Name}${p.Dist != null ? ` · ${dist(p.Dist)}` : ''}`, Route: r.Route, Items: r.Items, Soon: soon, Dist: p.Dist ?? 0 };
+		}));
+		stops.sort((a, b) => (b.Soon - a.Soon) || a.Dist - b.Dist);
+		if (layout === 'big') return { cfg, data: { ...base, Layout: 'big', Title: cfg.Title || `${t('WidgetNearYou')}: ${stops[0].Title}`, Sub: '', Route: stops[0].Route, Items: stops[0].Items } };
+		return { cfg, data: { ...base, Layout: 'groups', Title: cfg.Title || t('W_nearby'), Sub: '', Route: stops[0].Route, Stops: stops.map(({ Soon, Dist, ...x }) => x) } };
 	}
 	const stop = cfg.Stop ?? (favs[0] ? { Ids: favs[0].Ids, Name: favs[0].Name } : null);
 	if (!stop) return { cfg, data: null };
@@ -170,7 +230,8 @@ async function build(w, force) {
 	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', head: cfg.Head ?? '', max: type === 'next' ? 6 : 60 });
 	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
 	const title = cfg.Title || (type === 'next' && cfg.Line ? `${cfg.Line} · ${stop.Name || r.Name}` : stop.Name || r.Name);
-	return { cfg, data: { Layout: type === 'next' || small ? 'big' : 'list', Title: title, Sub: sub, Route: r.Route, Items: r.Items } };
+	const notes = type === 'departures' ? notesFor(r.Lines, await disruptions()) : [];
+	return { cfg, data: { ...base, Layout: type === 'next' || small ? 'big' : 'list', Title: title, Sub: sub, Route: r.Route, Items: r.Items, Notes: notes } };
 }
 
 let busy = false;
@@ -205,7 +266,10 @@ async function pending(go) {
 	if (!p) return;
 	if (p.Edit != null) go(`widget/${p.Edit}`);
 	else if (p.Open) go(p.Open);
-	else if (p.Refresh) syncWidgets();
+	else if (p.Refresh) {
+		last.clear();
+		syncWidgets();
+	}
 }
 
 export function startWidgets(go) {
@@ -215,6 +279,10 @@ export function startWidgets(go) {
 	setInterval(() => document.visibilityState === 'visible' && syncWidgets(), 60000);
 	addEventListener('visibilitychange', () => {
 		if (document.visibilityState === 'visible') pending(go);
+		syncWidgets();
+	});
+	onClock((reason) => {
+		if (reason === 'clock') last.clear();
 		syncWidgets();
 	});
 }

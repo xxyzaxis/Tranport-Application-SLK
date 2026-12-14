@@ -14,4 +14,9 @@
 	<string name="w_on_time">вовремя</string>
 	<string name="w_edit">Изменить виджет</string>
 	<string name="w_refresh">Открыть Spoje и обновить</string>
+	<string name="w_min">%1$d мин</string>
+	<string name="w_lt_min">&lt;1 мин</string>
+	<string name="w_hm">%1$d ч %2$d мин</string>
+	<string name="w_scheduled">по расписанию</string>
+	<string name="w_cancelled">отменён</string>
 </resources>

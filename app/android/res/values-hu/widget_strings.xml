@@ -14,4 +14,9 @@
 	<string name="w_on_time">pontos</string>
 	<string name="w_edit">Widget szerkesztése</string>
 	<string name="w_refresh">Spoje megnyitása és frissítés</string>
+	<string name="w_min">%1$d perc</string>
+	<string name="w_lt_min">&lt;1 perc</string>
+	<string name="w_hm">%1$d ó %2$d perc</string>
+	<string name="w_scheduled">menetrend szerint</string>
+	<string name="w_cancelled">törölve</string>
 </resources>

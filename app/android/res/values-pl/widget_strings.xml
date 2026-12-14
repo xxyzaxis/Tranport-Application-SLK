@@ -14,4 +14,9 @@
 	<string name="w_on_time">punktualnie</string>
 	<string name="w_edit">Edytuj widżet</string>
 	<string name="w_refresh">Otwórz Spoje i odśwież</string>
+	<string name="w_min">%1$d min</string>
+	<string name="w_lt_min">&lt;1 min</string>
+	<string name="w_hm">%1$d godz. %2$d min</string>
+	<string name="w_scheduled">wg rozkładu</string>
+	<string name="w_cancelled">odwołany</string>
 </resources>
