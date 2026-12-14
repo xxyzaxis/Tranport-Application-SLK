@@ -77,6 +77,20 @@ fn clean_prefs(p: &Value) -> Value {
 	})
 }
 
+/// Push messages go only to the browsers' own push services, never to an address a client makes up
+/// (which could point the server at machines on its own network).
+pub fn push_endpoint_allowed(endpoint: &str) -> bool {
+	let Some(rest) = endpoint.strip_prefix("https://") else { return false };
+	let host = rest.split(['/', '?', '#']).next().unwrap_or("").to_ascii_lowercase();
+	if host.contains(':') || host.contains('@') {
+		return false;
+	}
+	["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com"].contains(&host.as_str())
+		|| host.ends_with(".push.apple.com")
+		|| host.ends_with(".notify.windows.com")
+		|| host.ends_with(".push.services.mozilla.com")
+}
+
 pub fn in_quiet_hours(prefs: &Value, minute_of_day: i64) -> bool {
 	let (Some(from), Some(to)) = (prefs["QuietFrom"].as_i64(), prefs["QuietTo"].as_i64()) else { return false };
 	if from == to {
@@ -190,6 +204,9 @@ impl PushService {
 
 	pub async fn upsert(&self, subscription: &Value, watches: &Value, lang: Option<&str>, prefs: &Value) -> Result<Value, String> {
 		let endpoint = subscription["endpoint"].as_str().ok_or("[PushService] invalid subscription")?;
+		if !push_endpoint_allowed(endpoint) {
+			return Err("[PushService] unsupported push service".into());
+		}
 		let id = sub_id(endpoint);
 		let mut clean = vec![];
 		for w in watches.as_array().cloned().unwrap_or_default().into_iter().take(50) {
@@ -216,6 +233,10 @@ impl PushService {
 		}
 		let n = clean.len();
 		let mut subs = self.subs.lock().await;
+		// A ceiling on stored subscriptions, so nobody can fill the server's disk with them.
+		if !subs.contains_key(&id) && subs.len() >= 20_000 {
+			return Err("[PushService] too many subscriptions".into());
+		}
 		let sent = subs.get(&id).map(|s| s.sent.clone()).unwrap_or_default();
 		subs.insert(id.clone(), Sub { id: id.clone(), subscription: subscription.clone(), watches: clean, sent, lang: if lang == Some("en") { "en".into() } else { "sk".into() }, prefs: clean_prefs(prefs) });
 		self.save(&subs).await;
@@ -418,6 +439,18 @@ fn urlencode(s: &str) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn only_real_push_services() {
+		assert!(push_endpoint_allowed("https://fcm.googleapis.com/fcm/send/abc"));
+		assert!(push_endpoint_allowed("https://web.push.apple.com/QWE"));
+		assert!(push_endpoint_allowed("https://wns2-db5p.notify.windows.com/w/?token=x"));
+		assert!(!push_endpoint_allowed("http://fcm.googleapis.com/x"));
+		assert!(!push_endpoint_allowed("https://127.0.0.1/x"));
+		assert!(!push_endpoint_allowed("https://fcm.googleapis.com.evil.example/x"));
+		assert!(!push_endpoint_allowed("https://fcm.googleapis.com:8080/x"));
+		assert!(!push_endpoint_allowed("https://user@fcm.googleapis.com/x"));
+	}
 
 	#[test]
 	fn quiet_hours_wrap_midnight() {

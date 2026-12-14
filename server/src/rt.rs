@@ -7,6 +7,8 @@ static NOTES: Mutex<VecDeque<serde_json::Value>> = Mutex::new(VecDeque::new());
 
 pub fn note(url: &str, status: u16, started_ms: u64, error: Option<String>) {
 	let at = epoch_ms();
+	// Shown in the app's debug view: never include query strings, which can hold API keys.
+	let url = url.split(['?', '#']).next().unwrap_or(url);
 	let mut n = NOTES.lock().unwrap();
 	n.push_back(serde_json::json!({ "At": at, "Url": url, "Status": status, "Ms": at.saturating_sub(started_ms), "Errors": error.map(|e| vec![e]).unwrap_or_default() }));
 	while n.len() > 300 {

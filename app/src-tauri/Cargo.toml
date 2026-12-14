@@ -1,6 +1,6 @@
 [package]
 name = "spoje"
-version = "2.9.5"
+version = "2.9.7"
 edition = "2021"
 publish = false
 

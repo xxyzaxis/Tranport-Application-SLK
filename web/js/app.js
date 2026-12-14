@@ -178,14 +178,13 @@ async function boot() {
 		}
 	}
 	if (!inBrowser) setServerTime(catalog.Time);
-	if (location.hash.startsWith('#sync/') && !store.Get('settings').Onboarded) {
-		const { joinSync } = await import('./core/sync.js');
-		await joinSync(location.hash.slice(6)).then(() => history.replaceState(null, '', '#sync'), () => {});
-	}
+	// A sync link opened on a new device is kept until setup is done, then opens the sync form.
+	const syncLink = location.hash.startsWith('#sync/') ? location.hash : '';
 	const s = store.Get('settings');
 	if (!s.Onboarded || !s.City) {
 		const { runOnboarding } = await import('./views/onboarding.js');
 		await runOnboarding(catalog);
+		if (syncLink) history.replaceState(null, '', syncLink);
 	} else if ((s.Scope ?? 1) < 2) {
 		const suggested = catalog.Cities.find((x) => x.Id === s.City)?.Suggested;
 		store.Update('settings', (x) => {

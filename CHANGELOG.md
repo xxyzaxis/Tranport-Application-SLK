@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.9.7
+
+### Fixed
+- Bratislava (DPB): departures for 14–16 December are back. DPB published its next timetable (from 17 December) early and removed the current one; the app now keeps the current timetable until the new one starts, for every operator.
+
+### Security and privacy
+- Opening a sync link no longer joins it on its own. The code and password are filled in and you confirm with a tap, so nobody can send you a link that quietly shares your favorites and history with them.
+- New sync codes are longer (five words), so they cannot be guessed.
+- The sync and mirroring service limits how often one connection can use it, and mirroring rooms only exist for real sync codes.
+- The live data relay only passes the exact requests the app makes.
+- The Windows app only installs updates with a valid, newer version number from this app's own releases.
+- Servers you run yourself: push notifications only go to the browsers' push services, the number of subscriptions is capped, and the debug view no longer shows web addresses with their parameters.
+- The website cannot be embedded in other pages.
+
 ## v2.9.6
 
 ### Improved

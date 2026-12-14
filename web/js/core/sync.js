@@ -10,9 +10,10 @@ let applying = false;
 let timer = 0;
 let started = false;
 
+// Five random words and a number: about 10^14 combinations, so codes cannot be guessed.
 export function newCode() {
-	const r = crypto.getRandomValues(new Uint32Array(5));
-	return [...r.slice(0, 4)].map((x) => WORDS[x % WORDS.length]).join('-') + '-' + (10 + (r[4] % 90));
+	const r = crypto.getRandomValues(new Uint32Array(6));
+	return [...r.slice(0, 5)].map((x) => WORDS[x % WORDS.length]).join('-') + '-' + (10 + (r[5] % 90));
 }
 
 export function legacyCode(code) {

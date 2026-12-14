@@ -3,14 +3,25 @@ const HOSTS = {
 	mybus: 'https://www.mybus.dpmz.sk',
 };
 
+// Allowed upstream paths, how long answers are shared, and the only query parameters each accepts
+// (anything else is dropped, so the proxy cannot be used to send arbitrary requests upstream).
 const RULES = [
-	[/^\/up\/jbb\/gtfs\/zsr\/(VehiclePositions|TripUpdates|Alerts)$/, 10],
-	[/^\/up\/mybus\/Home\/CNR_GetVehicles$/, 5],
-	[/^\/up\/mybus\/Home\/GetNextDepartues$/, 5],
-	[/^\/up\/mybus\/Home\/CNR_GetVehicleTimeTable$/, 5],
-	[/^\/up\/mybus\/Home\/GetRouteList$/, 3600],
-	[/^\/up\/mybus\/Home\/GetDispatcherMessages$/, 120],
+	[/^\/up\/jbb\/gtfs\/zsr\/(VehiclePositions|TripUpdates|Alerts)$/, 10, {}],
+	[/^\/up\/mybus\/Home\/CNR_GetVehicles$/, 5, { r: /^[\w-]{0,8}$/, d: /^[\w-]{0,8}$/, nb: /^[\w-]{0,8}$/, krs: /^[\w-]{0,8}$/ }],
+	[/^\/up\/mybus\/Home\/GetNextDepartues$/, 5, { busStopId: /^\d{1,6}$/ }],
+	[/^\/up\/mybus\/Home\/CNR_GetVehicleTimeTable$/, 5, { n: /^\d{1,6}$/ }],
+	[/^\/up\/mybus\/Home\/GetRouteList$/, 3600, { ttId: /^\d{1,6}$/ }],
+	[/^\/up\/mybus\/Home\/GetDispatcherMessages$/, 120, {}],
 ];
+
+// Requests a client may make per minute (Workers rate limiting; skipped where not configured).
+async function limited(env, binding, req, what) {
+	const lim = env[binding];
+	if (!lim?.limit) return false;
+	const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
+	const { success } = await lim.limit({ key: `${what}:${ip}` });
+	return !success;
+}
 
 const REPO = 'xxyzaxis/Tranport-Application-SLK';
 const ASSET = /^(Spoje-Windows\.exe|Spoje-Android\.apk)$/;
@@ -41,7 +52,15 @@ async function up(req, u, ctx) {
 	const rule = RULES.find(([re]) => re.test(u.pathname));
 	if (!rule || req.method !== 'GET') return new Response('not allowed', { status: 404 });
 	const ttl = rule[1];
-	const key = u.pathname + u.search;
+	const params = new URLSearchParams();
+	for (const [name, re] of Object.entries(rule[2])) {
+		const v = u.searchParams.get(name);
+		if (v === null) continue;
+		if (!re.test(v)) return new Response('bad parameter', { status: 400 });
+		params.set(name, v);
+	}
+	const search = params.size ? `?${params}` : '';
+	const key = u.pathname + search;
 	const now = Date.now();
 	const hit = memory.get(key);
 	const aged = (at) => String(Math.max(0, Math.floor((now - at) / 1000)));
@@ -59,7 +78,7 @@ async function up(req, u, ctx) {
 	const [, , host, ...rest] = u.pathname.split('/');
 	let r;
 	try {
-		r = await fetch(`${HOSTS[host]}/${rest.join('/')}${u.search}`, { headers: { 'x-requested-with': 'XMLHttpRequest', accept: req.headers.get('accept') ?? '*/*', 'user-agent': 'spoje-web (+https://slovaktransit.xyz)' }, signal: AbortSignal.timeout(15000) });
+		r = await fetch(`${HOSTS[host]}/${rest.join('/')}${search}`, { headers: { 'x-requested-with': 'XMLHttpRequest', accept: req.headers.get('accept') ?? '*/*', 'user-agent': 'spoje-web (+https://slovaktransit.xyz)' }, signal: AbortSignal.timeout(15000) });
 	} catch {
 		return new Response('upstream unreachable', { status: 502, headers: { 'cache-control': 'no-store' } });
 	}
@@ -76,7 +95,12 @@ async function up(req, u, ctx) {
 const RESERVED = new Set(['tung-tung-tung-sahur']);
 
 function normCode(raw) {
-	const s = decodeURIComponent(raw);
+	let s;
+	try {
+		s = decodeURIComponent(raw);
+	} catch {
+		return '';
+	}
 	const legacy = s.toUpperCase();
 	if (/^[A-Z2-9]{16}$/.test(legacy)) return legacy;
 	const words = s.toLowerCase();
@@ -99,6 +123,7 @@ const pub = (v) => ({ At: v.At, Data: v.Data });
 
 async function sync(req, u, env) {
 	if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+	if (await limited(env, 'SYNC_LIMIT', req, 'sync')) return json({ Error: 'slow-down' }, 429);
 	const code = normCode(u.pathname.slice(6));
 	if (!code) return json({ Error: 'bad-code' }, 400);
 	const store = env.SYNC;
@@ -168,8 +193,10 @@ async function live(req, u, env) {
 	const code = normCode(u.pathname.slice(6));
 	if (!code) return new Response('bad code', { status: 400 });
 	if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
+	if (await limited(env, 'LIVE_LIMIT', req, 'live')) return new Response('slow down', { status: 429 });
+	// Rooms exist only for sync codes that exist, so nobody can open rooms for made-up codes.
 	const current = await env.SYNC.get(code, 'json');
-	if (!current && RESERVED.has(code)) return new Response('not ready', { status: 404 });
+	if (!current) return new Response('not found', { status: 404 });
 	if (current?.Key && !same(u.searchParams.get('key') ?? '', current.Key)) return new Response('protected', { status: 403 });
 	return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
 }
@@ -179,7 +206,7 @@ export default {
 		const u = new URL(req.url);
 		if (u.pathname.startsWith('/live/')) return live(req, u, env);
 		if (u.pathname.startsWith('/sync/')) return sync(req, u, env);
-		if (u.pathname.startsWith('/download/')) return download(decodeURIComponent(u.pathname.slice(10)));
+		if (u.pathname.startsWith('/download/')) return download(u.pathname.slice(10));
 		if (u.pathname === '/up/time') return new Response(JSON.stringify({ Now: Date.now() }), { headers: { ...cors, 'content-type': 'application/json' } });
 		if (u.pathname.startsWith('/up/')) return up(req, u, ctx);
 		return env.ASSETS.fetch(req);

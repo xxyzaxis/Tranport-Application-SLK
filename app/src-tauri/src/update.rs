@@ -182,8 +182,18 @@ pub async fn update_engine(version: String, on: Channel<Value>) -> Result<(), St
 	if !cfg!(windows) {
 		return Err("platform".into());
 	}
+	// Only a plain, newer version number: the version comes from the website, and anything else
+	// (like "1/../../other/repo") must never change which file is downloaded and run.
+	let version = version.trim_start_matches('v');
+	let parts: Vec<&str> = version.split('.').collect();
+	if parts.len() != 3 || parts.iter().any(|p| p.is_empty() || p.len() > 4 || !p.bytes().all(|b| b.is_ascii_digit())) {
+		return Err("bad version".into());
+	}
+	if !newer(version, VERSION) {
+		return Err("not newer".into());
+	}
 	let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-	let url = format!("{RELEASES}/v{}/Spoje-App-x64.exe", version.trim_start_matches('v'));
+	let url = format!("{RELEASES}/v{version}/Spoje-App-x64.exe");
 	let mut res = client().get(&url).timeout(std::time::Duration::from_secs(600)).send().await.map_err(|e| e.to_string())?;
 	if !res.status().is_success() {
 		return Err(if res.status().as_u16() == 404 { "not-published".into() } else { format!("HTTP {}", res.status().as_u16()) });

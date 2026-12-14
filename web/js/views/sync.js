@@ -37,8 +37,11 @@ export function mount(el, args, ctx) {
 	};
 
 	let rekeying = false;
-	let typed = args[0] && !args[0].includes('~') ? formatCode(parseCode(args[0]).Code) : '';
-	let typedPw = '';
+	// A sync link only fills in the form: joining shares your favorites and history with everyone
+	// who has the code, so it always needs a tap (a link from someone else must not join silently).
+	const fromLink = args[0] ? parseCode(decodeURIComponent(args.join('/'))) : null;
+	let typed = fromLink?.Code ? (fromLink.Claim ? decodeURIComponent(args.join('/')) : formatCode(fromLink.Code)) : '';
+	let typedPw = fromLink?.Key ?? '';
 	const join = async (value, password = '') => {
 		if (busy) return;
 		busy = true;
@@ -133,7 +136,5 @@ export function mount(el, args, ctx) {
 	}
 
 	draw();
-	const link = args[0] ? decodeURIComponent(args.join('/')) : '';
-	if (link.includes('~') && parseCode(link).Code !== syncState()?.Code) join(link);
 	return stopScan;
 }

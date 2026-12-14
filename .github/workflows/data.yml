@@ -30,6 +30,17 @@ jobs:
         run: cargo run --release --manifest-path server/Cargo.toml -- --prefetch
         env:
           DATA_DIR: ${{ github.workspace }}/data
+      # An operator sometimes publishes its next timetable days before it starts. Until then, keep the
+      # version published so far for the remaining days (scripts/bridge.js).
+      - name: Keep current timetables until the next ones start
+        run: |
+          mkdir -p prev
+          git fetch -q origin data || true
+          for f in data/*.zip; do
+            n=$(basename "$f")
+            git show "origin/data:$n" > "prev/$n" 2>/dev/null || rm -f "prev/$n"
+            node scripts/bridge.js "$f" "prev/$n" "$f.out" && mv "$f.out" "$f"
+          done
       - name: Publish to the data branch
         run: |
           mkdir out
