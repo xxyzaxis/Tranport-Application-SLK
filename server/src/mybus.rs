@@ -615,6 +615,9 @@ pub fn vehicle_feed(rows: &[Vec<Value>], ts: u64) -> FeedMessage {
 		};
 		let seq = if running { Some(i(&d[6])).filter(|&s| s > 0) } else if layover { Some(1) } else { None };
 		let bearing = d.get(27).map(f).filter(|&b| b >= 0.0).map(|b| (b + 180.0) % 360.0);
+		let (plon, plat) = (f(&d[11]), f(&d[12]));
+		let moving = (plon != 0.0 && plat != 0.0).then(|| ((plat - lat) * 111_320.0).hypot((plon - lon) * 111_320.0 * lat.to_radians().cos()) >= 3.0);
+		let progress = (running && f(&d[7]) > 0.0).then(|| [f(&d[8]).max(0.0), f(&d[7])]);
 		let codes = st(&d[24]);
 		let features: Vec<&'static str> = [("N", "low-floor"), ("K", "air-conditioning"), ("B", "ticket-machine")].iter().filter(|(c, _)| codes.split(',').any(|x| x.trim() == *c)).map(|(_, f)| *f).collect();
 		let then_line = st(&d[19]);
@@ -623,7 +626,7 @@ pub fn vehicle_feed(rows: &[Vec<Value>], ts: u64) -> FeedMessage {
 			let dir = spaced_caps(&raw).unwrap_or_else(|| raw.split_whitespace().map(title).collect::<Vec<_>>().join(" "));
 			if dir.is_empty() { then_line.clone() } else { format!("{then_line} → {dir}") }
 		});
-		feed.vehicles.push(VehiclePosition { id: id.clone(), trip: trip.clone(), vehicle: Some(vehicle.clone()), lat: Some(lat), lon: Some(lon), bearing, speed: None, seq, status: if layover { Some(1) } else { None }, timestamp: Some(ts), stop_id: None, features, continues_as });
+		feed.vehicles.push(VehiclePosition { id: id.clone(), trip: trip.clone(), vehicle: Some(vehicle.clone()), lat: Some(lat), lon: Some(lon), bearing, speed: None, seq, status: if layover || (running && state == 2) { Some(1) } else { None }, timestamp: Some(ts), stop_id: None, features, continues_as, moving, progress });
 		let delay = if running { Some(-i(&d[13])) } else if layover { Some((-i(&d[22])).max(0)) } else { None };
 		if let (Some(trip), Some(seq), Some(delay)) = (trip, seq, delay) {
 			let ev = StopEvent { delay: Some(delay), time: None };

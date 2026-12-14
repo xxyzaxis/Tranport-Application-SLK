@@ -154,6 +154,12 @@ pub struct VehicleDto {
 	pub continues_as: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub stop_seq: Option<i64>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub at_stop: Option<bool>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub moving: Option<bool>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub progress: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize)]

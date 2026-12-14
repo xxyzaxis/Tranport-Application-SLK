@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.1.2
+
+- Map (smooth vehicle motion): Žilina vehicles now report when they are standing at a stop (read from MyBus), so the motion model knows a bus is dwelling instead of guessing it from two positions. Parameters were re-tuned on 45 minutes of recorded data and checked on a separate 25-minute recording (median distance to the real position 17.0 m after 12 s, was 18.1 m; 27.4 m after 24 s, was 29.4 m).
+- Map: when a vehicle turns out to be behind its predicted position, it now eases back slowly instead of visibly sliding backwards.
+- API: live vehicles from MyBus carry `AtStop`, `Moving` and `Progress` (metres since the previous stop and segment length) when known.
+
 ## v3.1.1
 
 - Map: smooth vehicle motion is now a setting (Settings → Map → Smooth vehicle motion) and is off by default.

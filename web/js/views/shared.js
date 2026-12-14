@@ -149,7 +149,7 @@ export function vehicleItem(v) {
 	const mk = motionKey(v);
 	if (v.Kind === 'live') track(mk, v.Lat, v.Lon, v.Ts, { Delay: v.Delay });
 	const m = v.Kind === 'live' ? motion(mk) : null;
-	return { Heading: Number.isFinite(v.Bearing) ? v.Bearing : m?.Heading ?? null, Key: v.Trip ? `${v.Provider}|${v.Trip}` : v.Id, Id: v.Trip ? `${v.Provider}|${v.Trip}` : '', Lat: v.Lat, Lon: v.Lon, Bearing: v.Bearing, Kind: v.Kind, Mode: mode, Color: vehicleColor(mode, v.Line?.Color, provider(v.Provider)?.Color, v.Line?.Name), Features: v.Features ?? [], VehicleNo: v.Label, Label: v.Line?.Name ?? '', Headsign: v.Headsign, Delay: v.Delay, NextStop: v.NextStop, Provider: v.Provider, Trip: v.Trip, Ts: v.Ts, StopSeq: v.StopSeq };
+	return { Heading: Number.isFinite(v.Bearing) ? v.Bearing : m?.Heading ?? null, Key: v.Trip ? `${v.Provider}|${v.Trip}` : v.Id, Id: v.Trip ? `${v.Provider}|${v.Trip}` : '', Lat: v.Lat, Lon: v.Lon, Bearing: v.Bearing, Kind: v.Kind, Mode: mode, Color: vehicleColor(mode, v.Line?.Color, provider(v.Provider)?.Color, v.Line?.Name), Features: v.Features ?? [], VehicleNo: v.Label, Label: v.Line?.Name ?? '', Headsign: v.Headsign, Delay: v.Delay, NextStop: v.NextStop, Provider: v.Provider, Trip: v.Trip, Ts: v.Ts, StopSeq: v.StopSeq, AtStop: v.AtStop, Moving: v.Moving, Progress: v.Progress };
 }
 
 export function mapFeed(providerIds, { category, liveOnly = false, withStops = true, only = null } = {}) {

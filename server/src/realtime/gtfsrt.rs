@@ -59,6 +59,8 @@ pub struct VehiclePosition {
 	pub stop_id: Option<String>,
 	pub features: Vec<&'static str>,
 	pub continues_as: Option<String>,
+	pub moving: Option<bool>,
+	pub progress: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, Default)]

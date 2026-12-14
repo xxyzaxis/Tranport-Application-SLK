@@ -1322,6 +1322,9 @@ impl Provider {
 			features: v.features.clone(),
 			continues_as: v.continues_as.clone(),
 			stop_seq: if ti.is_some() && self.def.rt_by_start { v.seq } else { None },
+			at_stop: (v.status == Some(1)).then_some(true),
+			moving: v.moving,
+			progress: v.progress,
 		}
 	}
 
@@ -1404,6 +1407,9 @@ impl Provider {
 			features: vec![],
 			continues_as: None,
 			stop_seq: None,
+			at_stop: None,
+			moving: None,
+			progress: None,
 		})
 	}
 

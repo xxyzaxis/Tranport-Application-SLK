@@ -3,7 +3,8 @@ import { api } from './api.js';
 const M = 111320;
 const HORIZON = 45000;
 const SETTLE = 900;
-const CFG = { window: 90, moving: 1.5, still: 4, atStop: 60, dwell: 20, dwellShare: 1, minHold: 12, light: 40, urban: 12, vmin: .5, wCruise: .2, wLast: 0, wTt: .4, wSegCruise: .5, damp: .1 };
+const SETTLE_BACK = 3500;
+const CFG = { window: 90, moving: 1.5, still: 2, atStop: 80, dwell: 20, dwellShare: 1, minHold: 16, light: 25, urban: 12, vmin: .5, wCruise: .2, wLast: 0, wTt: .4, wSegCruise: .5, damp: 0, status: 1, useGo: 0, useStill: 0, useAt: 1, holdStill: 40, holdAt: 20 };
 const CELL = 60;
 const LEARN = .3;
 const TRUST = .9;
@@ -193,10 +194,22 @@ function plan(st, m) {
 		keys.push([end, fix.s]);
 		return keys;
 	}
-	const atStop = Math.abs(m.stops[j].s - fix.s) <= CFG.atStop;
+	const told = CFG.status && CFG.useAt && fix.atStop;
+	const atStop = Math.abs(m.stops[j].s - fix.s) <= CFG.atStop || told;
 	let t = fix.t, s = fix.s;
-	if (last && last.ds < CFG.still) {
-		const wait = atStop ? Math.max(CFG.minHold, dwell / 1000 - still) : Math.max(CFG.minHold, CFG.light - still);
+	let standing = !!(last && last.ds < CFG.still);
+	let base = atStop ? dwell / 1000 : CFG.light;
+	if (CFG.status && CFG.useGo && fix.moving === true) standing = false;
+	if (CFG.status && CFG.useStill && fix.moving === false && !standing) {
+		standing = true;
+		base = atStop ? CFG.holdAt : CFG.holdStill;
+	}
+	if (told && !standing) {
+		standing = true;
+		base = CFG.holdAt;
+	}
+	if (standing) {
+		const wait = Math.max(CFG.minHold, base - still);
 		t += wait * 1000;
 		keys.push([t, s]);
 		if (atStop) {
@@ -266,7 +279,8 @@ function rawS(st, now) {
 }
 
 function shown(st, now) {
-	const k = st.corr ? Math.exp(-(now - st.corr.at) / SETTLE) : 0;
+	if (!st.corr) return rawS(st, now);
+	const k = Math.exp(-(now - st.corr.at) / (st.corr.e > 0 ? SETTLE_BACK : SETTLE));
 	return rawS(st, now) + (k > .002 ? st.corr.e * k : 0);
 }
 
@@ -304,7 +318,7 @@ export function observe(v) {
 	const prevFix = st?.fix && !st.off ? st.fix : null;
 	if (prevFix) learn(m, prevFix, { t, s: p.s });
 	const hist = [...(st?.hist ?? []), { t, s: p.s }].filter((h) => t - h.t <= 120000).slice(-8);
-	const next = { model: m, seen: now, mode: v.Mode, delay: v.Delay, hist, fix: { t, s: p.s, ox: x - p.px, oy: y - p.py } };
+	const next = { model: m, seen: now, mode: v.Mode, delay: v.Delay, hist, fix: { t, s: p.s, ox: x - p.px, oy: y - p.py, atStop: v.AtStop === true, moving: typeof v.Moving === 'boolean' ? v.Moving : null } };
 	next.keys = plan(next, m);
 	if (before !== null) {
 		const e = before - rawS(next, now);
