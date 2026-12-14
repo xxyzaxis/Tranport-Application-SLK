@@ -569,8 +569,10 @@ function addLayers() {
 		'circle-stroke-width': ['case', ['==', ['get', 'late'], 1], 2.5, ['==', ['get', 'live'], 1], 1.2, 2],
 	} });
 	const lateFilter = ['==', ['get', 'late'], 1];
-	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': bad, 'circle-opacity': 0, 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
-	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': ['get', 'fade'] } });
+	const instant = { duration: 0, delay: 0 };
+	const still = { 'circle-radius-transition': instant, 'circle-opacity-transition': instant, 'circle-stroke-opacity-transition': instant };
+	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': bad, 'circle-opacity': 0, 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0, ...still } });
+	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': ['get', 'fade'], ...still } });
 	if (!map.hasImage('veh-arrow')) map.addImage('veh-arrow', arrowImage(1.5), { pixelRatio: 2, sdf: true });
 	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
 		'icon-image': 'veh-arrow',

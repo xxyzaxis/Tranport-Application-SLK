@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.0.4
+
+- Map: the delay ring no longer shrinks back when the cycle restarts; the outer ring leaves and fades, and the inner one simply takes its place.
+
 ## v3.0.3
 
 - Stops: sort departures right on the stop screen by time, favorites first, or line. The choice is remembered and synced (also in Settings).
