@@ -63,7 +63,7 @@ function vehicleImage(id) {
 }
 
 function arrowImage(k = 1) {
-	const size = Math.ceil((50 + 18 * (k - 1) + 6) * 2);
+	const size = Math.ceil(50 + 18 * (k - 1) + 6) * 2;
 	const c = document.createElement('canvas');
 	c.width = c.height = size;
 	const m = size / 2;
@@ -390,7 +390,7 @@ function lateStep(t) {
 		const out = 1 - (1 - k) ** 3;
 		const a = Math.min(1, k / .45);
 		const grow = 1 - (1 - a) ** 3;
-		map.setPaintProperty('vehicle-late-ping', 'circle-radius', lateRadius(1 + 1.2 * out));
+		map.setPaintProperty('vehicle-late-ping', 'circle-radius', lateRadius(1 + .6 * out));
 		map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', ['*', (1 - k) ** 1.5, ['get', 'fade']]);
 		map.setPaintProperty('vehicle-late-ping', 'circle-opacity', ['*', .14 * (1 - k) ** 1.5, ['get', 'fade']]);
 		map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(.2 + .8 * grow));
@@ -573,9 +573,9 @@ function addLayers() {
 	const still = { 'circle-radius-transition': instant, 'circle-opacity-transition': instant, 'circle-stroke-opacity-transition': instant };
 	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': bad, 'circle-opacity': 0, 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0, ...still } });
 	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': ['get', 'fade'], ...still } });
-	if (!map.hasImage('veh-arrow')) map.addImage('veh-arrow', arrowImage(1.5), { pixelRatio: 2, sdf: true });
+	if (!map.hasImage('veh-arrow-2')) map.addImage('veh-arrow-2', arrowImage(2.25), { pixelRatio: 2, sdf: true });
 	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
-		'icon-image': 'veh-arrow',
+		'icon-image': 'veh-arrow-2',
 		'icon-rotate': ['get', 'heading'],
 		'icon-rotation-alignment': 'map',
 		'icon-size': ['interpolate', ['linear'], ['zoom'], ...vs],

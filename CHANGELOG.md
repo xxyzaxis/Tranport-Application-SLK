@@ -1,5 +1,10 @@
 # Changelog
 
+## v3.0.5
+
+- Map: vehicle direction arrows are 1.5 times bigger again.
+- Map: the delay ring reaches half as far before it fades.
+
 ## v3.0.4
 
 - Map: the delay ring no longer shrinks back when the cycle restarts; the outer ring leaves and fades, and the inner one simply takes its place.
