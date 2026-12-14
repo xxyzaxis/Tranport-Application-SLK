@@ -37,7 +37,26 @@ object SpojeWidgets {
 		DeparturesWidget::class.java to "departures",
 		NextWidget::class.java to "next",
 		FavoritesWidget::class.java to "favorites",
+		BoardWidget::class.java to "board",
+		TimetableWidget::class.java to "timetable",
 	)
+
+	// Widget styles: row layout and row height (dp) for each.
+	private fun rowLayout(style: String): Int = when (style) {
+		"board" -> R.layout.widget_row_board
+		"bold" -> R.layout.widget_row_bold
+		"compact" -> R.layout.widget_row_compact
+		else -> R.layout.widget_row
+	}
+
+	private fun rowHeight(style: String): Int = when (style) {
+		"board" -> 34
+		"bold" -> 58
+		"compact" -> 30
+		else -> 42
+	}
+
+	private fun styleOf(config: JSONObject?, kind: String): String = config?.optString("Style")?.ifEmpty { null } ?: if (kind == "board") "board" else "standard"
 
 	private class Palette(val bg: Int, val ink: Int, val ink2: Int, val line: Int)
 
@@ -308,7 +327,10 @@ object SpojeWidgets {
 		null
 	}
 
-	private fun palette(c: Context, config: JSONObject?): Palette {
+	private fun palette(c: Context, config: JSONObject?, style: String = "standard"): Palette {
+		val opacity0 = (config?.optInt("Opacity", 100) ?: 100).coerceIn(0, 100)
+		// The departure board is always dark with amber text, like the boards at stations.
+		if (style == "board") return Palette(Color.argb((opacity0 * 255) / 100, 12, 12, 12), Color.rgb(255, 176, 0), Color.rgb(196, 132, 0), Color.rgb(255, 176, 0))
 		val mode = config?.optString("Theme", "auto") ?: "auto"
 		val night = when (mode) {
 			"dark" -> true
@@ -420,17 +442,18 @@ object SpojeWidgets {
 		else -> p.ink2
 	}
 
-	private fun row(c: Context, it: Item, p: Palette, fmt: SimpleDateFormat, mode: String, now: Long, compact: Boolean, showInfo: Boolean, showDelay: Boolean): RemoteViews {
-		val r = RemoteViews(c.packageName, R.layout.widget_row)
+	private fun row(c: Context, it: Item, p: Palette, fmt: SimpleDateFormat, mode: String, now: Long, compact: Boolean, showInfo: Boolean, showDelay: Boolean, style: String = "standard"): RemoteViews {
+		val board = style == "board"
+		val r = RemoteViews(c.packageName, rowLayout(style))
 		r.setTextViewText(R.id.badge, it.line)
-		r.setTextColor(R.id.badge, it.text)
-		r.setInt(R.id.badge_bg, "setColorFilter", it.color)
+		r.setTextColor(R.id.badge, if (board) p.ink else it.text)
+		r.setInt(R.id.badge_bg, "setColorFilter", if (board) Color.rgb(40, 32, 12) else it.color)
 		r.setTextViewText(R.id.head, if (it.fav) "★ ${it.head}" else it.head)
 		r.setTextColor(R.id.head, p.ink)
 		if (it.fav) r.setInt(R.id.row, "setBackgroundResource", R.drawable.widget_fav_bg)
 		val info = ArrayList<String>()
 		statusText(c, it, showDelay).takeIf { s -> s.isNotEmpty() }?.let { s -> info.add(s) }
-		if (it.info.isNotEmpty() && !compact && showInfo) info.add(it.info)
+		if (it.info.isNotEmpty() && !compact && showInfo && style != "compact" && !board) info.add(it.info)
 		r.setTextViewText(R.id.info, info.joinToString(" · "))
 		r.setTextColor(R.id.info, statusColor(it, p))
 		r.setViewVisibility(R.id.info, if (info.isEmpty()) View.GONE else View.VISIBLE)
@@ -438,7 +461,13 @@ object SpojeWidgets {
 		r.setTextViewText(R.id.clock, fmt.format(Date(it.time * 1000)))
 		r.setTextColor(R.id.clock, if (it.cancelled) p.ink2 else p.ink)
 		r.setTextViewText(R.id.cd, if (it.cancelled) "—" else countdown(c, it.time, now))
-		r.setTextColor(R.id.cd, if (it.live && !it.cancelled) Color.rgb(22, 163, 74) else p.ink2)
+		r.setTextColor(R.id.cd, when {
+			it.cancelled -> p.ink2
+			board -> if (it.live && it.delay >= 3) Color.rgb(255, 90, 60) else p.ink
+			style == "bold" -> if (it.live && it.delay >= 3) Color.rgb(200, 36, 58) else if (it.live) Color.rgb(22, 163, 74) else p.ink
+			it.live -> Color.rgb(22, 163, 74)
+			else -> p.ink2
+		})
 		r.setViewVisibility(R.id.clock, if (mode == "countdown") View.GONE else View.VISIBLE)
 		r.setViewVisibility(R.id.cd, if (mode == "clock") View.GONE else View.VISIBLE)
 		return r
@@ -460,9 +489,11 @@ object SpojeWidgets {
 		var layout = data?.optString("Layout")?.ifEmpty { null } ?: when (kind) {
 			"next" -> "big"
 			"favorites" -> "groups"
+			"timetable" -> "grid"
 			else -> "list"
 		}
-		val p = palette(c, config)
+		val style = styleOf(config, kind)
+		val p = palette(c, config, style)
 		val now = System.currentTimeMillis() / 1000 + skew
 		val saved = file?.optLong("SavedAt") ?: 0L
 		val fresh = System.currentTimeMillis() - saved < 10 * 60_000
@@ -475,7 +506,7 @@ object SpojeWidgets {
 		val height = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 180)
 		val width = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
 		val compact = width < 200
-		if ((layout == "list" || layout == "groups") && height in 1..109) layout = "big"
+		if ((layout == "list" || layout == "groups") && height in 1..109 && style != "compact" && style != "board") layout = "big"
 		else if (layout == "big" && height >= 170 && data?.optJSONArray("Items") != null) layout = "list"
 		var next = Long.MAX_VALUE
 
@@ -532,7 +563,7 @@ object SpojeWidgets {
 		v.setOnClickPendingIntent(R.id.edit, edit(c, id))
 		v.setOnClickPendingIntent(R.id.refresh, liveRefresh(c, id))
 		v.removeAllViews(R.id.rows)
-		var rows = ((height - 52) / 42).coerceIn(1, 14)
+		var rows = ((height - 52) / rowHeight(style)).coerceIn(1, 18)
 		if (maxRows > 0) rows = minOf(rows, maxRows)
 		val title = data?.optString("Title")?.ifEmpty { null } ?: c.getString(if (layout == "groups") R.string.w_favorites else R.string.w_departures)
 		v.setTextViewText(R.id.title, title)
@@ -549,7 +580,7 @@ object SpojeWidgets {
 		var code = id * 1000
 		fun addRow(it: Item) {
 			next = minOf(next, nextChange(it, now))
-			val r = row(c, it, p, fmt, mode, now, compact, showInfo, showDelay)
+			val r = row(c, it, p, fmt, mode, now, compact, showInfo, showDelay, style)
 			r.setOnClickPendingIntent(R.id.row, open(c, ++code, it.route))
 			if (it.lineRoute.isNotEmpty()) r.setOnClickPendingIntent(R.id.badge_box, open(c, code + 400, it.lineRoute))
 			v.addView(R.id.rows, r)
@@ -566,7 +597,33 @@ object SpojeWidgets {
 			v.addView(R.id.rows, t)
 			used++
 		}
-		if (layout == "text") {
+		if (layout == "grid") {
+			// Timetable: one row per hour, the minutes of each departure in it.
+			val hours = data?.optJSONArray("Hours")
+			val max = ((height - 52) / 40).coerceIn(1, 12)
+			val nowHour = SimpleDateFormat("HH", Locale.US).apply { timeZone = TimeZone.getTimeZone("Europe/Bratislava") }.format(Date(now * 1000))
+			var started = false
+			if (hours != null) {
+				for (i in 0 until hours.length()) {
+					if (used >= max) break
+					val o = hours.optJSONObject(i) ?: continue
+					val h = o.optString("H")
+					if (!started && o.optInt("D") == 0 && h < nowHour) continue
+					started = true
+					val t = RemoteViews(c.packageName, R.layout.widget_tt_row)
+					t.setTextViewText(R.id.tt_hour, h)
+					t.setTextColor(R.id.tt_hour, if (o.optInt("D") == 0 && h == nowHour) p.line else p.ink)
+					t.setTextViewText(R.id.tt_mins, o.optString("M"))
+					t.setTextColor(R.id.tt_mins, if (o.optInt("D") == 1) p.ink2 else p.ink)
+					t.setOnClickPendingIntent(R.id.tt_row, open(c, ++code, data?.optString("Route") ?: ""))
+					v.addView(R.id.rows, t)
+					used++
+				}
+			}
+			// Redraw when the hour changes.
+			val hourEnd = (now / 3600 + 1) * 3600
+			next = minOf(next, hourEnd + 1)
+		} else if (layout == "text") {
 			val texts = data?.optJSONArray("Texts")
 			val max = ((height - 52) / 48).coerceIn(1, 10)
 			if (texts != null) {
@@ -654,6 +711,10 @@ class DeparturesWidget : SpojeWidgetProvider()
 class NextWidget : SpojeWidgetProvider()
 
 class FavoritesWidget : SpojeWidgetProvider()
+
+class BoardWidget : SpojeWidgetProvider()
+
+class TimetableWidget : SpojeWidgetProvider()
 
 class WidgetAction : Activity() {
 	override fun onCreate(savedInstanceState: Bundle?) {

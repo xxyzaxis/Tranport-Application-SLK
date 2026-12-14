@@ -19,4 +19,8 @@
 	<string name="w_hm">%1$d godz. %2$d min</string>
 	<string name="w_scheduled">wg rozkładu</string>
 	<string name="w_cancelled">odwołany</string>
+	<string name="w_board">Tablica odjazdów</string>
+	<string name="w_board_desc">Odjazdy jak na tablicy na dworcu: jeden wiersz na kurs, czytelne z daleka.</string>
+	<string name="w_timetable">Rozkład jazdy</string>
+	<string name="w_timetable_desc">Dzisiejsze odjazdy według godzin, jak rozkład na przystanku.</string>
 </resources>

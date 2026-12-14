@@ -19,4 +19,8 @@
 	<string name="w_hm">%1$d h %2$d min</string>
 	<string name="w_scheduled">podľa CP</string>
 	<string name="w_cancelled">zrušený</string>
+	<string name="w_board">Odchodová tabuľa</string>
+	<string name="w_board_desc">Odchody ako na tabuli na stanici: jeden riadok na spoj, dobre čitateľné aj z diaľky.</string>
+	<string name="w_timetable">Cestovný poriadok</string>
+	<string name="w_timetable_desc">Dnešné odchody po hodinách, ako cestovný poriadok na zastávke.</string>
 </resources>

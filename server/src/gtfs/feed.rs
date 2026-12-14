@@ -359,7 +359,8 @@ impl GtfsFeed {
 	/// 1. between the located stops before and after them on each trip, by travel time;
 	/// 2. at the middle of the located stops of the same town ("Town,Part,Stop" names);
 	/// 3. at the centre of the municipality its name starts with (places_sk.tsv);
-	/// 4. a parent station at the middle of its platforms.
+	/// 4. a parent station at the middle of its platforms;
+	/// then any of them whose name matches an OpenStreetMap stop nearby moves there (stops_osm_sk.tsv).
 	/// Stops that none of these can place keep 0,0 and are left off the map.
 	fn place_unlocated(&mut self) {
 		let n = self.stop_ids.len();
@@ -463,6 +464,15 @@ impl GtfsFeed {
 				if !placed.is_empty() {
 					self.stop_lat[i] = placed.iter().map(|&k| self.stop_lat[k]).sum::<f64>() / placed.len() as f64;
 					self.stop_lon[i] = placed.iter().map(|&k| self.stop_lon[k]).sum::<f64>() / placed.len() as f64;
+				}
+			}
+		}
+		// Exact positions from OpenStreetMap for the stops placed above, where one matches by name.
+		for i in 0..n {
+			if !real[i] && self.located(i) {
+				if let Some((la, lo)) = super::places::osm_stop(&self.stop_names[i], (self.stop_lat[i], self.stop_lon[i])) {
+					self.stop_lat[i] = la;
+					self.stop_lon[i] = lo;
 				}
 			}
 		}

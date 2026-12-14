@@ -19,4 +19,8 @@
 	<string name="w_hm">%1$d ч %2$d мин</string>
 	<string name="w_scheduled">по расписанию</string>
 	<string name="w_cancelled">отменён</string>
+	<string name="w_board">Табло отправлений</string>
+	<string name="w_board_desc">Отправления как на табло вокзала: одна строка на рейс, хорошо видно издалека.</string>
+	<string name="w_timetable">Расписание</string>
+	<string name="w_timetable_desc">Сегодняшние отправления по часам, как расписание на остановке.</string>
 </resources>

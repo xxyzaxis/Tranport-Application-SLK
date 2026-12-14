@@ -19,4 +19,8 @@
 	<string name="w_hm">%1$d год %2$d хв</string>
 	<string name="w_scheduled">за розкладом</string>
 	<string name="w_cancelled">скасовано</string>
+	<string name="w_board">Табло відправлень</string>
+	<string name="w_board_desc">Відправлення як на табло вокзалу: один рядок на рейс, добре видно здалеку.</string>
+	<string name="w_timetable">Розклад</string>
+	<string name="w_timetable_desc">Сьогоднішні відправлення по годинах, як розклад на зупинці.</string>
 </resources>

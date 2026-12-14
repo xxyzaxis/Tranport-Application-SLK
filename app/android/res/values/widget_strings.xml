@@ -19,4 +19,8 @@
 	<string name="w_hm">%1$d h %2$d min</string>
 	<string name="w_scheduled">timetable</string>
 	<string name="w_cancelled">cancelled</string>
+	<string name="w_board">Departure board</string>
+	<string name="w_board_desc">Departures like a station board: one line each, easy to read from a distance.</string>
+	<string name="w_timetable">Timetable</string>
+	<string name="w_timetable_desc">Today\'s departures by hour, like the timetable at the stop.</string>
 </resources>

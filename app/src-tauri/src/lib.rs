@@ -87,6 +87,30 @@ async fn handle(req: Request<Vec<u8>>) -> Response<Vec<u8>> {
 	proxy(req, &path).await
 }
 
+/// Keeps the window inside the usable part of the screen (without the taskbar), whatever the
+/// resolution and scaling: on small screens it opens maximized, otherwise at most 1280 × 820 and
+/// never larger than 92 % of the usable area, centred in it.
+#[cfg(desktop)]
+fn fit_to_screen(win: &tauri::WebviewWindow) {
+	let Some(m) = win.current_monitor().ok().flatten().or_else(|| win.primary_monitor().ok().flatten()) else { return };
+	let area = m.work_area();
+	let scale = m.scale_factor().max(0.5);
+	let (aw, ah) = (area.size.width as f64, area.size.height as f64);
+	if aw <= 0.0 || ah <= 0.0 {
+		return;
+	}
+	if aw / scale < 1100.0 || ah / scale < 720.0 {
+		let _ = win.maximize();
+		return;
+	}
+	let w = (1280.0 * scale).min(aw * 0.92);
+	let h = (820.0 * scale).min(ah * 0.92);
+	let x = area.position.x as f64 + (aw - w) / 2.0;
+	let y = area.position.y as f64 + (ah - h) / 2.0;
+	let _ = win.set_size(tauri::PhysicalSize::new(w.round() as u32, h.round() as u32));
+	let _ = win.set_position(tauri::PhysicalPosition::new(x.round() as i32, y.round() as i32));
+}
+
 fn percent_decode(s: &str) -> String {
 	let b = s.as_bytes();
 	let mut out = Vec::with_capacity(b.len());
@@ -129,13 +153,15 @@ pub fn run() {
 			let url = if cfg!(any(windows, target_os = "android")) { "http://spoje.localhost/" } else { "spoje://localhost/" };
 			let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(url.parse().expect("url")));
 			#[cfg(desktop)]
-			let builder = builder.title("Spoje").inner_size(1280.0, 820.0).min_inner_size(380.0, 600.0).center();
+			let builder = builder.title("Spoje").inner_size(1280.0, 820.0).min_inner_size(360.0, 480.0).center();
 			#[cfg(desktop)]
 			let builder = match std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("icon.png"))).filter(|p| p.exists()).and_then(|p| tauri::image::Image::from_path(p).ok()) {
 				Some(img) => builder.icon(img)?,
 				None => builder,
 			};
-			builder.build()?;
+			let _window = builder.build()?;
+			#[cfg(desktop)]
+			fit_to_screen(&_window);
 			Ok(())
 		})
 		.run(tauri::generate_context!())

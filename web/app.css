@@ -597,7 +597,7 @@ html.large #view,html.large .modal>div,html.large .vcard{zoom:1.15}
 @media (min-width:900px){
 html.wide-settings{--panel:760px}
 html.wide-settings .setx{display:grid;grid-template-columns:200px 1fr;gap:var(--s5);align-items:start}
-html.wide-settings .setx-nav{position:sticky;top:56px}
+html.wide-settings .setx-nav{position:sticky;top:56px;max-height:calc(100dvh - 96px);overflow-y:auto;overscroll-behavior:contain}
 }
 html.compact .row{min-height:46px;padding-top:6px;padding-bottom:6px}
 html.compact .sw-row{min-height:44px;padding:var(--s2) 0}

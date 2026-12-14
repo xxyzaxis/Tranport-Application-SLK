@@ -10,7 +10,7 @@ export const DEFAULTS = {
 	Notify: { Enabled: false, Delays: true, Disruptions: true, Threshold: 5, Lead: 5, Sound: true, Quiet: false, QuietFrom: '22:00', QuietTo: '07:00', Priority: 'normal' },
 	Dep: { Sort: 'time', ShowPlatform: true, ShowVia: true, ShowDelay: true, ShowCancelled: true, HighlightFav: true },
 	Planner: { From: 'location', To: '', MaxTransfers: 4, MaxWalk: 1500, Pace: 'normal', Change: 60, Modes: [], Providers: [], Sort: 'time' },
-	Widget: { Theme: 'auto', Opacity: 100, Time: 'both', MaxRows: 0, Refresh: 'auto', ShowInfo: true, ShowDelay: true },
+	Widget: { Style: 'standard', Theme: 'auto', Opacity: 100, Time: 'both', MaxRows: 0, Refresh: 'auto', ShowInfo: true, ShowDelay: true },
 	History: { Keep: true, Days: 0 },
 	Quick: ['Theme', 'TimeFormat', 'Refresh', 'ShowEstimated', 'Vibrate', 'Mirror'],
 };

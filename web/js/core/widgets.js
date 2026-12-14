@@ -23,12 +23,13 @@ export async function listWidgets() {
 	}
 }
 
-export const TYPES = ['next', 'departures', 'route', 'nearby', 'favorites', 'alerts'];
+export const TYPES = ['next', 'departures', 'timetable', 'route', 'nearby', 'favorites', 'alerts'];
+export const STYLES = ['standard', 'board', 'bold', 'compact'];
 
-const TYPE_LABEL = { next: 'W_next', departures: 'W_departures', route: 'W_route', nearby: 'W_nearby', favorites: 'W_favorites', alerts: 'W_alerts' };
+const TYPE_LABEL = { next: 'W_next', departures: 'W_departures', timetable: 'W_timetable', route: 'W_route', nearby: 'W_nearby', favorites: 'W_favorites', alerts: 'W_alerts' };
 
 export function typeOf(w) {
-	return w.Config?.Type ?? (w.Kind === 'next' ? 'next' : w.Kind === 'favorites' ? 'favorites' : 'departures');
+	return w.Config?.Type ?? ({ next: 'next', favorites: 'favorites', timetable: 'timetable' }[w.Kind] ?? 'departures');
 }
 
 export function widgetName(type) {
@@ -37,7 +38,7 @@ export function widgetName(type) {
 
 export function widgetDefaults() {
 	const d = store.Get('settings').Widget ?? {};
-	return { Theme: d.Theme ?? 'auto', Opacity: d.Opacity ?? 100, Time: d.Time ?? 'both', MaxRows: d.MaxRows ?? 0, ShowInfo: d.ShowInfo !== false, ShowDelay: d.ShowDelay !== false };
+	return { Style: d.Style ?? 'standard', Theme: d.Theme ?? 'auto', Opacity: d.Opacity ?? 100, Time: d.Time ?? 'both', MaxRows: d.MaxRows ?? 0, ShowInfo: d.ShowInfo !== false, ShowDelay: d.ShowDelay !== false };
 }
 
 export function dayKey(offset = 0) {
@@ -173,13 +174,15 @@ function notesFor(lines, alerts) {
 }
 
 const last = new Map();
-const EVERY = { route: 120, alerts: 300, favorites: 60, next: 60, departures: 60, nearby: 60 };
+const EVERY = { timetable: 600, route: 120, alerts: 300, favorites: 60, next: 60, departures: 60, nearby: 60 };
 
 async function build(w, force) {
 	const s = store.Get('settings');
 	const favs = store.Get('favorites').Stops;
 	const type = typeOf(w);
 	const cfg = { ...widgetDefaults(), ...(w.Config || {}), Type: type, Clock: s.Clock ?? '24' };
+	// The "Departure board" widget from the widget list starts in the board style.
+	if (w.Kind === 'board' && !w.Config?.Style) cfg.Style = 'board';
 	const small = w.Kind === 'next';
 	const every = (EVERY[type] ?? 60) * ({ saver: 2.5, fast: 0.6 }[s.Widget?.Refresh] ?? 1);
 	if (!force && nowSec() - (last.get(w.Id) ?? 0) < every) return null;
@@ -230,12 +233,48 @@ async function build(w, force) {
 	}
 	const stop = cfg.Stop ?? (favs[0] ? { Ids: favs[0].Ids, Name: favs[0].Name } : null);
 	if (!stop) return { cfg, data: null };
+	if (type === 'timetable') return { cfg, data: { ...base, ...(await timetableHours(stop, cfg)) } };
 	const lines = type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines ?? [];
 	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', head: cfg.Head ?? '', max: type === 'next' ? 40 : 300 });
 	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
 	const title = cfg.Title || (type === 'next' && cfg.Line ? `${cfg.Line} · ${stop.Name || r.Name}` : stop.Name || r.Name);
 	const notes = type === 'departures' ? notesFor(r.Lines, await disruptions()) : [];
 	return { cfg, data: { ...base, Layout: type === 'next' || small ? 'big' : 'list', Title: title, Sub: sub, Route: r.Route, Items: r.Items, Notes: notes } };
+}
+
+// Today's and tomorrow's departures of a stop by hour, like the timetable at the stop.
+async function timetableHours(stop, cfg) {
+	const lines = cfg.Lines ?? [];
+	const days = await Promise.all([0, 1].map((d) => api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(d) } }).catch(() => null)));
+	const hourOf = (sec) => new Date(sec * 1000).toLocaleTimeString('en-GB', { timeZone: 'Europe/Bratislava', hour: '2-digit', minute: '2-digit', hour12: false }).split(':');
+	const today = dayKey(0);
+	const out = new Map();
+	const shown = new Set();
+	for (const [d, r] of days.entries()) {
+		for (const x of r?.Items ?? []) {
+			if (lines.length && !lines.includes(String(x.Line?.Name))) continue;
+			if (cfg.Platform && x.Stop?.Id !== cfg.Platform) continue;
+			if (cfg.Head && x.Headsign !== cfg.Head) continue;
+			const day = Number(new Date(x.Time * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', '')) === today ? 0 : 1;
+			if (day === 1 && d === 0 && x.Time < nowSec()) continue;
+			const [h, m] = hourOf(x.Time);
+			const k = `${day}|${h}`;
+			if (!out.has(k)) out.set(k, { H: h, D: day, list: [] });
+			const id = `${x.Time}|${x.Line?.Name}|${x.Stop?.Id}`;
+			if (shown.has(id)) continue;
+			shown.add(id);
+			out.get(k).list.push({ m, line: String(x.Line?.Name ?? '') });
+		}
+	}
+	const multi = new Set([...out.values()].flatMap((o) => o.list.map((x) => x.line))).size > 1;
+	const hours = [...out.values()].sort((a, b) => a.D - b.D || a.H.localeCompare(b.H)).map((o) => ({
+		H: o.H,
+		D: o.D,
+		M: o.list.sort((a, b) => a.m.localeCompare(b.m)).map((x) => (multi ? `${x.m}·${x.line}` : x.m)).join('  '),
+	}));
+	const name = stop.Name || days[0]?.Stops?.[0]?.Name || '';
+	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
+	return { Layout: 'grid', Title: cfg.Title || name, Sub: sub, Route: `timetable/${encodeURIComponent(stop.Ids.join(','))}`, Hours: hours };
 }
 
 let busy = false;

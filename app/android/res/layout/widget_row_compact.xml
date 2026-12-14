@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/row" android:layout_width="match_parent" android:layout_height="30dp" android:paddingStart="4dp" android:paddingEnd="4dp" android:gravity="center_vertical" android:orientation="horizontal">
+	<FrameLayout android:id="@+id/badge_box" android:layout_width="wrap_content" android:layout_height="20dp">
+		<ImageView android:id="@+id/badge_bg" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY" android:src="@drawable/widget_badge" android:importantForAccessibility="no" />
+		<TextView android:id="@+id/badge" android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center" android:minWidth="30dp" android:paddingStart="4dp" android:paddingEnd="4dp" android:maxLines="1" android:textSize="11sp" android:textStyle="bold" />
+	</FrameLayout>
+	<TextView android:id="@+id/head" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:textSize="13sp" />
+	<ImageView android:id="@+id/dot" android:layout_width="6dp" android:layout_height="6dp" android:layout_marginStart="4dp" android:src="@drawable/widget_dot" android:visibility="gone" android:importantForAccessibility="no" />
+	<TextView android:id="@+id/info" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:maxLines="1" android:textSize="11sp" />
+	<TextView android:id="@+id/clock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:maxLines="1" android:textSize="13sp" android:textStyle="bold" />
+	<TextView android:id="@+id/cd" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:minWidth="44dp" android:gravity="end" android:maxLines="1" android:textSize="12sp" />
+</LinearLayout>

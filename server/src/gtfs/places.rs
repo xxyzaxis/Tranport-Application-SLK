@@ -61,6 +61,26 @@ pub fn locate(stop_name: &str, near: Option<(f64, f64)>) -> Option<(f64, f64)> {
 	}
 }
 
+const STOPS: &str = include_str!("stops_osm_sk.tsv");
+
+/// The OpenStreetMap position of a stop with exactly this name, nearest to `near` and at most
+/// 20 km from it (the same stop name can exist in two villages).
+pub fn osm_stop(stop_name: &str, near: (f64, f64)) -> Option<(f64, f64)> {
+	static P: OnceLock<std::collections::HashMap<&'static str, Vec<(f64, f64)>>> = OnceLock::new();
+	let map = P.get_or_init(|| {
+		let mut m: std::collections::HashMap<&'static str, Vec<(f64, f64)>> = std::collections::HashMap::new();
+		for l in STOPS.lines().filter(|l| !l.starts_with('#')) {
+			let mut it = l.split('\t');
+			if let (Some(n), Some(Ok(la)), Some(Ok(lo))) = (it.next(), it.next().map(str::parse::<f64>), it.next().map(str::parse::<f64>)) {
+				m.entry(n).or_default().push((la, lo));
+			}
+		}
+		m
+	});
+	let km = |p: &(f64, f64)| ((p.0 - near.0).powi(2) + ((p.1 - near.1) * near.0.to_radians().cos()).powi(2)).sqrt() * 111.2;
+	map.get(stop_name)?.iter().filter(|p| km(p) < 20.0).min_by(|a, b| km(a).total_cmp(&km(b))).copied()
+}
+
 #[cfg(test)]
 mod tests {
 	use super::locate;

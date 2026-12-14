@@ -19,4 +19,8 @@
 	<string name="w_hm">%1$d h %2$d min</string>
 	<string name="w_scheduled">dle JŘ</string>
 	<string name="w_cancelled">zrušeno</string>
+	<string name="w_board">Odjezdová tabule</string>
+	<string name="w_board_desc">Odjezdy jako na tabuli na nádraží: jeden řádek na spoj, dobře čitelné i z dálky.</string>
+	<string name="w_timetable">Jízdní řád</string>
+	<string name="w_timetable_desc">Dnešní odjezdy po hodinách, jako jízdní řád na zastávce.</string>
 </resources>

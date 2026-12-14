@@ -19,4 +19,8 @@
 	<string name="w_hm">%1$d ó %2$d perc</string>
 	<string name="w_scheduled">menetrend szerint</string>
 	<string name="w_cancelled">törölve</string>
+	<string name="w_board">Indulási tábla</string>
+	<string name="w_board_desc">Indulások, mint az állomási táblán: járatonként egy sor, messziről is jól olvasható.</string>
+	<string name="w_timetable">Menetrend</string>
+	<string name="w_timetable_desc">A mai indulások óránként, mint a megállóban kifüggesztett menetrend.</string>
 </resources>

@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.9.5
+
+### New
+- Two new widgets: **Departure board** (one line per departure, amber on black like the boards at stations) and **Timetable** (today's departures by hour, like the timetable at the stop, for all lines or the ones you choose).
+- Widget styles: Standard, Departure board, Large countdown and Compact (more departures in the same space). Choose one per widget, or a default in Settings → Widgets.
+
+### Improved
+- About 900 regional bus stops that operators publish without a position are now at their exact place, taken from the bus stops in OpenStreetMap. The rest stay where the timetable puts them, between the stops before and after them or in their village.
+- On computers the app window always fits the usable part of the screen, above the taskbar, at any resolution and scaling. On small screens it opens maximized, and it can be made smaller than before.
+- The settings sidebar scrolls when the window is short.
+
 ## v2.9.4
 
 ### Improved

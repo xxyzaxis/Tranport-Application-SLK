@@ -19,4 +19,8 @@
 	<string name="w_hm">%1$d Std. %2$d Min.</string>
 	<string name="w_scheduled">laut Fahrplan</string>
 	<string name="w_cancelled">fällt aus</string>
+	<string name="w_board">Abfahrtstafel</string>
+	<string name="w_board_desc">Abfahrten wie auf der Anzeigetafel: eine Zeile pro Fahrt, auch aus der Ferne gut lesbar.</string>
+	<string name="w_timetable">Fahrplan</string>
+	<string name="w_timetable_desc">Die heutigen Abfahrten nach Stunden, wie der Aushang an der Haltestelle.</string>
 </resources>

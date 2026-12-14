@@ -83,6 +83,7 @@ export const ITEMS = [
 	{ Id: 'Priority', Cat: 'notifications', Label: 'S_Priority', Kind: 'seg', Path: 'Notify.Priority', Options: opts(['normal', 'S_PriNormal'], ['high', 'S_PriHigh']), When: notifyOn, Adv: true, Push: true },
 
 	{ Id: 'WidgetList', Cat: 'widgets', Label: 'S_WidgetList', Kind: 'custom', Render: 'widgets' },
+	{ Id: 'WStyle', Cat: 'widgets', Label: 'WidgetStyle', Group: 'S_WDefaults', Kind: 'select', Path: 'Widget.Style', Options: opts(['standard', 'WStyle_standard'], ['board', 'WStyle_board'], ['bold', 'WStyle_bold'], ['compact', 'WStyle_compact']) },
 	{ Id: 'WTheme', Cat: 'widgets', Label: 'Theme', Group: 'S_WDefaults', Kind: 'seg', Path: 'Widget.Theme', Options: opts(['auto', 'System'], ['light', 'Light'], ['dark', 'Dark']) },
 	{ Id: 'WOpacity', Cat: 'widgets', Label: 'WidgetOpacity', Group: 'S_WDefaults', Kind: 'range', Path: 'Widget.Opacity', Min: 20, Max: 100, Step: 5, Unit: (v) => `${v} %` },
 	{ Id: 'WTime', Cat: 'widgets', Label: 'WidgetTime', Group: 'S_WDefaults', Kind: 'select', Path: 'Widget.Time', Options: opts(['both', 'WidgetTimeBoth'], ['clock', 'WidgetTimeClock'], ['countdown', 'WidgetTimeCountdown']) },
