@@ -155,7 +155,9 @@ object SpojeWidgets {
 		val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 		val pi = PendingIntent.getBroadcast(c, 7002, Intent(c, DeparturesWidget::class.java).setAction(ACTION_LIVE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 		am.cancel(pi)
-		if (on) am.set(AlarmManager.RTC, System.currentTimeMillis() + 30_000, pi)
+		// RTC (not RTC_WAKEUP): live times refresh every 30 s while the screen is on and pause while
+		// it is off; the first alarm after the screen turns on fires at once.
+		if (on) am.setWindow(AlarmManager.RTC, System.currentTimeMillis() + 30_000, 10_000, pi)
 	}
 
 	private fun unescape(s: String): String = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
@@ -594,7 +596,12 @@ object SpojeWidgets {
 				}
 			}
 		} else {
-			for (it in items(data?.optJSONArray("Items"), fresh, now, skew, p.line).take(rows)) addRow(it)
+			// Like "Favorites coming" in the app: when none of the shown departures is a favorite,
+			// the next favorite one takes the last row.
+			val all = items(data?.optJSONArray("Items"), fresh, now, skew, p.line)
+			var shown = all.take(rows)
+			if (shown.isNotEmpty() && shown.none { it.fav }) all.drop(rows).firstOrNull { it.fav }?.let { f -> shown = shown.dropLast(1) + f }
+			for (it in shown) addRow(it)
 			val notes = data?.optJSONArray("Notes")
 			if (notes != null && height >= 300) {
 				for (i in 0 until notes.length()) {

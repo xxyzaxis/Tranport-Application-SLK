@@ -6,6 +6,7 @@ import { usableIds, provider } from './catalog.js';
 import { lastPosition } from './location.js';
 import { resolve, expired } from './arrival.js';
 import { clockOffsetSec, onClock } from './clock.js';
+import { pref } from './prefs.js';
 
 const core = () => window.__TAURI__?.core;
 
@@ -93,9 +94,12 @@ export async function stopItems(ids, { lines = [], only = '', head = '', max = 6
 	for (const d of [...(t0?.Items ?? []), ...(t1?.Items ?? [])]) all.set(key(d), { ...d, Scheduled: d.Time });
 	for (const d of dep?.Items ?? []) if (!all.has(key(d))) all.set(key(d), d);
 	const now = nowSec();
-	const fav = favorites();
+	// The same choices as the stop screen in the app: favorites highlighted, cancelled trips shown or not.
+	const fav = pref('Dep.HighlightFav') ? favorites() : null;
+	const showCancelled = pref('Dep.ShowCancelled');
 	const items = [...all.values()]
 		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only) && (!head || d.Headsign === head))
+		.filter((d) => showCancelled || !['cancelled', 'skipped'].includes(live.get(key(d))?.Status))
 		.filter((d) => !expired(live.get(key(d)) ?? { Scheduled: d.Scheduled, Status: 'scheduled' }, now))
 		.map((d) => entry(d, live.get(key(d)), fav))
 		.sort((a, b) => (a.E || a.S) - (b.E || b.S))
@@ -185,7 +189,7 @@ async function build(w, force) {
 		const chosen = cfg.Stops?.length ? cfg.Stops.map((k) => favs.find((f) => favKey(f) === k)).filter(Boolean) : favs.slice(0, 4);
 		if (!chosen.length) return { cfg, data: null };
 		const stops = await Promise.all(chosen.slice(0, 6).map(async (f) => {
-			const r = await stopItems(f.Ids, { max: 8 });
+			const r = await stopItems(f.Ids, { max: 40 });
 			return { Title: f.Name, Route: r.Route, Items: r.Items };
 		}));
 		return { cfg, data: { ...base, Layout: 'groups', Title: cfg.Title || '', Sub: '', Route: '', Stops: stops } };
@@ -216,7 +220,7 @@ async function build(w, force) {
 		const places = (near?.Places ?? []).slice(0, small ? 1 : 3);
 		if (!places.length) return { cfg, data: { ...base, Layout: small ? 'big' : 'list', Title: t('W_nearby'), Items: [], Empty: t('NoResults') } };
 		const stops = await Promise.all(places.map(async (p) => {
-			const r = await stopItems(p.Stops, { max: small ? 6 : 8 });
+			const r = await stopItems(p.Stops, { max: 40 });
 			const soon = r.Items.some((i) => (i.E || i.S) - nowSec() < 1200);
 			return { Title: `${p.Name}${p.Dist != null ? ` · ${dist(p.Dist)}` : ''}`, Route: r.Route, Items: r.Items, Soon: soon, Dist: p.Dist ?? 0 };
 		}));
@@ -227,7 +231,7 @@ async function build(w, force) {
 	const stop = cfg.Stop ?? (favs[0] ? { Ids: favs[0].Ids, Name: favs[0].Name } : null);
 	if (!stop) return { cfg, data: null };
 	const lines = type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines ?? [];
-	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', head: cfg.Head ?? '', max: type === 'next' ? 6 : 60 });
+	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', head: cfg.Head ?? '', max: type === 'next' ? 40 : 300 });
 	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
 	const title = cfg.Title || (type === 'next' && cfg.Line ? `${cfg.Line} · ${stop.Name || r.Name}` : stop.Name || r.Name);
 	const notes = type === 'departures' ? notesFor(r.Lines, await disruptions()) : [];

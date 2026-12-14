@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.9.4
+
+### Improved
+- Widgets keep showing departures for about a day without opening the app (before, a busy stop ran out after a few hours). Live times keep updating every 30 seconds while the screen is on, and pause while it is off.
+- Widgets follow the same settings as the stop screen in the app: favorite lines and trips are highlighted with a star, and if none of the departures shown is a favorite, the next favorite one takes the last row, like "Favorites coming" in the app. Cancelled trips are hidden when you turned them off.
+
 ## v2.9.3
 
 ### Improved
