@@ -123,7 +123,7 @@ export function startSync() {
 	started = true;
 	for (const k of ['settings', 'favorites', 'recent']) store.On(k, changed);
 	pull();
-	setInterval(pull, 60000);
+	setInterval(() => document.visibilityState === 'visible' && pull(), 60000);
 	addEventListener('visibilitychange', () => document.visibilityState === 'visible' && pull());
 	addEventListener('online', () => pull());
 }

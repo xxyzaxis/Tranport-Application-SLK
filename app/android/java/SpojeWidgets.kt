@@ -174,9 +174,23 @@ object SpojeWidgets {
 		val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 		val pi = PendingIntent.getBroadcast(c, 7002, Intent(c, DeparturesWidget::class.java).setAction(ACTION_LIVE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 		am.cancel(pi)
-		// RTC (not RTC_WAKEUP): live times refresh every 30 s while the screen is on and pause while
-		// it is off; the first alarm after the screen turns on fires at once.
-		if (on) am.setWindow(AlarmManager.RTC, System.currentTimeMillis() + 30_000, 10_000, pi)
+		// RTC (not RTC_WAKEUP): live times refresh while the screen is on (every 30–90 s, from the
+		// "Widget updates" setting) and pause while it is off; the first alarm after the screen turns
+		// on fires at once.
+		if (on) {
+			val every = liveEvery(c) * 1000L
+			am.setWindow(AlarmManager.RTC, System.currentTimeMillis() + every, every / 3, pi)
+		}
+	}
+
+	private fun liveEvery(c: Context): Long {
+		val m = AppWidgetManager.getInstance(c)
+		var every = Long.MAX_VALUE
+		for ((cls, _) in kinds) for (id in m.getAppWidgetIds(ComponentName(c, cls))) {
+			val v = read(c, id)?.optJSONObject("Data")?.optLong("LiveEvery", 45L) ?: 45L
+			every = minOf(every, v)
+		}
+		return if (every == Long.MAX_VALUE) 45L else every.coerceIn(20L, 180L)
 	}
 
 	private fun unescape(s: String): String = s.replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")

@@ -120,6 +120,7 @@ export function modeIcons(modes, cls = 's') {
 }
 
 export function countdownEl(d, cls = 'min') {
+	scheduleTimes();
 	if (d.Status === 'cancelled' || d.Status === 'skipped') return h('span', { class: `${cls} cancel` }, hm(d.Scheduled));
 	const r = resolve(d);
 	return h('span', { class: `${cls} ${r.Live ? 'live' : ''}`.trim(), 'data-due': r.At, 'data-sched': d.Scheduled, 'data-live-until': r.LiveUntil ?? null }, until(r.At));
@@ -369,22 +370,56 @@ function downgrade(el) {
 	if (tm) tm.textContent = `${hm(sched)}${dayLabel(sched) ? ` ${dayLabel(sched)}` : ''}`;
 }
 
+// Updates countdowns, hides departed rows and refreshes "updated … ago" labels. Returns the
+// next time (epoch seconds) anything shown would change, so the page wakes up only then.
 export function refreshTimes(root = document) {
 	const now = nowSec();
+	let next = now + 60;
 	for (const el of root.querySelectorAll('[data-due]')) {
-		if (el.dataset.liveUntil && now > +el.dataset.liveUntil) downgrade(el);
-		const text = until(+el.dataset.due);
+		const liveUntil = +el.dataset.liveUntil || 0;
+		if (liveUntil && now > liveUntil) downgrade(el);
+		else if (liveUntil) next = Math.min(next, liveUntil + 1);
+		const due = +el.dataset.due;
+		const text = until(due);
 		if (el.textContent !== text) el.textContent = text;
+		const left = due - now;
+		if (left >= 60) next = Math.min(next, now + (left % 60) + 1);
 	}
 	for (const el of root.querySelectorAll('[data-gone]')) {
-		const gone = now > +el.dataset.gone;
-		if (el.hidden !== gone) el.hidden = gone;
+		const gone = +el.dataset.gone;
+		const hide = now > gone;
+		if (el.hidden !== hide) el.hidden = hide;
+		if (!hide) next = Math.min(next, gone + 1);
 	}
-	for (const el of root.querySelectorAll('[data-since]')) el.textContent = t('UpdatedAgo', { t: ago(+el.dataset.since) });
+	const since = root.querySelectorAll('[data-since]');
+	for (const el of since) {
+		el.textContent = t('UpdatedAgo', { t: ago(+el.dataset.since) });
+		next = Math.min(next, now + (now - +el.dataset.since < 60 ? 5 : 30));
+	}
+	return next;
 }
 
-setInterval(() => document.visibilityState === 'visible' && refreshTimes(), 1000);
-onClock(() => refreshTimes());
+// One timer for the whole page, set for the next moment a shown value changes (at most a minute
+// away, at least a quarter second), instead of rewriting every row each second.
+let timesTimer = 0;
+let timesQueued = false;
+function runTimes() {
+	clearTimeout(timesTimer);
+	if (document.visibilityState !== 'visible') return;
+	const next = refreshTimes();
+	timesTimer = setTimeout(runTimes, Math.max(250, Math.min(60000, (next - nowSec()) * 1000)));
+}
+export function scheduleTimes() {
+	if (timesQueued) return;
+	timesQueued = true;
+	queueMicrotask(() => {
+		timesQueued = false;
+		requestAnimationFrame(runTimes);
+	});
+}
+document.addEventListener('visibilitychange', runTimes);
+onClock(() => runTimes());
+runTimes();
 
 function smsHref(number, body) {
 	const sep = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? '&' : '?';

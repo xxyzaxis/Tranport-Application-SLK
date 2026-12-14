@@ -156,9 +156,11 @@ button.row:active{background:var(--bg3)}
 .tag.cancel{background:var(--bad-soft);color:var(--bad)}
 .tag.warn{background:var(--warn-soft);color:var(--warn)}
 .tag.bad{background:var(--bad-soft);color:var(--bad)}
-.livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live);box-shadow:0 0 0 0 color-mix(in srgb,var(--live) 50%,transparent);flex:none}
-@media (prefers-reduced-motion:no-preference){.livedot{animation:ping 2s infinite}}
-@keyframes ping{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--live) 45%,transparent)}70%{box-shadow:0 0 0 6px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live);flex:none;position:relative}
+/* The pulse only scales and fades a layer, which the GPU does without repainting the page. */
+.livedot::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--live);opacity:0;will-change:transform,opacity}
+@media (prefers-reduced-motion:no-preference){.livedot::after{animation:livepulse 2.4s ease-out infinite}}
+@keyframes livepulse{0%{transform:scale(1);opacity:.5}70%,100%{transform:scale(2.4);opacity:0}}
 
 .chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 var(--s3);border-radius:var(--r-full);background:var(--bg2);font-size:var(--fs-sm);font-weight:600;white-space:nowrap;flex:none;border:1px solid transparent;transition:background var(--t-fast),color var(--t-fast)}
 .chip:hover{background:var(--bg3)}

@@ -1,7 +1,7 @@
 const SITE = 'https://slovaktransit.xyz';
 const RESYNC_MS = 15 * 60 * 1000;
 const JUMP_MS = 2000;
-const GAP_MS = 5000;
+const GAP_MS = 15000;
 
 let offsetMs = 0;
 let syncedAt = 0;
@@ -112,11 +112,13 @@ function resume() {
 export function startClock() {
 	if (started) return;
 	started = true;
+	// Every 5 s is enough to notice a changed clock or a device that slept; visibility, focus and
+	// network events catch the rest at once.
 	const loop = () => {
 		check();
-		setTimeout(loop, 1000);
+		setTimeout(loop, 5000);
 	};
-	setTimeout(loop, 1000);
+	setTimeout(loop, 5000);
 	document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && resume());
 	addEventListener('pageshow', (e) => e.persisted && resume());
 	addEventListener('focus', () => check());

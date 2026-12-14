@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.0.0
+
+Spoje 3.0 brings together everything since 2.9: exact arrival times, checked timetables, new widgets and a lighter app.
+
+### New in 3.0
+- Uses much less battery while open: countdowns update only when a shown time actually changes instead of every second, the live indicator pulses without redrawing the page, and the clock check runs every 5 seconds instead of every second. On a busy departure screen the app does about half the work it did before (style recalculations −91 %).
+- Widgets: live times refresh at the pace you choose in Settings → Widgets → Widget updates (every 90, 45 or 30 seconds, only while the screen is on), and the app rebuilds widget data less often, because widgets count down and fetch Žilina live times on their own.
+- Sync between devices checks for changes only while the app is open.
+
+### Since 2.9 (summary)
+- Žilina buses count down to the arrival time DPMŽ predicts for your stop, with the City of Žilina's open data as backup. Countdowns never show 0 or negative times, and a wrong device clock is corrected.
+- Every timetable was checked against the operators' own data: all departures match to the second. Stops published without a position are placed on their route, at their exact OpenStreetMap position or in their village, never off the map.
+- Widgets: departure board and timetable widgets, styles, favorites highlighted, a day of departures without opening the app.
+- Redesigned settings with search, quick settings and presets; smooth screen transitions; the colorful map by default; tap one platform of a split stop to see only its direction.
+- Security: sync links need a tap to join, longer sync codes, rate limits, a safer Windows updater.
+
 ## v2.9.9
 
 ### Improved

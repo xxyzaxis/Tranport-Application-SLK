@@ -174,7 +174,10 @@ function notesFor(lines, alerts) {
 }
 
 const last = new Map();
-const EVERY = { timetable: 120, route: 120, alerts: 300, favorites: 60, next: 60, departures: 60, nearby: 60 };
+// How often the app rebuilds each widget's data (s). Widgets count down and fetch Žilina live times
+// on their own, so the app only needs to refresh the list now and then.
+const EVERY = { timetable: 300, route: 180, alerts: 600, favorites: 180, next: 120, departures: 180, nearby: 180 };
+const LIVE_EVERY = { saver: 90, auto: 45, fast: 30 };
 
 async function build(w, force) {
 	const s = store.Get('settings');
@@ -187,7 +190,7 @@ async function build(w, force) {
 	const every = (EVERY[type] ?? 60) * ({ saver: 2.5, fast: 0.6 }[s.Widget?.Refresh] ?? 1);
 	if (!force && nowSec() - (last.get(w.Id) ?? 0) < every) return null;
 	last.set(w.Id, nowSec());
-	const base = { Skew: clockOffsetSec(), BuiltAt: nowSec() };
+	const base = { Skew: clockOffsetSec(), BuiltAt: nowSec(), LiveEvery: LIVE_EVERY[s.Widget?.Refresh] ?? 45 };
 	if (type === 'favorites') {
 		const chosen = cfg.Stops?.length ? cfg.Stops.map((k) => favs.find((f) => favKey(f) === k)).filter(Boolean) : favs.slice(0, 4);
 		if (!chosen.length) return { cfg, data: null };
