@@ -1,7 +1,10 @@
 import { t } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
 import { iconPath } from '../core/dom.js';
-import { observe, place, predicted } from '../core/predict.js';
+import { observe, place as predictPlace, predicted as isPredicted } from '../core/predict.js';
+
+const place = (key, t) => (prefs.Predict ? predictPlace(key, t) : null);
+const predicted = (key) => prefs.Predict && isPredicted(key);
 
 function token(name, fallback) {
 	const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -301,7 +304,7 @@ function family() {
 	if (currentStyle && (currentStyle === styleUrls.Light || currentStyle === styleUrls.Dark)) return 'openfreemap';
 	return EXTRA_STYLES[effectiveStyle()]?.Family ?? 'openfreemap';
 }
-let prefs = { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, StopSize: 'normal', FavStars: true, Platforms: true, Routes: true };
+let prefs = { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, StopSize: 'normal', FavStars: true, Platforms: true, Routes: true, Predict: false };
 
 export function reducedMotion() {
 	return document.documentElement.classList.contains('reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1302,7 +1305,7 @@ export function setVehicles(list) {
 	const next = list.filter(located).map((v) => ({ ...v }));
 	const now = Date.now();
 	for (const v of next) {
-		observe(v);
+		if (prefs.Predict) observe(v);
 		const q = place(v.Key, now);
 		if (q) Object.assign(v, q);
 	}
@@ -1363,7 +1366,7 @@ export function setSelected(v) {
 	}
 	const same = prev && prev.Key === v.Key;
 	const updated = !same || prev.Ts !== v.Ts;
-	observe(v);
+	if (prefs.Predict) observe(v);
 	const q = place(v.Key);
 	if (q) {
 		data.selected = { ...v, ...q };

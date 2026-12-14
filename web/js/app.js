@@ -53,7 +53,7 @@ function applyTheme() {
 	document.documentElement.classList.toggle('large', s.TextSize === 'large');
 	document.documentElement.classList.toggle('compact', pref('Density', s) === 'compact');
 	document.documentElement.classList.toggle('reduce-motion', pref('Motion', s) === 'reduce');
-	setMapPrefs({ ...pref('Map', s), ...Object.fromEntries(['Style', 'Buildings', 'Colors', 'Labels', 'LateMin', 'Rotate', 'Start', 'StopSize', 'FavStars', 'Platforms', 'Routes'].map((k) => [k, pref(`Map.${k}`, s)])) });
+	setMapPrefs({ ...pref('Map', s), ...Object.fromEntries(['Style', 'Buildings', 'Colors', 'Labels', 'LateMin', 'Rotate', 'Start', 'StopSize', 'FavStars', 'Platforms', 'Routes', 'Predict'].map((k) => [k, pref(`Map.${k}`, s)])) });
 	themeChanged();
 }
 

@@ -6,7 +6,7 @@ export const DEFAULTS = {
 	Motion: 'system',
 	UseLocation: true,
 	Vibrate: true,
-	Map: { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, Start: 'auto', StopSize: 'normal', FavStars: true, Platforms: true, Routes: true },
+	Map: { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, Start: 'auto', StopSize: 'normal', FavStars: true, Platforms: true, Routes: true, Predict: false },
 	Notify: { Enabled: false, Delays: true, Disruptions: true, Threshold: 5, Lead: 5, Sound: true, Quiet: false, QuietFrom: '22:00', QuietTo: '07:00', Priority: 'normal' },
 	Dep: { Sort: 'time', ShowPlatform: true, ShowVia: true, ShowDelay: true, ShowCancelled: true, HighlightFav: true },
 	Planner: { From: 'location', To: '', MaxTransfers: 4, MaxWalk: 1500, Pace: 'normal', Change: 60, Modes: [], Providers: [], Sort: 'time' },
@@ -44,10 +44,10 @@ export function setPref(path, value) {
 }
 
 export const PRESETS = {
-	default: { Density: 'comfortable', Motion: 'system', TimeFormat: 'relative', Refresh: 'auto', ShowEstimated: false, Extra: false, 'Map.Labels': true, 'Map.Buildings': true, 'Map.Platforms': true, 'Map.Routes': true, 'Dep.ShowPlatform': true, 'Dep.ShowVia': true, 'Dep.ShowDelay': true, 'Widget.Refresh': 'auto' },
-	minimal: { Density: 'compact', Motion: 'system', TimeFormat: 'relative', Refresh: 'auto', ShowEstimated: false, Extra: false, 'Map.Labels': false, 'Map.Buildings': false, 'Map.Platforms': false, 'Map.Routes': false, 'Dep.ShowPlatform': false, 'Dep.ShowVia': false, 'Dep.ShowDelay': true, 'Widget.Refresh': 'auto' },
-	detailed: { Density: 'comfortable', Motion: 'system', TimeFormat: 'relative', Refresh: 'fast', ShowEstimated: true, Extra: true, 'Map.Labels': true, 'Map.Buildings': true, 'Map.Platforms': true, 'Map.Routes': true, 'Dep.ShowPlatform': true, 'Dep.ShowVia': true, 'Dep.ShowDelay': true, 'Widget.Refresh': 'fast' },
-	battery: { Density: 'comfortable', Motion: 'reduce', TimeFormat: 'relative', Refresh: 'saver', ShowEstimated: false, Extra: false, 'Map.Labels': true, 'Map.Buildings': false, 'Map.Platforms': true, 'Map.Routes': true, 'Dep.ShowPlatform': true, 'Dep.ShowVia': true, 'Dep.ShowDelay': true, 'Widget.Refresh': 'saver' },
+	default: { Density: 'comfortable', Motion: 'system', TimeFormat: 'relative', Refresh: 'auto', ShowEstimated: false, Extra: false, 'Map.Predict': false, 'Map.Labels': true, 'Map.Buildings': true, 'Map.Platforms': true, 'Map.Routes': true, 'Dep.ShowPlatform': true, 'Dep.ShowVia': true, 'Dep.ShowDelay': true, 'Widget.Refresh': 'auto' },
+	minimal: { Density: 'compact', Motion: 'system', TimeFormat: 'relative', Refresh: 'auto', ShowEstimated: false, Extra: false, 'Map.Predict': false, 'Map.Labels': false, 'Map.Buildings': false, 'Map.Platforms': false, 'Map.Routes': false, 'Dep.ShowPlatform': false, 'Dep.ShowVia': false, 'Dep.ShowDelay': true, 'Widget.Refresh': 'auto' },
+	detailed: { Density: 'comfortable', Motion: 'system', TimeFormat: 'relative', Refresh: 'fast', ShowEstimated: true, Extra: true, 'Map.Predict': true, 'Map.Labels': true, 'Map.Buildings': true, 'Map.Platforms': true, 'Map.Routes': true, 'Dep.ShowPlatform': true, 'Dep.ShowVia': true, 'Dep.ShowDelay': true, 'Widget.Refresh': 'fast' },
+	battery: { Density: 'comfortable', Motion: 'reduce', TimeFormat: 'relative', Refresh: 'saver', ShowEstimated: false, Extra: false, 'Map.Predict': false, 'Map.Labels': true, 'Map.Buildings': false, 'Map.Platforms': true, 'Map.Routes': true, 'Dep.ShowPlatform': true, 'Dep.ShowVia': true, 'Dep.ShowDelay': true, 'Widget.Refresh': 'saver' },
 };
 
 export function matchPreset(s) {

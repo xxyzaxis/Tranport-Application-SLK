@@ -3,11 +3,11 @@ import { api } from './api.js';
 const M = 111320;
 const HORIZON = 45000;
 const SETTLE = 900;
+const CFG = { window: 90, moving: 1.5, still: 4, atStop: 60, dwell: 20, dwellShare: 1, minHold: 12, light: 40, urban: 12, vmin: .5, wCruise: .2, wLast: 0, wTt: .4, wSegCruise: .5, damp: .1 };
 const CELL = 60;
 const LEARN = .3;
 const TRUST = .9;
 const MAX_SPEED = { bus: 22, trolleybus: 19, tram: 19, train: 45, metro: 25, ferry: 10, cable: 8 };
-const DWELL = { bus: 20, trolleybus: 20, tram: 20, train: 40, metro: 20, ferry: 60, cable: 30 };
 const trips = new Map();
 const states = new Map();
 const queue = [];
@@ -158,63 +158,95 @@ function nextStop(m, s) {
 	return m.stops.findIndex((st) => st.s > s + 8);
 }
 
+function motionOf(hist, fix) {
+	const recent = hist.filter((h) => fix.t - h.t <= CFG.window * 1000);
+	let moving = 0, movingT = 0, last = null;
+	for (let i = 1; i < recent.length; i++) {
+		const ds = recent[i].s - recent[i - 1].s;
+		const dt = (recent[i].t - recent[i - 1].t) / 1000;
+		if (dt <= 0) continue;
+		const v = Math.max(0, ds) / dt;
+		if (i === recent.length - 1) last = { v, ds, dt };
+		if (v >= CFG.moving) {
+			moving += Math.max(0, ds);
+			movingT += dt;
+		}
+	}
+	let still = 0;
+	for (let i = recent.length - 1; i > 0; i--) {
+		if (recent[i].s - recent[i - 1].s >= CFG.still) break;
+		still += (recent[i].t - recent[i - 1].t) / 1000;
+	}
+	return { cruise: movingT >= 5 ? moving / movingT : null, last, still };
+}
+
 function plan(st, m) {
 	const fix = st.fix;
-	const max = MAX_SPEED[m.mode] ?? 20;
-	const dwell = (DWELL[m.mode] ?? 10) * 1000;
+	const max = Math.min(MAX_SPEED[m.mode] ?? 20, m.mode === 'train' ? 45 : CFG.urban);
+	const dwell = (m.mode === 'train' ? 40 : m.mode === 'tram' ? CFG.dwell + 4 : CFG.dwell) * 1000;
 	const delay = (st.delay ?? 0) * 1000;
-	const hist = st.hist.filter((h) => fix.t - h.t <= 90000);
-	let obs = null;
-	if (hist.length >= 2) {
-		const a = hist[0];
-		const dt = (fix.t - a.t) / 1000;
-		if (dt >= 8) obs = Math.max(0, (fix.s - a.s) / dt);
-	}
+	const { cruise, last, still } = motionOf(st.hist, fix);
 	const keys = [[fix.t, fix.s]];
 	const end = fix.t + HORIZON;
-	const lastMove = hist.length >= 2 ? fix.s - hist[hist.length - 2].s : null;
-	if (obs !== null && obs < .6 && lastMove !== null && Math.abs(lastMove) < 4) {
-		keys.push([end, fix.s]);
-		return keys;
-	}
-	let j = nextStop(m, fix.s);
+	let j = nextStop(m, fix.s - CFG.atStop);
 	if (j < 0) {
 		keys.push([end, fix.s]);
 		return keys;
 	}
-	const target = m.stops[j].arr + delay;
-	let tt = target - fix.t > 5000 ? (m.stops[j].s - fix.s) / ((target - fix.t) / 1000) : null;
-	if (tt === null && j > 0) {
-		const a = m.stops[j - 1], b = m.stops[j];
-		tt = (b.s - a.s) / Math.max(20, (b.arr - a.dep) / 1000);
-	}
-	let v = obs !== null && tt !== null ? obs * .4 + tt * .6 : obs ?? tt ?? 8;
-	v = Math.max(1.5, Math.min(max, v));
+	const atStop = Math.abs(m.stops[j].s - fix.s) <= CFG.atStop;
 	let t = fix.t, s = fix.s;
+	if (last && last.ds < CFG.still) {
+		const wait = atStop ? Math.max(CFG.minHold, dwell / 1000 - still) : Math.max(CFG.minHold, CFG.light - still);
+		t += wait * 1000;
+		keys.push([t, s]);
+		if (atStop) {
+			s = m.stops[j].s;
+			j++;
+		}
+	} else if (atStop && fix.s < m.stops[j].s) {
+		const go = t + (m.stops[j].s - s) / Math.max(2, cruise ?? 6) * 1000;
+		keys.push([go, m.stops[j].s]);
+		t = go + dwell * CFG.dwellShare;
+		s = m.stops[j].s;
+		keys.push([t, s]);
+		j++;
+	} else if (atStop) j++;
+	if (j >= m.stops.length) {
+		keys.push([end, s]);
+		return keys;
+	}
+	const next = m.stops[j];
+	const target = next.arr + delay;
+	const left = (target - t) / 1000;
+	const tt = left > 10 ? (next.s - s) / left : null;
+	const w = [[cruise, CFG.wCruise], [last && last.v >= CFG.moving ? last.v : null, CFG.wLast], [tt, CFG.wTt]].filter(([x]) => x !== null);
+	const sum = w.reduce((a, [, k]) => a + k, 0);
+	let v = sum ? w.reduce((a, [x, k]) => a + x * k, 0) / sum : 7;
+	v = Math.max(CFG.vmin, Math.min(max, v));
 	const step = 15;
-	while (t < end && s < m.len) {
-		const stop = j >= 0 && j < m.stops.length ? m.stops[j] : null;
-		const to = Math.min(m.len, stop && stop.s > s ? Math.min(stop.s, s + step) : s + step);
+	while (t < end && s < m.len && j < m.stops.length) {
+		const stop = m.stops[j];
+		const to = Math.min(stop.s, s + step);
 		const l = learned(m, s);
-		const sp = l !== null ? Math.max(1, Math.min(max, l * TRUST + v * (1 - TRUST))) : v;
+		const sp = l !== null ? Math.max(CFG.vmin, Math.min(max, l * TRUST + v * (1 - TRUST))) : v;
 		t += (to - s) / sp * 1000;
 		s = to;
 		keys.push([t, s]);
-		if (stop && s >= stop.s - .01) {
+		if (s >= stop.s - .01) {
 			if (j === m.stops.length - 1) break;
-			let leave = l === null ? t + dwell : t;
+			let leave = l === null ? t + dwell * CFG.dwellShare : t;
 			if (m.mode === 'train') leave = Math.max(t + dwell, stop.dep + Math.max(0, delay));
 			if (leave > t) {
 				keys.push([leave, s]);
 				t = leave;
 			}
-			const next = m.stops[j + 1];
-			const seg = (next.s - stop.s) / Math.max(20, (next.arr - stop.dep) / 1000);
-			v = Math.max(1.5, Math.min(max, obs !== null ? obs * .5 + seg * .5 : seg));
+			const n = m.stops[j + 1];
+			const seg = (n.s - stop.s) / Math.max(20, (n.arr - stop.dep) / 1000 - dwell / 1000 * CFG.dwellShare);
+			v = Math.max(CFG.vmin, Math.min(max, cruise !== null ? cruise * CFG.wSegCruise + seg * (1 - CFG.wSegCruise) : seg));
 			j++;
 		}
 	}
-	return keys;
+	return CFG.damp ? keys.map(([k, x]) => [fix.t + (k - fix.t) * (1 + CFG.damp * (k - fix.t) / 30000), x]) : keys;
 }
 
 function along(keys, t) {

@@ -44,6 +44,7 @@ export const ITEMS = [
 	{ Id: 'VehicleColors', Cat: 'map', Label: 'VehicleColors', Kind: 'select', Path: 'Map.Colors', Options: opts(['line', 'ColorsLine'], ['mode', 'ColorsMode'], ['mono', 'ColorsMono']) },
 	{ Id: 'VehicleLabels', Cat: 'map', Label: 'VehicleLabels', Kind: 'toggle', Path: 'Map.Labels', Quick: true },
 	{ Id: 'ShowEstimated', Cat: 'map', Label: 'ShowEstimated', Desc: 'LegendEst', Kind: 'toggle', Path: 'ShowEstimated', Quick: true },
+	{ Id: 'Predict', Cat: 'map', Label: 'S_Predict', Desc: 'S_PredictDesc', Kind: 'toggle', Path: 'Map.Predict' },
 	{ Id: 'LateHighlight', Cat: 'map', Label: 'LateHighlight', Kind: 'select', Path: 'Map.LateMin', Num: true, Options: () => [[0, t('Off')], ...[3, 5, 10, 15].map((n) => [n, t('FromMin', { n })])] },
 	{ Id: 'StopSize', Cat: 'map', Label: 'S_StopSize', Kind: 'seg', Path: 'Map.StopSize', Options: opts(['normal', 'TextNormal'], ['large', 'TextLarge']), Adv: true },
 	{ Id: 'FavStars', Cat: 'map', Label: 'S_FavStars', Desc: 'S_FavStarsDesc', Kind: 'toggle', Path: 'Map.FavStars', Adv: true },

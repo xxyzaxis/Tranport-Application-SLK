@@ -1,5 +1,10 @@
 # Changelog
 
+## v3.1.1
+
+- Map: smooth vehicle motion is now a setting (Settings → Map → Smooth vehicle motion) and is off by default.
+- Map: the motion model was reworked so vehicles are less often too fast or too slow. Cruising speed is measured only while a vehicle moves, standing vehicles wait out a typical stop or traffic-light pause before moving on, and progress slows slightly the further ahead it predicts. All parameters were tuned on recorded Žilina data and checked on a separate 20-minute recording: median distance to the real position 13.7 m after 12 s (was 19.5 m) and 21.5 m after 24 s (was 25.8 m), with too-fast and too-slow cases now balanced.
+
 ## v3.1.0
 
 - Map: live vehicles now move continuously between GPS updates. Each one follows its own route shape at a speed blended from its recent movement, the speed it needs to reach the next stop at its current delay, and a speed map learned from real buses on each street. It pauses at stops, holds when it is standing, and never runs more than 45 seconds past its last real position. Every new GPS fix pulls it to the real position with a short glide.
