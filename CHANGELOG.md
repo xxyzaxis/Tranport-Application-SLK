@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.9.2
+
+### Improved
+- When you zoom in far enough for a stop to split into its separate platforms, each platform shows an arrow for the direction its buses leave in.
+
+### Fixed
+- Tapping one platform of a split stop on the map opens only the departures in that platform's direction. Tapping the whole stop, when zoomed out, still shows all directions. You can switch with the direction buttons at the top.
+
 ## v2.9.1
 
 ### Improved

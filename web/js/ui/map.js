@@ -728,7 +728,7 @@ function push() {
 	syncMarker();
 	if (!map?.getSource('vehicles') || !map.getSource('route-stops')) return;
 	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
-	map.getSource('stops').setData(fc(snapStops(data.stops).map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, osm: s.Osm ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } }))));
+	map.getSource('stops').setData(fc(snapStops(data.stops).map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } }))));
 	map.getSource('route').setData(routeFeatures(data.route));
 	map.getSource('lines')?.setData(data.lines.length && data.linesFc ? data.linesFc : fc([]));
 	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
@@ -819,7 +819,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			map.on('click', 'vehicles', vehicleClick);
 			map.on('click', 'vehicle-dots', vehicleClick);
 			const under = (e, layer) => map.getLayer(layer) && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: [layer] }).length > 0;
-			map.on('click', 'stops', (e) => !handlers.point && (map.getZoom() >= 14 || !under(e, 'major')) && handlers.stop?.(e.features[0].properties.id));
+			map.on('click', 'stops', (e) => !handlers.point && (map.getZoom() >= 14 || !under(e, 'major')) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
 			map.on('click', 'alerts', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
 			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && !(map.getZoom() >= 14 && under(e, 'stops')) && handlers.stop?.(e.features[0].properties.id));
 			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'major', 'alerts']) {

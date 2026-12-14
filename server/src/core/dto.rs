@@ -35,6 +35,9 @@ pub struct StopDto {
 	pub modes: Option<Vec<&'static str>>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub lines: Option<Vec<LineBadge>>,
+	/// Direction vehicles leave this platform in (degrees from north), when it serves one direction.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub heading: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

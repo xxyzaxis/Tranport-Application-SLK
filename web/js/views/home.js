@@ -9,7 +9,7 @@ import { dateLabel, nowSec, hm } from '../core/format.js';
 import { normalize } from '../core/text.js';
 import { placeRow, section, skeleton, empty, note, staleNote, topBar, badge, ticketButtons, newsItems, searchField, favCard, alertCard } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
-import { stopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
+import { stopHash, mapStopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 
 export function statusNotes(providers) {
 	const out = [];
@@ -206,7 +206,7 @@ export function mount(el, args, ctx) {
 	}
 
 	let feedStop = mapFeed(scope(), { category: null });
-	on('stop', (id) => ctx.go(stopHash([id])));
+	on('stop', (id, o) => ctx.go(mapStopHash(id, o)));
 	on('vehicle', (id) => {
 		if (!id) return;
 		const [p, ref] = id.split('|');

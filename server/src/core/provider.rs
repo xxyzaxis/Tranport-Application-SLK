@@ -839,7 +839,35 @@ impl Provider {
 			dist: dist.map(|d| d.round() as i64),
 			modes: None,
 			lines: None,
+			heading: None,
 		}
+	}
+
+	/// The direction vehicles leave a platform in: the average bearing to the next stop of the trips
+	/// that call there. None when the trips go different ways (a stop served in both directions).
+	pub fn stop_heading(&self, f: &GtfsFeed, si: u32) -> Option<f64> {
+		let s = si as usize;
+		let (a, b) = (f.stop_dep_offsets[s] as usize, f.stop_dep_offsets[s + 1] as usize);
+		let (mut x, mut y, mut n) = (0.0f64, 0.0f64, 0usize);
+		for &st in f.stop_dep_idx[a..b].iter().step_by(((b - a) / 60).max(1)) {
+			let st = st as usize;
+			let t = f.st_trip[st] as usize;
+			if st + 1 >= f.trip_end[t] as usize {
+				continue;
+			}
+			let o = f.st_stop[st + 1] as usize;
+			if !f.located(o) || (f.stop_lat[o] == f.stop_lat[s] && f.stop_lon[o] == f.stop_lon[s]) {
+				continue;
+			}
+			let br = bearing_of(f.stop_lat[s], f.stop_lon[s], f.stop_lat[o], f.stop_lon[o]).to_radians();
+			x += br.sin();
+			y += br.cos();
+			n += 1;
+		}
+		if n == 0 || (x * x + y * y).sqrt() / (n as f64) < 0.6 {
+			return None;
+		}
+		Some(((x.atan2(y).to_degrees() + 360.0) % 360.0).round())
 	}
 
 	pub fn stop_modes(&self, f: &GtfsFeed, si: u32) -> Vec<&'static str> {
@@ -969,6 +997,9 @@ impl Provider {
 			}
 			let mut d = self.stop_dto(&f, ps, None);
 			d.modes = Some(self.stop_modes(&f, ps));
+			if children {
+				d.heading = self.stop_heading(&f, ps);
+			}
 			out.push(d);
 			if out.len() >= limit {
 				break;

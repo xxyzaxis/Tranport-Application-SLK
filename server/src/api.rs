@@ -289,7 +289,13 @@ async fn stops_box(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let providers = reg.select(&ids(q, "providers"), category(q));
 	let children = q.get("children").map(|v| v == "1").unwrap_or(false);
 	let (stops, _) = settle(&providers, |p| async move { p.in_box(south, west, north, east, 500, children).await }).await;
-	let list: Vec<Value> = stops.into_iter().map(|x| json!({ "Id": x.id, "Name": x.name, "Lat": x.lat, "Lon": x.lon, "Modes": x.modes })).collect();
+	let list: Vec<Value> = stops.into_iter().map(|x| {
+		let mut v = json!({ "Id": x.id, "Name": x.name, "Lat": x.lat, "Lon": x.lon, "Modes": x.modes });
+		if let Some(h) = x.heading {
+			v["Heading"] = json!(h);
+		}
+		v
+	}).collect();
 	cached(&json!({ "Stops": list }), "public, max-age=600")
 }
 

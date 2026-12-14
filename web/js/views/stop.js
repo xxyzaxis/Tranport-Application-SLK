@@ -92,7 +92,7 @@ export function mount(el, args, ctx) {
 	const rail = category === 'rail';
 	let mode = 'dep';
 	let filter = '';
-	let only = '';
+	let only = args[1] ?? '';
 	let last = null;
 	let offline = !navigator.onLine;
 	let place = { Name: '', Stops: ids, Modes: [] };
@@ -321,8 +321,9 @@ export function mount(el, args, ctx) {
 	addEventListener('online', goOnline);
 	addEventListener('offline', goOnline);
 	on('stop', (id) => {
-		if (!id || ids.includes(id)) return;
+		if (!id) return;
 		if (platforms.some((p) => p.Id === id)) return pick(id);
+		if (ids.includes(id)) return;
 		ctx.go(stopHash([id]), { replace: true });
 	});
 	on('vehicle', (id) => {

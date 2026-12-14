@@ -8,7 +8,7 @@ import { lastPosition, requestPosition, permissionState } from '../core/location
 import { hm, delayText } from '../core/format.js';
 import { placeRow, section, skeleton, empty, staleNote, topBar, iconButton, badge, note, searchField } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
-import { stopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
+import { stopHash, mapStopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 import { statusNotes } from './home.js';
 
 let framedOnce = false;
@@ -117,7 +117,7 @@ export function mount(el, args, ctx) {
 		if (p) flyTo(p.Lat, p.Lon, 9);
 	});
 	framedOnce = true;
-	on('stop', (id) => ctx.go(stopHash([id])));
+	on('stop', (id, o) => ctx.go(mapStopHash(id, o)));
 	on('vehicle', (id) => {
 		if (!id) return;
 		const [p, ref] = id.split('|');

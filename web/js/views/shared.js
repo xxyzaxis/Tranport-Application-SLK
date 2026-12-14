@@ -99,9 +99,17 @@ export function majorFeed(providerIds) {
 	};
 }
 
-export function stopHash(ids) {
-	return 'stop/' + encodeURIComponent(ids.join(','));
+export function stopHash(ids, only = '') {
+	return 'stop/' + encodeURIComponent(ids.join(',')) + (only ? '/' + encodeURIComponent(only) : '');
 }
+
+// A tap on a stop on the map: one platform of a split stop opens the stop with only that
+// platform's direction; a whole stop opens all directions.
+export function mapStopHash(id, o) {
+	return stopHash([id], o?.Platform ? id : '');
+}
+
+const asPlatforms = (list) => list.map((s) => ({ ...s, Platform: true }));
 
 export function stopsFeed(providerIds, { platforms = false } = {}) {
 	if (!providerIds.length) return () => {};
@@ -121,7 +129,7 @@ export function stopsFeed(providerIds, { platforms = false } = {}) {
 		ctl?.abort();
 		ctl = new AbortController();
 		const r = await api('/api/stops/box', { signal: ctl.signal, ttl: 600000, params: { bbox: b.map((x) => x.toFixed(4)), providers: providerIds, children } }).catch(() => null);
-		if (r) setStops(r.Stops);
+		if (r) setStops(children ? asPlatforms(r.Stops) : r.Stops);
 	};
 	on('move', load);
 	load();
@@ -164,7 +172,7 @@ export function mapFeed(providerIds, { category, liveOnly = false, withStops = t
 		if (key === stopsKey) return;
 		stopsKey = key;
 		const r = await api('/api/stops/box', { signal, ttl: 600000, params: { bbox: b.map((x) => x.toFixed(4)), providers: providerIds, category, children } }).catch(() => null);
-		if (r) setStops(r.Stops);
+		if (r) setStops(children ? asPlatforms(r.Stops) : r.Stops);
 	};
 	const task = new LiveTask(async (signal) => {
 		const b = bounds();
