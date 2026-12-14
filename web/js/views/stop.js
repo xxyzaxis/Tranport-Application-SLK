@@ -233,7 +233,7 @@ export function mount(el, args, ctx) {
 		ok.forEach(({ d, l }, i) => {
 			for (const p of l.Patterns) {
 				if (!p.ShapeExact || !p.Stops.some((st) => served.has(st.Id))) continue;
-				bands.push({ Shape: p.Shape, Color: lineColor(d.Line), K: i - (n - 1) / 2 });
+				bands.push({ Shape: p.Shape, Color: lineColor(d.Line), K: i - (n - 1) / 2, Group: `${d.Provider}|${d.Line.Id}` });
 			}
 		});
 		if (!stopped) setLines(bands);

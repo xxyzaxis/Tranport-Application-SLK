@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.0.2
+
+- Map: route lines at a stop are redrawn. Both directions and every variant of a line now merge into one line instead of splitting into parallel copies.
+- Map: lines that share a street are snapped onto one common path and drawn side by side in a fixed order, whichever way they run, so the bundle no longer jumps or leaves gaps.
+- Map: lines that cross at an intersection no longer push each other aside, and lines join and leave a bundle with a short smooth transition.
+
 ## v3.0.1
 
 - Map: buses, trolleybuses and trains fade in when they appear and fade out when they leave instead of popping in and out.

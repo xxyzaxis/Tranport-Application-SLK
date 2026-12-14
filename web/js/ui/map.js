@@ -478,7 +478,7 @@ function addLayers() {
 	map.addSource('alerts', { type: 'geojson', data: fc([]) });
 	map.addSource('me', { type: 'geojson', data: fc([]) });
 	const round = { 'line-join': 'round', 'line-cap': 'round' };
-	map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-opacity': .55, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 16, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
+	map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-opacity': .9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 16, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
 	map.addLayer({ id: 'lines', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 16, 4], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
 	map.addLayer({ id: 'route-casing', type: 'line', source: 'route', paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': 8, 'line-opacity': .9 }, layout: round });
 	map.addLayer({ id: 'route-past', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'past'], paint: { 'line-color': dark ? '#636366' : '#a1a1a8', 'line-width': 4, 'line-dasharray': [1.2, 1.6] }, layout: { 'line-join': 'round' } });
@@ -1087,6 +1087,24 @@ export function setMajor(list) {
 
 function bandFeatures(lines) {
 	const step = 0.00018;
+	const reach = 15;
+	const tight = 8;
+	const lat0 = lines[0]?.Shape[0]?.[0] ?? 49;
+	const sx = Math.cos(lat0 * Math.PI / 180);
+	const m = 111320;
+	const groups = new Map();
+	const gid = lines.map((l, i) => {
+		const key = l.Group ?? `#${i}`;
+		if (!groups.has(key)) groups.set(key, groups.size);
+		return groups.get(key);
+	});
+	const heading = (pts) => pts.map((_, i) => {
+		const [a0, b0] = pts[Math.max(0, i - 2)];
+		const [a1, b1] = pts[Math.min(pts.length - 1, i + 2)];
+		const dx = (b1 - b0) * sx, dy = a1 - a0;
+		const n = Math.hypot(dx, dy) || 1;
+		return [dx / n, dy / n];
+	});
 	const dense = lines.map((l) => {
 		const pts = [];
 		const s = l.Shape;
@@ -1094,44 +1112,123 @@ function bandFeatures(lines) {
 			const [a, b] = s[i];
 			if (i) {
 				const [pa, pb] = s[i - 1];
-				const n = Math.min(400, Math.floor(Math.hypot(a - pa, (b - pb) * .65) / (step * .7)));
+				const n = Math.min(400, Math.floor(Math.hypot(a - pa, (b - pb) * sx) / (step * .6)));
 				for (let j = 1; j < n; j++) pts.push([pa + (a - pa) * j / n, pb + (b - pb) * j / n]);
 			}
 			pts.push([a, b]);
 		}
 		return pts;
 	});
-	const grid = new Map();
-	dense.forEach((pts, li) => {
-		for (const [a, b] of pts) {
-			const key = `${Math.round(a / step)}|${Math.round(b / step)}`;
-			let set = grid.get(key);
-			if (!set) grid.set(key, (set = new Set()));
-			set.add(li);
-		}
+	const median = (arr, r) => arr.map((_, i) => {
+		const w = arr.slice(Math.max(0, i - r), i + r + 1).sort((p, q) => p - q);
+		return w[w.length >> 1];
 	});
-	const shared = (a, b) => {
-		const ra = Math.round(a / step), rb = Math.round(b / step);
-		const set = new Set();
-		for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (const li of grid.get(`${ra + x}|${rb + y}`) ?? []) set.add(li);
-		return [...set].sort((p, q) => p - q);
+	const average = (arr, r) => arr.map((_, i) => {
+		const w = arr.slice(Math.max(0, i - r), i + r + 1);
+		return w.reduce((p, q) => p + q, 0) / w.length;
+	});
+	const index = (r) => {
+		const cell = r / m;
+		const grid = new Map();
+		const add = (li, i, pt, d) => {
+			const k = Math.round(pt[0] / cell) * 1048576 + Math.round(pt[1] * sx / cell);
+			let c = grid.get(k);
+			if (!c) grid.set(k, (c = []));
+			c.push({ li, g: gid[li], i, pt, d });
+		};
+		const around = (pt, d, fn) => {
+			const ra = Math.round(pt[0] / cell), rb = Math.round(pt[1] * sx / cell);
+			for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) {
+				const c = grid.get((ra + x) * 1048576 + rb + y);
+				if (!c) continue;
+				for (const e of c) {
+					const da = (e.pt[0] - pt[0]) * m, db = (e.pt[1] - pt[1]) * m * sx;
+					const dist2 = da * da + db * db;
+					if (dist2 > r * r || Math.abs(e.d[0] * d[0] + e.d[1] * d[1]) < .7) continue;
+					fn(e, dist2);
+				}
+			}
+		};
+		return { add, around };
 	};
-	const out = [];
+	const placed = [];
+	const pathIndex = index(reach);
 	dense.forEach((pts, li) => {
-		const raw = pts.map(([a, b]) => {
-			const s = shared(a, b);
-			return s.indexOf(li) - (s.length - 1) / 2;
+		const d = heading(pts);
+		const target = [], hit = [];
+		pts.forEach((pt, i) => {
+			let best = null, bd = Infinity;
+			pathIndex.around(pt, d[i], (e, dist) => {
+				if (dist < bd) {
+					bd = dist;
+					best = e;
+				}
+			});
+			if (!best) {
+				target.push(pt);
+				hit.push(0);
+				return;
+			}
+			const path = placed[best.li];
+			let q = best.pt, qd = Infinity;
+			for (let j = Math.max(0, best.i - 1); j < Math.min(path.length - 1, best.i + 1); j++) {
+				const [a0, b0] = path[j], [a1, b1] = path[j + 1];
+				const vx = (b1 - b0) * sx, vy = a1 - a0, wx = (pt[1] - b0) * sx, wy = pt[0] - a0;
+				const len = vx * vx + vy * vy;
+				const t = len ? Math.max(0, Math.min(1, (wx * vx + wy * vy) / len)) : 0;
+				const c = [a0 + (a1 - a0) * t, b0 + (b1 - b0) * t];
+				const cd = Math.hypot(c[0] - pt[0], (c[1] - pt[1]) * sx);
+				if (cd < qd) {
+					qd = cd;
+					q = c;
+				}
+			}
+			target.push(q);
+			hit.push(1);
 		});
-		const ks = raw.map((_, i) => {
-			const w = raw.slice(Math.max(0, i - 4), i + 5).sort((p, q) => p - q);
-			return w[w.length >> 1];
+		const w = average(median(hit, 2), 3);
+		const pos = pts.map(([a, b], i) => [a + (target[i][0] - a) * w[i], b + (target[i][1] - b) * w[i]]);
+		placed.push(pos);
+		const pd = heading(pos);
+		pos.forEach((pt, i) => pathIndex.add(li, i, pt, pd[i]));
+	});
+	const dirs = placed.map(heading);
+	const shareIndex = index(tight);
+	placed.forEach((pos, li) => pos.forEach((pt, i) => shareIndex.add(li, i, pt, dirs[li][i])));
+	const out = [];
+	placed.forEach((pos, li) => {
+		const g = gid[li];
+		const raw = [], cover = [];
+		pos.forEach((pt, i) => {
+			const d = dirs[li][i];
+			const found = new Map();
+			shareIndex.around(pt, d, (e) => {
+				const f = found.get(e.g);
+				if (!f || e.li < f.li) found.set(e.g, e);
+			});
+			if (!found.has(g) || found.get(g).li > li) found.set(g, { li, g, i, pt, d });
+			const ids = [...found.keys()].sort((p, q) => p - q);
+			const ref = found.get(ids[0]).d;
+			const side = ref[0] * d[0] + ref[1] * d[1] >= 0 ? 1 : -1;
+			raw.push(side * (ids.indexOf(g) - (ids.length - 1) / 2));
+			cover.push(found.get(g).li < li ? 1 : 0);
 		});
-		let start = 0;
-		for (let i = 1; i <= pts.length; i++) {
-			if (i < pts.length && ks[i] === ks[start]) continue;
-			const seg = pts.slice(start, Math.min(i + 1, pts.length));
-			if (seg.length > 1) out.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: seg.map(([a, b]) => [b, a]) }, properties: { color: lines[li].Color, k: ks[start] } });
-			start = i;
+		const ks = average(median(raw, 2), 2).map((k) => Math.round(k * 8) / 8);
+		const hidden = median(cover, 3);
+		const show = hidden.map((_, i) => {
+			for (let j = Math.max(0, i - 2); j <= Math.min(hidden.length - 1, i + 2); j++) if (!hidden[j]) return true;
+			return false;
+		});
+		let start = -1;
+		for (let i = 0; i <= pos.length; i++) {
+			const cut = i === pos.length || !show[i] || (start >= 0 && ks[i] !== ks[start]);
+			if (cut && start >= 0) {
+				const seg = pos.slice(start, Math.min(i + 1, pos.length));
+				if (i < pos.length && !show[i]) seg.pop();
+				if (seg.length > 1) out.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: seg.map(([a, b]) => [b, a]) }, properties: { color: lines[li].Color, k: ks[start] } });
+				start = -1;
+			}
+			if (i < pos.length && show[i] && start < 0) start = i;
 		}
 	});
 	return fc(out);
