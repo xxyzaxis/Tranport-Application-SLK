@@ -12,7 +12,7 @@ import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem, favoriteTrip, 
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { bearing, meters } from '../core/motion.js';
 import { current } from '../core/arrival.js';
-import { pref } from '../core/prefs.js';
+import { pref, setPref } from '../core/prefs.js';
 import { onClock } from '../core/clock.js';
 import { statusNotes } from './home.js';
 
@@ -138,9 +138,9 @@ export function mount(el, args, ctx) {
 	const notes = h('div');
 	// The operator's timetable has ended or not started yet: say so instead of only "no departures".
 	const statusBox = h('div', null, statusNotes(providerIds.map((id) => provider(id)).filter(Boolean)));
-	const favBox = h('div');
+	const sortBar = h('div', { class: 'seg sm sortbar' });
 	const list = h('div', null, skeleton(6));
-	patch(el, top, sub, chips, seg, filterBar, statusBox, notes, favBox, list, ttButton);
+	patch(el, top, sub, chips, seg, filterBar, statusBox, notes, sortBar, list, ttButton);
 
 	const favLine = (d) => store.Get('favorites').Lines.find((l) => l.Provider === d.Provider && l.Id === d.Line?.Id) ?? null;
 	const isFav = (d) => !!(favLine(d) || favoriteTrip(d.Provider, d.Trip));
@@ -157,7 +157,10 @@ export function mount(el, args, ctx) {
 	function visible(items) {
 		let out = only ? items.filter((d) => d.Stop?.Id === only) : items;
 		if (!pref('Dep.ShowCancelled')) out = out.filter((d) => d.Status !== 'cancelled' && d.Status !== 'skipped');
-		if (pref('Dep.Sort') === 'line') out = [...out].sort((a, b) => String(a.Line.Name).localeCompare(String(b.Line.Name), undefined, { numeric: true }) || (a.Predicted ?? a.Scheduled) - (b.Predicted ?? b.Scheduled));
+		const when = (d) => d.Predicted ?? d.Scheduled;
+		const sort = pref('Dep.Sort');
+		if (sort === 'line') out = [...out].sort((a, b) => String(a.Line.Name).localeCompare(String(b.Line.Name), undefined, { numeric: true }) || when(a) - when(b));
+		if (sort === 'fav') out = [...out].sort((a, b) => (isFav(b) ? 1 : 0) - (isFav(a) ? 1 : 0) || when(a) - when(b));
 		if (filter) out = out.filter((d) => normalize(`${d.Line.Name} ${d.Headsign} ${d.Number ?? ''}`).includes(filter));
 		return out;
 	}
@@ -193,12 +196,21 @@ export function mount(el, args, ctx) {
 			))));
 	}
 
+	function drawSort(show) {
+		const cur = pref('Dep.Sort');
+		const opts = [['time', 'S_SortTime'], ['fav', 'S_SortFav'], ['line', 'S_SortLine']];
+		patch(sortBar, show ? opts.map(([k, label]) => h('button', { 'aria-pressed': cur === k ? 'true' : 'false', onclick: () => {
+			setPref('Dep.Sort', k);
+			draw();
+		} }, t(label))) : null);
+		sortBar.hidden = !show;
+	}
+
 	function draw() {
 		if (!last) return;
 		drawChips(last.Items);
 		const items = visible(current(last.Items));
-		const favs = pref('Dep.HighlightFav') ? items.filter(isFav).slice(0, 3) : [];
-		patch(favBox, favs.length && favs.length < items.length ? h('div', { class: 'favnext' }, h('div', { class: 'lbl' }, icon('star', 's'), h('span', null, t('FavComing'))), favs.map(row)) : null);
+		drawSort(last.Items.length > 1);
 		patch(list, items.length ? items.map(row) : empty(t('NoDepartures'), 'clock'));
 		vehicles.Now();
 	}

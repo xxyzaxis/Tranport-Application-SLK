@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.0.3
+
+- Stops: sort departures right on the stop screen by time, favorites first, or line. The choice is remembered and synced (also in Settings).
+- Stops: the separate "Favorites coming" box is gone; favorites stay highlighted in the list.
+- Stops: a long "via" text no longer overlaps the platform number; it is shortened instead.
+- Map: the delay ring hands over seamlessly: the current ring moves outward and fades while a new one grows from the inside, every 2 seconds.
+
 ## v3.0.2
 
 - Map: route lines at a stop are redrawn. Both directions and every variant of a line now merge into one line instead of splitting into parallel copies.

@@ -51,7 +51,7 @@ export const ITEMS = [
 	{ Id: 'Routes', Cat: 'map', Label: 'S_Routes', Desc: 'S_RoutesDesc', Kind: 'toggle', Path: 'Map.Routes', Adv: true },
 
 	{ Id: 'Refresh', Cat: 'transport', Label: 'Refresh', Desc: 'S_RefreshDesc', Kind: 'seg', Path: 'Refresh', Options: opts(['saver', 'RefreshSaver'], ['auto', 'RefreshAuto'], ['fast', 'RefreshFast']), Quick: true },
-	{ Id: 'DepSort', Cat: 'transport', Label: 'S_Sort', Kind: 'seg', Path: 'Dep.Sort', Options: opts(['time', 'S_SortTime'], ['line', 'S_SortLine']) },
+	{ Id: 'DepSort', Cat: 'transport', Label: 'S_Sort', Kind: 'seg', Path: 'Dep.Sort', Options: opts(['time', 'S_SortTime'], ['fav', 'S_SortFav'], ['line', 'S_SortLine']) },
 	{ Id: 'ShowDelay', Cat: 'transport', Label: 'S_ShowDelay', Desc: 'S_ShowDelayDesc', Kind: 'toggle', Path: 'Dep.ShowDelay' },
 	{ Id: 'ShowCancelled', Cat: 'transport', Label: 'S_ShowCancelled', Desc: 'S_ShowCancelledDesc', Kind: 'toggle', Path: 'Dep.ShowCancelled' },
 	{ Id: 'HighlightFav', Cat: 'transport', Label: 'S_HighlightFav', Desc: 'S_HighlightFavDesc', Kind: 'toggle', Path: 'Dep.HighlightFav' },

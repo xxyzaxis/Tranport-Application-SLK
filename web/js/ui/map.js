@@ -375,6 +375,7 @@ function lateRadius(f) {
 function lateStatic() {
 	if (!map?.getLayer('vehicle-late-ping')) return;
 	map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', 0);
+	map.setPaintProperty('vehicle-late-ping', 'circle-opacity', 0);
 	map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(1));
 	map.setPaintProperty('vehicle-late', 'circle-opacity', ['*', .14, ['get', 'fade']]);
 	map.setPaintProperty('vehicle-late', 'circle-stroke-opacity', ['get', 'fade']);
@@ -386,12 +387,13 @@ function lateStep(t) {
 	if (t - lateDrawn >= 33) {
 		lateDrawn = t;
 		const k = (t % LATE_CYCLE) / LATE_CYCLE;
-		const out = 1 - (1 - k) ** 2;
-		const a = Math.min(1, k / .3);
-		const grow = a * a * (3 - 2 * a);
-		map.setPaintProperty('vehicle-late-ping', 'circle-radius', lateRadius(1 + 1.1 * out));
-		map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', ['*', .85 * (1 - k), ['get', 'fade']]);
-		map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(.55 + .45 * grow));
+		const out = 1 - (1 - k) ** 3;
+		const a = Math.min(1, k / .45);
+		const grow = 1 - (1 - a) ** 3;
+		map.setPaintProperty('vehicle-late-ping', 'circle-radius', lateRadius(1 + 1.2 * out));
+		map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', ['*', (1 - k) ** 1.5, ['get', 'fade']]);
+		map.setPaintProperty('vehicle-late-ping', 'circle-opacity', ['*', .14 * (1 - k) ** 1.5, ['get', 'fade']]);
+		map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(.2 + .8 * grow));
 		map.setPaintProperty('vehicle-late', 'circle-opacity', ['*', .14 * grow, ['get', 'fade']]);
 		map.setPaintProperty('vehicle-late', 'circle-stroke-opacity', ['*', grow, ['get', 'fade']]);
 	}
@@ -567,7 +569,7 @@ function addLayers() {
 		'circle-stroke-width': ['case', ['==', ['get', 'late'], 1], 2.5, ['==', ['get', 'live'], 1], 1.2, 2],
 	} });
 	const lateFilter = ['==', ['get', 'late'], 1];
-	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
+	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': bad, 'circle-opacity': 0, 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
 	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': ['get', 'fade'] } });
 	if (!map.hasImage('veh-arrow')) map.addImage('veh-arrow', arrowImage(1.5), { pixelRatio: 2, sdf: true });
 	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
