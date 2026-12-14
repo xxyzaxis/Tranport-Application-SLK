@@ -17,7 +17,7 @@ export function statusNotes(providers) {
 	for (const p of providers) {
 		const s = p.Status;
 		if (!s) continue;
-		if (s.ValidTo && s.ValidTo < today) out.push(note(`${p.Short}: ${t('TimetableExpired')}`, null, 'warn'));
+		if (s.ValidTo && s.ValidTo < today) out.push(note(`${p.Short}: ${t('TimetableExpired')} (${dateLabel(s.ValidTo)})`, null, 'warn'));
 		else if (s.ValidFrom && s.ValidFrom > today) out.push(note(`${p.Short}: ${t('TimetableStarts', { date: dateLabel(s.ValidFrom) })}`, null, 'warn'));
 		else if (s.ServiceToday === false) out.push(note(`${p.Short}: ${t('NoServiceToday')}`, null, 'warn'));
 	}

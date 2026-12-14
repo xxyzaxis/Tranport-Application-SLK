@@ -14,6 +14,7 @@ import { bearing, meters } from '../core/motion.js';
 import { current } from '../core/arrival.js';
 import { pref } from '../core/prefs.js';
 import { onClock } from '../core/clock.js';
+import { statusNotes } from './home.js';
 
 const centers = new Map();
 
@@ -135,9 +136,11 @@ export function mount(el, args, ctx) {
 	});
 	const ttButton = h('button', { class: 'row', onclick: () => ctx.go(`timetable/${encodeURIComponent(ids.join(','))}`) }, icon('list'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('FullTimetable'))), icon('chev', 's'));
 	const notes = h('div');
+	// The operator's timetable has ended or not started yet: say so instead of only "no departures".
+	const statusBox = h('div', null, statusNotes(providerIds.map((id) => provider(id)).filter(Boolean)));
 	const favBox = h('div');
 	const list = h('div', null, skeleton(6));
-	patch(el, top, sub, chips, seg, filterBar, notes, favBox, list, ttButton);
+	patch(el, top, sub, chips, seg, filterBar, statusBox, notes, favBox, list, ttButton);
 
 	const favLine = (d) => store.Get('favorites').Lines.find((l) => l.Provider === d.Provider && l.Id === d.Line?.Id) ?? null;
 	const isFav = (d) => !!(favLine(d) || favoriteTrip(d.Provider, d.Trip));

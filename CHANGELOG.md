@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.9.6
+
+### Improved
+- When an operator's timetable has ended, or the new one has not started yet, the stop screen says so (with the date) instead of only showing no departures. This affects Prešov (DPMP), whose published timetable ended on 12 December, and Bratislava (DPB), whose new timetable is published from 17 December.
+
 ## v2.9.5
 
 ### New
