@@ -14,7 +14,7 @@ impl Engine {
 	#[wasm_bindgen(constructor)]
 	pub fn new(proxy: String, data: Vec<String>, fallback: Vec<String>) -> Engine {
 		let proxy = proxy.trim_end_matches('/').to_string();
-		set_upstream(vec![("https://jbb.ghsq.de/".into(), format!("{proxy}/jbb/")), ("https://www.mybus.dpmz.sk".into(), format!("{proxy}/mybus"))], data, fallback);
+		set_upstream(vec![("https://jbb.ghsq.de/".into(), format!("{proxy}/jbb/")), ("https://www.mybus.dpmz.sk".into(), format!("{proxy}/mybus")), ("https://opendata.zilina.sk/".into(), format!("{proxy}/zilina/"))], data, fallback);
 		Engine { registry: Arc::new(Registry::new()) }
 	}
 

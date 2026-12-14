@@ -43,6 +43,7 @@ The same server is the website: it serves the web app (`web/`) and its API on on
   - Timetables: the daily `data.yml` workflow publishes every feed to the `data` branch; the browser reads them from there, then from the operator's own open-data link, then from the few files bundled in `/data/` (DPMŽ is generated from MyBus and has no public file).
   - Stop positions: several regional operators publish stops without coordinates (0,0 or -1,-1) or at a same-named village elsewhere. When a feed loads, `server/src/gtfs/feed.rs` drops positions no bus could reach from the neighbouring stops in time, then places each unplaced stop between the located stops before and after it on its trips, else at the middle of its town's stops, else at its municipality from `server/src/gtfs/places_sk.tsv` (Slovak municipalities from Wikidata, CC0).
   - Live data: `/up/*` in `site/cloudflare/worker.js` forwards only an allowlist of live endpoints and keeps each answer in Cloudflare's shared cache for 10 to 15 s, so upstream load does not grow with visitors.
+  - DPMŽ live times come from MyBus; when MyBus does not answer, from the City of Žilina's open data API (opendata.zilina.sk, ODbL), matched to the timetable by line, stop and scheduled time.
   - Push notifications need a server and are off on the static site.
 
 ## Architecture

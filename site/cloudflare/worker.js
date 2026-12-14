@@ -1,6 +1,7 @@
 const HOSTS = {
 	jbb: 'https://jbb.ghsq.de',
 	mybus: 'https://www.mybus.dpmz.sk',
+	zilina: 'https://opendata.zilina.sk',
 };
 
 // Allowed upstream paths, how long answers are shared, and the only query parameters each accepts
@@ -12,6 +13,7 @@ const RULES = [
 	[/^\/up\/mybus\/Home\/CNR_GetVehicleTimeTable$/, 5, { n: /^\d{1,6}$/ }],
 	[/^\/up\/mybus\/Home\/GetRouteList$/, 3600, { ttId: /^\d{1,6}$/ }],
 	[/^\/up\/mybus\/Home\/GetDispatcherMessages$/, 120, {}],
+	[/^\/up\/zilina\/api\/datasets\/v1\/public-transport\/stops\/list$/, 5, { stopId: /^\d{1,6}$/, extras: /^\{"departures":true\}$/ }],
 ];
 
 // Requests a client may make per minute (Workers rate limiting; skipped where not configured).

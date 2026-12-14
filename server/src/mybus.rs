@@ -707,6 +707,51 @@ pub async fn alerts(base: &str) -> Result<FeedMessage, String> {
 	Ok(alert_feed(&rows, now_ms() / 1000))
 }
 
+/// A live departure from the City of Žilina's open data (opendata.zilina.sk, ODbL), which serves the
+/// same DPMŽ dispatch data as MyBus. Used when MyBus does not answer.
+#[derive(Debug, Clone)]
+pub struct CityDeparture {
+	pub line: String,
+	pub scheduled: i64,
+	pub predicted: i64,
+}
+
+pub const CITY_API: &str = "https://opendata.zilina.sk/api/datasets/v1/public-transport/stops/list";
+
+/// Live departures of one stop from the city's API: only those of a vehicle that is running that
+/// very trip right now (a vehicle's later trips are only planned, not predicted).
+pub fn parse_city_departures(v: &Value) -> Vec<CityDeparture> {
+	let ts = |x: &Value| x.as_str().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d| d.timestamp());
+	let mut out = vec![];
+	for d in v.get(0).and_then(|s| s["departures"].as_array()).cloned().unwrap_or_default() {
+		let veh = &d["vehicle"];
+		if !veh.is_object() || veh["tripId"].as_str().is_none() || veh["tripId"] != d["tripId"] {
+			continue;
+		}
+		if let (Some(line), Some(scheduled), Some(predicted)) = (d["routeShortName"].as_str(), ts(&d["scheduleTime"]), ts(&d["realTime"])) {
+			out.push(CityDeparture { line: line.trim().to_string(), scheduled, predicted });
+		}
+	}
+	out
+}
+
+pub async fn city_departures(stop: &str) -> Result<(Vec<CityDeparture>, i64), String> {
+	if !stop.bytes().all(|b| b.is_ascii_digit()) {
+		return Err("stop".into());
+	}
+	let url = crate::gtfs::source::upstream(&format!("{CITY_API}?stopId={stop}&extras=%7B%22departures%22%3Atrue%7D"));
+	let started = now_ms();
+	let res = http_client().get(&url).timeout(Duration::from_secs(8)).send().await.map_err(|e| e.to_string())?;
+	crate::rt::note(&url, res.status().as_u16(), started, None);
+	if !res.status().is_success() {
+		return Err(format!("city API: HTTP {}", res.status().as_u16()));
+	}
+	let age = res.headers().get("age").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0).clamp(0, 60);
+	let bytes = res.bytes().await.map_err(|e| e.to_string())?;
+	let v: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+	Ok((parse_city_departures(&v), now() - age))
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct StopPrediction {
 	pub trip: String,
@@ -789,6 +834,20 @@ pub async fn vehicle_timetable(base: &str, vehicle: &str, trip: &str) -> Result<
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn city_departures_only_from_vehicles_on_that_trip() {
+		let v: serde_json::Value = serde_json::from_str(r#"[{"stopId":"706","departures":[
+			{"tripId":"701_335","routeShortName":"3","scheduleTime":"2026-12-14T12:15:00.000Z","realTime":"2026-12-14T12:15:14.000Z","vehicle":{"tripId":"701_335"}},
+			{"tripId":"701_999","routeShortName":"4","scheduleTime":"2026-12-14T12:40:00.000Z","realTime":"2026-12-14T12:40:00.000Z","vehicle":{"tripId":"701_998"}},
+			{"tripId":"701_777","routeShortName":"5","scheduleTime":"2026-12-14T12:50:00.000Z","realTime":"2026-12-14T12:50:00.000Z"}
+		]}]"#).unwrap();
+		let d = super::parse_city_departures(&v);
+		assert_eq!(d.len(), 1);
+		assert_eq!(d[0].line, "3");
+		assert_eq!(d[0].predicted - d[0].scheduled, 14);
+		assert_eq!(d[0].scheduled, 1797250500);
+	}
+
 	#[test]
 	fn parses_dispatcher_messages() {
 		let rows = serde_json::json!([[7, "Výluka <b>linky 22</b>", "Linka ide odklonom.<br />Ďakujeme", "14.12.2026", "08:00", "15.12.2026", "", "O", 0]]);

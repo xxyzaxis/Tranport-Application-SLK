@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.9.9
+
+### Improved
+- Žilina live times keep working when MyBus is down: the app then uses the City of Žilina's official open data (opendata.zilina.sk), which carries the same DPMŽ dispatch times. Only buses that are actually running the trip are used.
+
 ## v2.9.8
 
 ### Improved

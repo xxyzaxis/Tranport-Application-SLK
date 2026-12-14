@@ -741,10 +741,30 @@ impl Provider {
 			return;
 		}
 		let got = futures::future::join_all(todo.iter().map(|id| crate::mybus::next_departures(base, id))).await;
+		let mut failed = vec![];
 		for (id, r) in todo.iter().zip(got) {
-			if let Ok((list, at)) = r {
-				self.store_preds(list, at, Some(id), None);
+			match r {
+				Ok((list, at)) => self.store_preds(list, at, Some(id), None),
+				Err(_) => failed.push(id.clone()),
 			}
+		}
+		if failed.is_empty() || self.def.id != "dpmz" {
+			return;
+		}
+		// MyBus did not answer: the city's open data has the same live times. Its trips are matched to
+		// the timetable by line and scheduled time at the stop.
+		let city = futures::future::join_all(failed.iter().map(|id| crate::mybus::city_departures(id))).await;
+		for (id, r) in failed.iter().zip(city) {
+			let (Ok((list, at)), Some(&si)) = (r, f.stop_idx.get(id)) else { continue };
+			let mut preds = vec![];
+			for c in list {
+				let hit = f.departures(&[si], c.scheduled, 60, 8, 60, false).into_iter().find(|d| (d.time - c.scheduled).abs() <= 30 && self.line_of(f, d.trip).name.trim() == c.line);
+				if let Some(d) = hit {
+					let raw = f.trip_ids[d.trip as usize].rsplit('-').next().unwrap_or("").to_string();
+					preds.push(crate::mybus::StopPrediction { trip: raw, stop: id.clone(), seq: Some(f.st_seq[d.st as usize]), secs: c.predicted - at });
+				}
+			}
+			self.store_preds(preds, at, Some(id), None);
 		}
 	}
 

@@ -64,7 +64,7 @@ fn city_providers() -> Vec<ProviderDef> {
 			cities: list(&["zilina"]),
 			regions: list(&["ZA"]),
 			color: s("#d4121c"),
-			attribution: s("Data: mybus.dpmz.sk (DPMŽ, R&G Plus)"),
+			attribution: s("Data: mybus.dpmz.sk (DPMŽ, R&G Plus); live backup: opendata.zilina.sk (Mesto Žilina, ODbL)"),
 			license: s("Unofficial, read from the public MyBus website"),
 			static_urls: static_from_env("DPMZ", &[MYBUS_DPMZ]),
 			rt: {
