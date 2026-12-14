@@ -570,7 +570,7 @@ object SpojeWidgets {
 		v.setTextColor(R.id.title, p.ink)
 		val liveShown = liveAtMs > 0 && liveAtMs > saved
 		val updatedAt = maxOf(saved, if (liveShown) liveAtMs else 0L)
-		val updated = if (updatedAt > 0) c.getString(if (fresh || liveShown) R.string.w_live_at else R.string.w_timetable_at, fmt.format(Date(updatedAt + skew * 1000))) else ""
+		val updated = if (updatedAt > 0) c.getString(if ((fresh || liveShown) && layout != "grid") R.string.w_live_at else R.string.w_timetable_at, fmt.format(Date(updatedAt + skew * 1000))) else ""
 		val subText = listOf(data?.optString("Sub") ?: "", updated).filter { it.isNotEmpty() }.joinToString(" · ")
 		v.setTextViewText(R.id.sub, subText)
 		v.setTextColor(R.id.sub, p.ink2)

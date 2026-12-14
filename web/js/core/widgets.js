@@ -174,7 +174,7 @@ function notesFor(lines, alerts) {
 }
 
 const last = new Map();
-const EVERY = { timetable: 600, route: 120, alerts: 300, favorites: 60, next: 60, departures: 60, nearby: 60 };
+const EVERY = { timetable: 120, route: 120, alerts: 300, favorites: 60, next: 60, departures: 60, nearby: 60 };
 
 async function build(w, force) {
 	const s = store.Get('settings');
@@ -256,7 +256,7 @@ async function timetableHours(stop, cfg) {
 			if (cfg.Platform && x.Stop?.Id !== cfg.Platform) continue;
 			if (cfg.Head && x.Headsign !== cfg.Head) continue;
 			const day = Number(new Date(x.Time * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', '')) === today ? 0 : 1;
-			if (day === 1 && d === 0 && x.Time < nowSec()) continue;
+			if (x.Time < nowSec() - 60) continue;
 			const [h, m] = hourOf(x.Time);
 			const k = `${day}|${h}`;
 			if (!out.has(k)) out.set(k, { H: h, D: day, list: [] });
