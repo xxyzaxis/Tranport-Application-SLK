@@ -287,8 +287,15 @@ const FONTS = {
 	versatiles: { Regular: ['noto_sans_regular'], Bold: ['noto_sans_bold'], Buildings: 'buildings' },
 };
 
+// The style actually shown: "auto" is the colorful map, in its dark version when the app is dark.
+function effectiveStyle() {
+	if (prefs.Style === 'auto' || !MAP_STYLES.includes(prefs.Style)) return isDark() ? 'colorful_dark' : 'colorful';
+	return prefs.Style;
+}
+
 function family() {
-	return EXTRA_STYLES[prefs.Style]?.Family ?? 'openfreemap';
+	if (currentStyle && (currentStyle === styleUrls.Light || currentStyle === styleUrls.Dark)) return 'openfreemap';
+	return EXTRA_STYLES[effectiveStyle()]?.Family ?? 'openfreemap';
 }
 let prefs = { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, StopSize: 'normal', FavStars: true, Platforms: true, Routes: true };
 
@@ -323,14 +330,16 @@ function applyLayerPrefs() {
 }
 
 function styleUrl() {
-	if (prefs.Style === 'auto' || !MAP_STYLES.includes(prefs.Style)) return isDark() ? styleUrls.Dark : styleUrls.Light;
-	if (EXTRA_STYLES[prefs.Style]) return EXTRA_STYLES[prefs.Style].Url;
-	return STYLE_BASE + prefs.Style;
+	const s = effectiveStyle();
+	if (EXTRA_STYLES[s]) return EXTRA_STYLES[s].Url;
+	return STYLE_BASE + s;
 }
 
 function mapDark() {
-	if (EXTRA_STYLES[prefs.Style]) return !!EXTRA_STYLES[prefs.Style].Dark;
-	return prefs.Style === 'auto' || !MAP_STYLES.includes(prefs.Style) ? isDark() : prefs.Style === 'dark' || prefs.Style === 'fiord';
+	if (currentStyle && (currentStyle === styleUrls.Light || currentStyle === styleUrls.Dark)) return currentStyle === styleUrls.Dark;
+	const s = effectiveStyle();
+	if (EXTRA_STYLES[s]) return !!EXTRA_STYLES[s].Dark;
+	return s === 'dark' || s === 'fiord';
 }
 
 export function setMapPrefs(p) {
@@ -763,7 +772,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			});
 			loadGlyphs().then(() => push());
 			map.on('error', (e) => {
-				if (String(e?.error?.message ?? '').includes('style') && currentStyle !== styleUrls.Light) map.setStyle(currentStyle = styleUrls.Light);
+				if (String(e?.error?.message ?? '').includes('style') && currentStyle !== styleUrls.Light && currentStyle !== styleUrls.Dark) map.setStyle(currentStyle = isDark() ? styleUrls.Dark : styleUrls.Light);
 			});
 			let moveTimer = 0;
 			let userMove = false;
@@ -990,7 +999,10 @@ export function fit(points, maxZoom = 15) {
 	map.fitBounds([[w, s], [e, n]], { padding: 50, maxZoom, duration: reducedMotion() ? 0 : 600 });
 }
 
-const located = (x) => Number.isFinite(x?.Lat) && Number.isFinite(x?.Lon) && !(x.Lat === 0 && x.Lon === 0);
+// A real position: stops some operators publish without one come as 0,0 (or were -1,-1), which is off Africa.
+const located = (x) => Number.isFinite(x?.Lat) && Number.isFinite(x?.Lon) && !(x.Lat === 0 && x.Lon === 0) && Math.abs(x.Lat) > 1;
+const realPoint = (p) => Array.isArray(p) && located({ Lat: p[0], Lon: p[1] });
+const cleanShape = (shape) => (shape ?? []).filter(realPoint);
 
 export function setStops(list) {
 	data.stops = list.filter(located);
@@ -998,7 +1010,7 @@ export function setStops(list) {
 }
 
 export function setAlerts(list) {
-	data.alerts = list;
+	data.alerts = list.filter(located);
 	push();
 }
 
@@ -1060,14 +1072,14 @@ function bandFeatures(lines) {
 }
 
 export function setLines(list) {
-	data.lines = list.filter((l) => l.Shape?.length > 1).sort((a, b) => (a.K ?? 0) - (b.K ?? 0));
+	data.lines = list.map((l) => ({ ...l, Shape: cleanShape(l.Shape) })).filter((l) => l.Shape.length > 1).sort((a, b) => (a.K ?? 0) - (b.K ?? 0));
 	data.linesFc = bandFeatures(data.lines);
 	push();
 }
 
 export function setRoute(route, stops = []) {
-	data.route = route;
-	data.routeStops = stops;
+	data.route = route ? { ...route, Shape: cleanShape(route.Shape), At: realPoint(route.At) ? route.At : null } : route;
+	data.routeStops = stops.filter(located);
 	push();
 }
 
@@ -1080,7 +1092,7 @@ export function setVehicles(list) {
 	cancelAnimationFrame(anim);
 	if (prefs.LateMin > 0 && list.some((v) => v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60)) setTimeout(pingLate, 50);
 	const prev = new Map(data.vehicles.map((v) => [v.Key, v]));
-	const next = list.map((v) => ({ ...v }));
+	const next = list.filter(located).map((v) => ({ ...v }));
 	const reduce = reducedMotion();
 	const moving = !reduce && next.length <= 400 && document.visibilityState === 'visible' ? next.filter((v) => {
 		const p = prev.get(v.Key);
@@ -1114,7 +1126,7 @@ let selAnim = 0;
 export function setSelected(v) {
 	cancelAnimationFrame(selAnim);
 	const prev = data.selected;
-	if (!v) {
+	if (!v || !located(v)) {
 		data.selected = null;
 		push();
 		return;
@@ -1173,7 +1185,7 @@ const pins = {};
 
 export function setPin(kind, p) {
 	if (!lib || !map) return;
-	if (!p) {
+	if (!located(p)) {
 		pins[kind]?.remove();
 		delete pins[kind];
 		return;

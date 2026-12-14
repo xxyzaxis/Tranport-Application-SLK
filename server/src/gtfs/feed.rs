@@ -170,6 +170,7 @@ impl GtfsFeed {
 		let mut shape_ids = HashMap::new();
 		f.parse_trips(&files["trips.txt"], &mut service_ids, &mut shape_ids);
 		f.parse_stop_times(&files["stop_times.txt"]);
+		f.place_unlocated();
 		if let Some(b) = files.get("shapes.txt") {
 			f.parse_shapes(b, &shape_ids);
 		}
@@ -247,6 +248,225 @@ impl GtfsFeed {
 			self.stop_lat[i] = la;
 			self.stop_lon[i] = lo;
 		}
+	}
+
+	/// Some operators geocode a stop to a same-named village elsewhere, so a bus would have to cover
+	/// tens of kilometres in a minute or two to reach it. A stop that is unreachable like that from
+	/// its neighbours on most of its trips loses its position, and place_unlocated places it again.
+	fn drop_misplaced(&mut self) {
+		for i in self.unreachable() {
+			self.stop_lat[i] = 0.0;
+			self.stop_lon[i] = 0.0;
+		}
+	}
+
+	/// Stops that a bus could not reach from their neighbours (over 150 km/h for more than 5 km)
+	/// on most of their trips.
+	fn unreachable(&self) -> Vec<usize> {
+		let n = self.stop_ids.len();
+		let km = |a: usize, b: usize| {
+			let dlat = self.stop_lat[a] - self.stop_lat[b];
+			let dlon = (self.stop_lon[a] - self.stop_lon[b]) * self.stop_lat[a].to_radians().cos();
+			(dlat * dlat + dlon * dlon).sqrt() * 111.2
+		};
+		let mut legs = vec![(0u32, 0u32); n];
+		let mut bad_legs: Vec<(usize, usize)> = vec![];
+		for ti in 0..self.trip_start.len() {
+			let (a, b) = (self.trip_start[ti] as usize, self.trip_end[ti] as usize);
+			let mut prev: Option<usize> = None;
+			for k in a..b {
+				let s1 = self.st_stop[k] as usize;
+				if !self.located(s1) {
+					continue;
+				}
+				let Some(p) = prev.replace(k) else { continue };
+				let s0 = self.st_stop[p] as usize;
+				if s0 == s1 {
+					continue;
+				}
+				let d = km(s0, s1);
+				let hours = ((self.st_arr[k] - self.st_dep[p]).max(60)) as f64 / 3600.0;
+				let bad = d > 5.0 && d / hours > 150.0;
+				if bad {
+					bad_legs.push((s0, s1));
+				}
+				for s in [s0, s1] {
+					legs[s].0 += 1;
+					legs[s].1 += bad as u32;
+				}
+			}
+		}
+		let mut out: Vec<usize> = (0..n).filter(|&i| legs[i].1 > 0 && legs[i].1 * 10 >= legs[i].0 * 6).collect();
+		// Neither end of an impossible leg stands out: the one far from the town its name starts
+		// with is the wrong one.
+		let off_town = |i: usize| {
+			super::places::locate(&self.stop_names[i], Some((self.stop_lat[i], self.stop_lon[i])))
+				.map(|p| ((p.0 - self.stop_lat[i]).powi(2) + ((p.1 - self.stop_lon[i]) * p.0.to_radians().cos()).powi(2)).sqrt() * 111.2)
+		};
+		for (a, b) in bad_legs {
+			if out.contains(&a) || out.contains(&b) {
+				continue;
+			}
+			match (off_town(a), off_town(b)) {
+				(Some(x), Some(y)) if x > 15.0 && y < 15.0 => out.push(a),
+				(Some(x), Some(y)) if y > 15.0 && x < 15.0 => out.push(b),
+				_ => {}
+			}
+		}
+		out
+	}
+
+	/// After placing, a stop that is still unreachable from its neighbours (a village name that
+	/// exists twice, with the operator's position at the wrong one) moves to the municipality of
+	/// its name next to its route, or else between its neighbours.
+	fn repair_unreachable(&mut self) {
+		let bad = self.unreachable();
+		if bad.is_empty() {
+			return;
+		}
+		let flagged: std::collections::HashSet<usize> = bad.iter().copied().collect();
+		let mut hint: HashMap<usize, (f64, f64, u32)> = HashMap::new();
+		for ti in 0..self.trip_start.len() {
+			let (a, b) = (self.trip_start[ti] as usize, self.trip_end[ti] as usize);
+			for k in a..b {
+				let s = self.st_stop[k] as usize;
+				if !flagged.contains(&s) {
+					continue;
+				}
+				for j in [k.checked_sub(1).filter(|&j| j >= a), Some(k + 1).filter(|&j| j < b)].into_iter().flatten() {
+					let o = self.st_stop[j] as usize;
+					if o != s && !flagged.contains(&o) && self.located(o) {
+						let e = hint.entry(s).or_insert((0.0, 0.0, 0));
+						e.0 += self.stop_lat[o];
+						e.1 += self.stop_lon[o];
+						e.2 += 1;
+					}
+				}
+			}
+		}
+		for i in bad {
+			let Some(&(la, lo, c)) = hint.get(&i) else { continue };
+			let h = (la / c as f64, lo / c as f64);
+			let near = super::places::locate(&self.stop_names[i], Some(h)).filter(|p| ((p.0 - h.0).powi(2) + ((p.1 - h.1) * h.0.to_radians().cos()).powi(2)).sqrt() * 111.2 < 25.0);
+			let p = near.unwrap_or(h);
+			self.stop_lat[i] = p.0;
+			self.stop_lon[i] = p.1;
+		}
+	}
+
+	/// Some operators publish stops without a position (0,0 or -1,-1, which would put them off the
+	/// coast of Africa). Place them from the timetable itself, best source first:
+	/// 1. between the located stops before and after them on each trip, by travel time;
+	/// 2. at the middle of the located stops of the same town ("Town,Part,Stop" names);
+	/// 3. at the centre of the municipality its name starts with (places_sk.tsv);
+	/// 4. a parent station at the middle of its platforms.
+	/// Stops that none of these can place keep 0,0 and are left off the map.
+	fn place_unlocated(&mut self) {
+		let n = self.stop_ids.len();
+		self.drop_misplaced();
+		let real: Vec<bool> = (0..n).map(|i| self.located(i)).collect();
+		if real.iter().all(|&r| r) {
+			return;
+		}
+		let mut sum = vec![(0.0f64, 0.0f64, 0u32); n];
+		for ti in 0..self.trip_start.len() {
+			let (a, b) = (self.trip_start[ti] as usize, self.trip_end[ti] as usize);
+			let mut last: Option<usize> = None;
+			for k in a..b {
+				let s = self.st_stop[k] as usize;
+				if !real[s] {
+					continue;
+				}
+				if let Some(l) = last {
+					if k - l > 1 {
+						let (s0, s1) = (self.st_stop[l] as usize, s);
+						let (t0, t1) = (self.st_dep[l].max(0) as f64, self.st_arr[k].max(0) as f64);
+						for j in l + 1..k {
+							let tj = self.st_arr[j] as f64;
+							let f = if t1 > t0 && tj >= t0 && tj <= t1 { (tj - t0) / (t1 - t0) } else { (j - l) as f64 / (k - l) as f64 };
+							let e = &mut sum[self.st_stop[j] as usize];
+							e.0 += self.stop_lat[s0] + (self.stop_lat[s1] - self.stop_lat[s0]) * f;
+							e.1 += self.stop_lon[s0] + (self.stop_lon[s1] - self.stop_lon[s0]) * f;
+							e.2 += 1;
+						}
+					}
+				}
+				last = Some(k);
+			}
+		}
+		let mut hint = vec![(0.0f64, 0.0f64, 0u32); n];
+		for ti in 0..self.trip_start.len() {
+			let (a, b) = (self.trip_start[ti] as usize, self.trip_end[ti] as usize);
+			for k in a..b {
+				let s = self.st_stop[k] as usize;
+				if real[s] {
+					continue;
+				}
+				let before = (a..k).rev().map(|j| self.st_stop[j] as usize).find(|&o| real[o]);
+				let after = (k + 1..b).map(|j| self.st_stop[j] as usize).find(|&o| real[o]);
+				for o in [before, after].into_iter().flatten() {
+					hint[s].0 += self.stop_lat[o];
+					hint[s].1 += self.stop_lon[o];
+					hint[s].2 += 1;
+				}
+			}
+		}
+		let near_of = |i: usize| (hint[i].2 > 0).then(|| (hint[i].0 / hint[i].2 as f64, hint[i].1 / hint[i].2 as f64));
+		let far = |p: (f64, f64), q: Option<(f64, f64)>| q.is_some_and(|q| ((p.0 - q.0).powi(2) + ((p.1 - q.1) * p.0.to_radians().cos()).powi(2)).sqrt() * 111.2 > 30.0);
+		for i in 0..n {
+			if !real[i] && sum[i].2 > 0 {
+				self.stop_lat[i] = sum[i].0 / sum[i].2 as f64;
+				self.stop_lon[i] = sum[i].1 / sum[i].2 as f64;
+			}
+		}
+		let town = |name: &str| name.split(',').next().map(|t| normalize(t)).filter(|_| name.contains(','));
+		let mut towns: HashMap<String, (f64, f64, u32)> = HashMap::new();
+		for i in 0..n {
+			if real[i] {
+				if let Some(t) = town(&self.stop_names[i]) {
+					let e = towns.entry(t).or_insert((0.0, 0.0, 0));
+					e.0 += self.stop_lat[i];
+					e.1 += self.stop_lon[i];
+					e.2 += 1;
+				}
+			}
+		}
+		for i in 0..n {
+			if self.located(i) {
+				continue;
+			}
+			if let Some((la, lo, c)) = town(&self.stop_names[i]).and_then(|t| towns.get(&t).copied()) {
+				let p = (la / c as f64, lo / c as f64);
+				if !far(p, near_of(i)) {
+					self.stop_lat[i] = p.0;
+					self.stop_lon[i] = p.1;
+				}
+			}
+		}
+		let placed: Vec<usize> = (0..n).filter(|&i| self.located(i)).collect();
+		let centre = (!placed.is_empty()).then(|| (placed.iter().map(|&i| self.stop_lat[i]).sum::<f64>() / placed.len() as f64, placed.iter().map(|&i| self.stop_lon[i]).sum::<f64>() / placed.len() as f64));
+		for i in 0..n {
+			if self.located(i) || self.stop_children.contains_key(&(i as u32)) {
+				continue;
+			}
+			if let Some((la, lo)) = super::places::locate(&self.stop_names[i], near_of(i).or(centre)) {
+				self.stop_lat[i] = la;
+				self.stop_lon[i] = lo;
+			}
+		}
+		for i in 0..n {
+			if self.located(i) {
+				continue;
+			}
+			if let Some(kids) = self.stop_children.get(&(i as u32)) {
+				let placed: Vec<usize> = kids.iter().map(|&k| k as usize).filter(|&k| self.located(k)).collect();
+				if !placed.is_empty() {
+					self.stop_lat[i] = placed.iter().map(|&k| self.stop_lat[k]).sum::<f64>() / placed.len() as f64;
+					self.stop_lon[i] = placed.iter().map(|&k| self.stop_lon[k]).sum::<f64>() / placed.len() as f64;
+				}
+			}
+		}
+		self.repair_unreachable();
 	}
 
 	fn parse_routes(&mut self, b: &[u8]) {

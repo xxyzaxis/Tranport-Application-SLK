@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.9.3
+
+### Improved
+- The colorful map is now the default, in its dark version when the app is dark. If you chose another map style, it stays.
+
+### Fixed
+- Stops are no longer shown off the coast of Africa. About 3,100 regional bus stops are published by their operators without a position. The app now places each one between the stops before and after it on its routes, or else in its town or village.
+- Stops that an operator placed at a same-named village in another part of Slovakia (for example Abrahámovce near Kežmarok instead of near Bardejov) are moved back next to their route.
+- A stop, vehicle, route or pin without a real position is never drawn on the map.
+
 ## v2.9.2
 
 ### Improved
