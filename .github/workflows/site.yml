@@ -16,6 +16,8 @@ concurrency:
 jobs:
   site:
     runs-on: ubuntu-latest
+    env:
+      HAS_CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,3 +51,12 @@ jobs:
           git add .
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Website ${GITHUB_SHA::7}"
           git push -fq "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" site
+      # Publishes the same build to slovaktransit.xyz. Needs the repository secret
+      # CLOUDFLARE_API_TOKEN (a Cloudflare API token from the "Edit Cloudflare Workers" template).
+      - name: Deploy to Cloudflare
+        if: env.HAS_CLOUDFLARE == 'true'
+        working-directory: out
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: fda9786f5a43d1c5e84b3d05f81b6cdd
+        run: npx -y wrangler@4 deploy
