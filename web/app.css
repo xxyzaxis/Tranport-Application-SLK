@@ -425,8 +425,8 @@ button.note:hover{filter:brightness(.98)}
 .vlabel:empty{display:none}
 @media (prefers-reduced-motion:no-preference){.vsel.ping .vping{animation:vping 1.1s ease-out}}
 @keyframes vping{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(2.2)}}
-.varrow{position:absolute;inset:-12px;transform:rotate(var(--h,0deg));transition:transform .8s var(--ease);pointer-events:none}
-.varrow::before{content:"";position:absolute;left:50%;top:0;transform:translateX(-50%);border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:9px solid var(--live);filter:drop-shadow(0 0 1px var(--bg))}
+.varrow{position:absolute;inset:-16.5px;transform:rotate(var(--h,0deg));transition:transform .8s var(--ease);pointer-events:none}
+.varrow::before{content:"";position:absolute;left:50%;top:0;transform:translateX(-50%);border-left:10.5px solid transparent;border-right:10.5px solid transparent;border-bottom:13.5px solid var(--live);filter:drop-shadow(0 0 1px var(--bg))}
 .vsel.est .varrow::before{border-bottom-color:var(--est)}
 .since{font-variant-numeric:tabular-nums}
 

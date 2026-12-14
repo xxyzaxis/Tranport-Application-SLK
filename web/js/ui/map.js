@@ -62,19 +62,22 @@ function vehicleImage(id) {
 	return g.getImageData(0, 0, 72, 72);
 }
 
-function arrowImage() {
+function arrowImage(k = 1) {
+	const size = Math.ceil((50 + 18 * (k - 1) + 6) * 2);
 	const c = document.createElement('canvas');
-	c.width = c.height = 112;
+	c.width = c.height = size;
+	const m = size / 2;
+	const base = m - 32;
 	const g = c.getContext('2d');
 	g.beginPath();
-	g.moveTo(56, 6);
-	g.lineTo(71, 24);
-	g.lineTo(56, 18);
-	g.lineTo(41, 24);
+	g.moveTo(m, base - 18 * k);
+	g.lineTo(m + 15 * k, base);
+	g.lineTo(m, base - 6 * k);
+	g.lineTo(m - 15 * k, base);
 	g.closePath();
 	g.fillStyle = '#000';
 	g.fill();
-	return g.getImageData(0, 0, 112, 112);
+	return g.getImageData(0, 0, size, size);
 }
 
 const PALETTE = { bus: '#0a84ff', trolleybus: '#00a99d', tram: '#e5332a', train: '#ff8a00', metro: '#af52de', ferry: '#30b0c7', cable: '#a2845e' };
@@ -354,20 +357,71 @@ export function setMapPrefs(p) {
 	push();
 }
 
-let pingAnim = 0;
+const LATE_CYCLE = 2000;
+const FADE = 450;
+const fadeIn = new Map();
+let ghosts = [];
+let lateLoop = 0;
+let lateDrawn = 0;
 
-function pingLate() {
-	cancelAnimationFrame(pingAnim);
-	if (!map?.getLayer('vehicle-late-ping') || reducedMotion()) return;
-	const start = performance.now();
-	const step = (now) => {
-		const k = Math.min(1, (now - start) / 1300);
-		if (!map.getLayer('vehicle-late-ping')) return;
-		map.setPaintProperty('vehicle-late-ping', 'circle-radius', 17 + 22 * k);
-		map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', .85 * (1 - k));
-		if (k < 1) pingAnim = requestAnimationFrame(step);
-	};
-	pingAnim = requestAnimationFrame(step);
+function isLate(v) {
+	return prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60;
+}
+
+function lateRadius(f) {
+	return ['interpolate', ['linear'], ['zoom'], 10, 13 * f, 14, 19 * f, 17, 21 * f];
+}
+
+function lateStatic() {
+	if (!map?.getLayer('vehicle-late-ping')) return;
+	map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', 0);
+	map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(1));
+	map.setPaintProperty('vehicle-late', 'circle-opacity', ['*', .14, ['get', 'fade']]);
+	map.setPaintProperty('vehicle-late', 'circle-stroke-opacity', ['get', 'fade']);
+}
+
+function lateStep(t) {
+	lateLoop = 0;
+	if (!map?.getLayer('vehicle-late-ping')) return;
+	if (t - lateDrawn >= 33) {
+		lateDrawn = t;
+		const k = (t % LATE_CYCLE) / LATE_CYCLE;
+		const out = 1 - (1 - k) ** 2;
+		const a = Math.min(1, k / .3);
+		const grow = a * a * (3 - 2 * a);
+		map.setPaintProperty('vehicle-late-ping', 'circle-radius', lateRadius(1 + 1.1 * out));
+		map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', ['*', .85 * (1 - k), ['get', 'fade']]);
+		map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(.55 + .45 * grow));
+		map.setPaintProperty('vehicle-late', 'circle-opacity', ['*', .14 * grow, ['get', 'fade']]);
+		map.setPaintProperty('vehicle-late', 'circle-stroke-opacity', ['*', grow, ['get', 'fade']]);
+	}
+	lateLoop = requestAnimationFrame(lateStep);
+}
+
+function syncLate() {
+	const want = !!map?.getLayer('vehicle-late-ping') && !reducedMotion() && document.visibilityState === 'visible' && data.vehicles.some(isLate);
+	if (want && !lateLoop) lateLoop = requestAnimationFrame(lateStep);
+	if (!want && lateLoop) {
+		cancelAnimationFrame(lateLoop);
+		lateLoop = 0;
+		lateStatic();
+	}
+}
+
+document.addEventListener('visibilitychange', () => syncLate());
+
+function smooth(k) {
+	return k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
+}
+
+function fadeOf(key, now) {
+	const s = fadeIn.get(key);
+	if (s === undefined) return 1;
+	if (now - s >= FADE) {
+		fadeIn.delete(key);
+		return 1;
+	}
+	return smooth((now - s) / FADE);
 }
 
 function fc(features) {
@@ -377,12 +431,19 @@ function fc(features) {
 function vehicleFeatures(list) {
 	const s = data.selected;
 	const near = (v) => s && v.Label === s.Label && Math.abs(v.Lat - s.Lat) < .004 && Math.abs(v.Lon - s.Lon) * Math.cos(s.Lat * Math.PI / 180) < .004;
-	return fc(list.filter((v) => !s || (v.Key !== s.Key && !near(v))).map((v) => ({
+	const now = performance.now();
+	ghosts = ghosts.filter((g) => now - g.start < FADE);
+	const feature = (v, fade) => ({
 		type: 'Feature',
 		id: v.Key,
 		geometry: { type: 'Point', coordinates: [v.Lon, v.Lat] },
-		properties: { id: v.Id, mode: MODES.includes(v.Mode) ? v.Mode : 'bus', color: v.Color || PALETTE.bus, label: v.Label || '', live: v.Kind === 'live' ? 1 : 0, late: prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60 ? 1 : 0, head: v.Headsign || '', delay: v.Delay ?? '', next: v.NextStop || '', vno: v.VehicleNo || '', heading: Number.isFinite(v.Heading) ? v.Heading : -1 },
-	})));
+		properties: { id: v.Id, mode: MODES.includes(v.Mode) ? v.Mode : 'bus', color: v.Color || PALETTE.bus, label: v.Label || '', live: v.Kind === 'live' ? 1 : 0, late: isLate(v) ? 1 : 0, head: v.Headsign || '', delay: v.Delay ?? '', next: v.NextStop || '', vno: v.VehicleNo || '', heading: Number.isFinite(v.Heading) ? v.Heading : -1, fade },
+	});
+	const shown = (v) => !s || (v.Key !== s.Key && !near(v));
+	return fc([
+		...list.filter(shown).map((v) => feature(v, fadeOf(v.Key, now))),
+		...ghosts.filter((g) => shown(g.v)).map((g) => feature(g.v, 1 - smooth((now - g.start) / FADE))),
+	]);
 }
 
 function routeFeatures(route) {
@@ -498,6 +559,8 @@ function addLayers() {
 	}, paint: { 'text-color': '#ff9f0a', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.6 } });
 	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': acc, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
 	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 10, paint: {
+		'circle-opacity': ['get', 'fade'],
+		'circle-stroke-opacity': ['get', 'fade'],
 		'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 3, 11, 5],
 		'circle-color': ['case', ['==', ['get', 'live'], 1], ['get', 'color'], bg],
 		'circle-stroke-color': ['case', ['==', ['get', 'late'], 1], bad, ['==', ['get', 'live'], 1], bg, ['get', 'color']],
@@ -505,16 +568,16 @@ function addLayers() {
 	} });
 	const lateFilter = ['==', ['get', 'late'], 1];
 	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0 } });
-	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 13, 14, 19, 17, 21], 'circle-color': bad, 'circle-opacity': .14, 'circle-stroke-color': bad, 'circle-stroke-width': 3 } });
-	if (!map.hasImage('v-arrow')) map.addImage('v-arrow', arrowImage(), { pixelRatio: 2, sdf: true });
+	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': ['get', 'fade'] } });
+	if (!map.hasImage('veh-arrow')) map.addImage('veh-arrow', arrowImage(1.5), { pixelRatio: 2, sdf: true });
 	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
-		'icon-image': 'v-arrow',
+		'icon-image': 'veh-arrow',
 		'icon-rotate': ['get', 'heading'],
 		'icon-rotation-alignment': 'map',
 		'icon-size': ['interpolate', ['linear'], ['zoom'], ...vs],
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
-	}, paint: { 'icon-color': ['get', 'color'], 'icon-halo-color': bg, 'icon-halo-width': 1.2 } });
+	}, paint: { 'icon-color': ['get', 'color'], 'icon-halo-color': bg, 'icon-halo-width': 1.2, 'icon-opacity': ['get', 'fade'] } });
 	map.addLayer({ id: 'vehicles', type: 'symbol', source: 'vehicles', minzoom: 10, layout: {
 		'icon-image': ['concat', 'v|', ['get', 'mode'], '|', ['case', ['==', ['get', 'live'], 1], 'l', 'e'], '|', dark ? 'd' : 'l', '|', ['get', 'color']],
 		'icon-size': ['interpolate', ['linear'], ['zoom'], ...vs],
@@ -526,8 +589,10 @@ function addLayers() {
 		'text-offset': [1.5, 0],
 		'text-size': 14,
 		'text-optional': true,
-	}, paint: { 'text-color': ['get', 'color'], 'text-halo-color': bg, 'text-halo-width': 2 } });
+	}, paint: { 'text-color': ['get', 'color'], 'text-halo-color': bg, 'text-halo-width': 2, 'icon-opacity': ['get', 'fade'], 'text-opacity': ['get', 'fade'] } });
 	addModeImages(dark);
+	cancelAnimationFrame(lateLoop);
+	lateLoop = 0;
 	applyLayerPrefs();
 	push();
 }
@@ -735,6 +800,7 @@ function ping() {
 
 function push() {
 	syncMarker();
+	syncLate();
 	if (!map?.getSource('vehicles') || !map.getSource('route-stops')) return;
 	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
 	map.getSource('stops').setData(fc(snapStops(data.stops).map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } }))));
@@ -1090,21 +1156,35 @@ export function setMe(p) {
 
 export function setVehicles(list) {
 	cancelAnimationFrame(anim);
-	if (prefs.LateMin > 0 && list.some((v) => v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60)) setTimeout(pingLate, 50);
 	const prev = new Map(data.vehicles.map((v) => [v.Key, v]));
 	const next = list.filter(located).map((v) => ({ ...v }));
 	const reduce = reducedMotion();
+	const start = performance.now();
+	if (!reduce && document.visibilityState === 'visible' && next.length <= 1500) {
+		const keys = new Set(next.map((v) => v.Key));
+		for (const v of next) if (!prev.has(v.Key)) fadeIn.set(v.Key, start);
+		ghosts = ghosts.filter((g) => !keys.has(g.v.Key));
+		for (const p of prev.values()) if (!keys.has(p.Key)) ghosts.push({ v: p, start });
+	} else {
+		fadeIn.clear();
+		ghosts = [];
+	}
 	const moving = !reduce && next.length <= 400 && document.visibilityState === 'visible' ? next.filter((v) => {
 		const p = prev.get(v.Key);
 		return v.Kind === 'live' && p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02;
 	}) : [];
-	if (!moving.length) {
+	if (!moving.length && !fadeIn.size && !ghosts.length) {
 		data.vehicles = next;
 		push();
 		return;
 	}
 	const from = new Map(moving.map((v) => [v.Key, [prev.get(v.Key).Lat, prev.get(v.Key).Lon, v.Lat, v.Lon]]));
-	const start = performance.now();
+	for (const v of next) {
+		const f = from.get(v.Key);
+		if (f) [v.Lat, v.Lon] = [f[0], f[1]];
+	}
+	data.vehicles = next;
+	push();
 	const step = (now) => {
 		const k = Math.min(1, (now - start) / 1200);
 		const e = 1 - (1 - k) ** 3;
@@ -1116,7 +1196,8 @@ export function setVehicles(list) {
 		}
 		data.vehicles = next;
 		if (map?.getSource('vehicles')) map.getSource('vehicles').setData(vehicleFeatures(next));
-		if (k < 1) anim = requestAnimationFrame(step);
+		for (const [key, s] of fadeIn) if (now - s >= FADE) fadeIn.delete(key);
+		if ((from.size && k < 1) || fadeIn.size || ghosts.length) anim = requestAnimationFrame(step);
 	};
 	anim = requestAnimationFrame(step);
 }
@@ -1158,6 +1239,8 @@ export function setSelected(v) {
 export function clearLayers() {
 	cancelAnimationFrame(anim);
 	cancelAnimationFrame(selAnim);
+	fadeIn.clear();
+	ghosts = [];
 	data.vehicles = [];
 	data.stops = [];
 	data.route = null;

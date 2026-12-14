@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.0.1
+
+- Map: buses, trolleybuses and trains fade in when they appear and fade out when they leave instead of popping in and out.
+- Map: the direction arrow next to vehicles is 1.5 times bigger.
+- Map: delayed vehicles pulse continuously: every 2 seconds the red ring moves outward and fades while a new ring grows in its place.
+
 ## v3.0.0
 
 Spoje 3.0 brings together everything since 2.9: exact arrival times, checked timetables, new widgets and a lighter app.
