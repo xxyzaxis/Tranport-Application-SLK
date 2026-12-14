@@ -1,6 +1,7 @@
 import { t } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
 import { iconPath } from '../core/dom.js';
+import { observe, place, predicted } from '../core/predict.js';
 
 function token(name, fallback) {
 	const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -410,7 +411,47 @@ function syncLate() {
 	}
 }
 
-document.addEventListener('visibilitychange', () => syncLate());
+document.addEventListener('visibilitychange', () => {
+	syncLate();
+	startMotion();
+});
+
+let motionFrame = 0;
+let motionDrawn = 0;
+
+function motionStep(now) {
+	motionFrame = 0;
+	if (!map || document.visibilityState !== 'visible') return;
+	const z = map.getZoom();
+	const gap = reducedMotion() ? 1000 : z < 12 ? 1000 : z < 14 ? 250 : z < 16 ? 90 : 45;
+	if (now - motionDrawn >= gap) {
+		motionDrawn = now;
+		const t = Date.now();
+		let any = false;
+		for (const v of data.vehicles) {
+			const q = place(v.Key, t);
+			if (!q) continue;
+			any = true;
+			v.Lat = q.Lat;
+			v.Lon = q.Lon;
+			v.Heading = q.Heading;
+		}
+		const sel = data.selected;
+		const q = sel ? place(sel.Key, t) : null;
+		if (q) {
+			any = true;
+			Object.assign(sel, q);
+			syncMarker();
+		}
+		if (!any) return;
+		if (map.getSource('vehicles')) map.getSource('vehicles').setData(vehicleFeatures(data.vehicles));
+	}
+	motionFrame = requestAnimationFrame(motionStep);
+}
+
+function startMotion() {
+	if (!motionFrame && map && document.visibilityState === 'visible') motionFrame = requestAnimationFrame(motionStep);
+}
 
 function smooth(k) {
 	return k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k);
@@ -1259,8 +1300,15 @@ export function setVehicles(list) {
 	cancelAnimationFrame(anim);
 	const prev = new Map(data.vehicles.map((v) => [v.Key, v]));
 	const next = list.filter(located).map((v) => ({ ...v }));
+	const now = Date.now();
+	for (const v of next) {
+		observe(v);
+		const q = place(v.Key, now);
+		if (q) Object.assign(v, q);
+	}
 	const reduce = reducedMotion();
 	const start = performance.now();
+	startMotion();
 	if (!reduce && document.visibilityState === 'visible' && next.length <= 1500) {
 		const keys = new Set(next.map((v) => v.Key));
 		for (const v of next) if (!prev.has(v.Key)) fadeIn.set(v.Key, start);
@@ -1272,7 +1320,7 @@ export function setVehicles(list) {
 	}
 	const moving = !reduce && next.length <= 400 && document.visibilityState === 'visible' ? next.filter((v) => {
 		const p = prev.get(v.Key);
-		return v.Kind === 'live' && p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02;
+		return v.Kind === 'live' && !predicted(v.Key) && p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02;
 	}) : [];
 	if (!moving.length && !fadeIn.size && !ghosts.length) {
 		data.vehicles = next;
@@ -1315,6 +1363,15 @@ export function setSelected(v) {
 	}
 	const same = prev && prev.Key === v.Key;
 	const updated = !same || prev.Ts !== v.Ts;
+	observe(v);
+	const q = place(v.Key);
+	if (q) {
+		data.selected = { ...v, ...q };
+		push();
+		if (updated) ping();
+		startMotion();
+		return;
+	}
 	const jump = !same || reducedMotion() || Math.abs(prev.Lat - v.Lat) + Math.abs(prev.Lon - v.Lon) > .02;
 	if (jump) {
 		data.selected = { ...v };

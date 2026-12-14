@@ -13,6 +13,7 @@ import { track, motion, compass } from '../core/motion.js';
 import { haptic } from '../core/haptic.js';
 import { stopTimes } from '../core/arrival.js';
 import { onClock } from '../core/clock.js';
+import { seedTrip } from '../core/predict.js';
 
 function freshStops(stops) {
 	const now = nowSec();
@@ -207,7 +208,8 @@ export function mount(el, args, ctx) {
 		} : null;
 		if (v?.Kind === 'live' && lastTs && (v.Ts ?? data.Time) !== lastTs) haptic('tick');
 		lastTs = v?.Kind === 'live' ? v.Ts ?? data.Time : null;
-		setSelected(v ? { Key: `${prov}|${ref}`, Lat: v.Lat, Lon: v.Lon, Kind: v.Kind, Mode: tr.Line.Mode, Label: tr.Line.Name, Ts: v.Ts ?? data.Time, Heading: heading, Card: card } : null);
+		if (v?.Kind === 'live') seedTrip(prov, ref, tr);
+		setSelected(v ? { Key: `${prov}|${ref}`, Provider: prov, Trip: ref, Lat: v.Lat, Lon: v.Lon, Kind: v.Kind, Mode: tr.Line.Mode, Label: tr.Line.Name, Ts: v.Ts ?? data.Time, Delay: v.Delay, StopSeq: v.StopSeq, Heading: heading, Card: card } : null);
 		if (!fitted) {
 			fitted = true;
 			whenMap().then(() => (v ? focus(v.Lat, v.Lon, 14) : fit(tr.Shape?.length ? tr.Shape : tr.Stops.map((s) => [s.Lat, s.Lon]), 15)));

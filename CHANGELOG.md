@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.1.0
+
+- Map: live vehicles now move continuously between GPS updates. Each one follows its own route shape at a speed blended from its recent movement, the speed it needs to reach the next stop at its current delay, and a speed map learned from real buses on each street. It pauses at stops, holds when it is standing, and never runs more than 45 seconds past its last real position. Every new GPS fix pulls it to the real position with a short glide.
+- Measured on 20 minutes of real Žilina data: the drawn position is about twice as close to the real one as the last known position (median 23 m vs 47 m after 12 s, 34 m vs 99 m after 24 s).
+- API: `/api/trips/<provider>/<trip>?static=1` returns the trip shape and timetable without touching realtime sources.
+
 ## v3.0.5
 
 - Map: vehicle direction arrows are 1.5 times bigger again.

@@ -1186,13 +1186,17 @@ impl Provider {
 	}
 
 	pub async fn trip(self: &Arc<Self>, r: &str) -> Result<Option<TripDto>, String> {
+		self.trip_with(r, true).await
+	}
+
+	pub async fn trip_with(self: &Arc<Self>, r: &str, with_rt: bool) -> Result<Option<TripDto>, String> {
 		let f = self.ensure().await?;
 		let Some((ti, date)) = self.parse_trip_ref(&f, r) else { return Ok(None) };
-		let rt = self.trip_updates().await;
-		let vp = self.vehicle_positions().await;
+		let rt = if with_rt { self.trip_updates().await } else { None };
+		let vp = if with_rt { self.vehicle_positions().await } else { None };
 		let base = service_day_start(date, f.tz);
 		let t = ti as usize;
-		if self.mybus_base().is_some() {
+		if with_rt && self.mybus_base().is_some() {
 			let key = format!("{}@{date}", f.trip_ids[t]);
 			let label = rt.as_ref().and_then(|r| r.map.get(&key)).and_then(|tu| tu.vehicle.as_ref()).and_then(|v| v.label.clone().or_else(|| v.id.clone()));
 			if let Some(label) = label {
@@ -1226,6 +1230,7 @@ impl Provider {
 		let live = vp.as_ref().and_then(|v| v.get(&format!("{tid}@{date}")).or_else(|| v.get(tid)));
 		let vehicle = match live {
 			Some(v) if v.lat.is_some_and(|x| x != 0.0) => Some(self.live_vehicle_dto(&f, v, Some(ti), date, rt.as_deref())),
+			_ if !with_rt => None,
 			_ => self.estimate_vehicle(&f, ti, date, base, rt.as_deref(), now()),
 		};
 		let cancelled = !stops.is_empty() && stops.iter().all(|s| s.status == "cancelled");

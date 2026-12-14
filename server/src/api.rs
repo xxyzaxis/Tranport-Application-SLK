@@ -342,9 +342,10 @@ async fn timetable(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	reply(&json!({ "Date": date, "Items": items, "Stops": r.stops, "Errors": r.errors, "Time": now() }))
 }
 
-async fn trip(reg: &Registry, provider: &str, r: &str) -> Result<Reply, ApiError> {
+async fn trip(reg: &Registry, provider: &str, r: &str, q: &Query) -> Result<Reply, ApiError> {
 	let p = reg.get(provider).ok_or_else(|| fail(404, "provider"))?;
-	let t = p.trip(r).await.map_err(internal)?.ok_or_else(|| fail(404, "trip"))?;
+	let live = q.get("static").map(|v| v != "1").unwrap_or(true);
+	let t = p.trip_with(r, live).await.map_err(internal)?.ok_or_else(|| fail(404, "trip"))?;
 	let mut v = serde_json::to_value(&t).unwrap();
 	v["Time"] = json!(now());
 	v["Refresh"] = json!(refresh_hint(&[p.clone()], false).min(refresh_hint(&[p], true)));
@@ -459,7 +460,7 @@ pub async fn handle(reg: &Arc<Registry>, path: &str, q: &Query) -> Result<Reply,
 		["departures"] => departures(reg, q).await,
 		["timetable"] => timetable(reg, q).await,
 		["trips", "search"] => trips_search(reg, q).await,
-		["trips", provider, r] => trip(reg, provider, r).await,
+		["trips", provider, r] => trip(reg, provider, r, q).await,
 		["vehicles"] => vehicles(reg, q).await,
 		["disruptions"] => disruptions(reg, q).await,
 		["lines"] => lines(reg, q).await,
