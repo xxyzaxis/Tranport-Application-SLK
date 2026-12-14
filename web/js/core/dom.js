@@ -102,6 +102,55 @@ export function patch(el, ...children) {
 	return el;
 }
 
+export function motionOk() {
+	return !document.documentElement.classList.contains('reduce-motion') && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+const STATE_ATTRS = ['class', 'aria-checked', 'aria-pressed', 'aria-selected', 'aria-expanded', 'aria-current'];
+
+// Replaces the children of el like patch(), but elements whose state changed (a toggle switched,
+// another option chosen) animate from their old look to the new one instead of jumping. Rows are
+// matched by data-sid, then elements inside a row by position, only when the row has the same shape.
+export function patchSmooth(el, ...children) {
+	if (!motionOk()) return patch(el, ...children);
+	const before = new Map();
+	for (const row of el.querySelectorAll('[data-sid]')) before.set(row.dataset.sid, row);
+	patch(el, ...children);
+	if (!before.size) return el;
+	const flips = [];
+	for (const row of el.querySelectorAll('[data-sid]')) {
+		const old = before.get(row.dataset.sid);
+		if (!old) continue;
+		const a = [old, ...old.querySelectorAll('*')];
+		const b = [row, ...row.querySelectorAll('*')];
+		if (a.length !== b.length) continue;
+		for (let i = 0; i < b.length; i++) {
+			const o = a[i];
+			const n = b[i];
+			if (o.tagName !== n.tagName) break;
+			const attrs = STATE_ATTRS.filter((k) => o.getAttribute(k) !== n.getAttribute(k));
+			const checked = n.tagName === 'INPUT' && o.defaultChecked !== n.checked;
+			if (!attrs.length && !checked) continue;
+			const target = { n, attrs: attrs.map((k) => [k, n.getAttribute(k)]), checked: n.checked };
+			for (const k of attrs) {
+				const v = o.getAttribute(k);
+				if (k === 'class') n.setAttribute('class', String(v ?? '').replace(/\bflash\b/, ''));
+				else if (v === null) n.removeAttribute(k);
+				else n.setAttribute(k, v);
+			}
+			if (checked) n.checked = o.defaultChecked;
+			flips.push(target);
+		}
+	}
+	if (!flips.length) return el;
+	void el.offsetWidth;
+	for (const f of flips) {
+		for (const [k, v] of f.attrs) v === null ? f.n.removeAttribute(k) : f.n.setAttribute(k, v);
+		if (f.n.tagName === 'INPUT') f.n.checked = f.checked;
+	}
+	return el;
+}
+
 let toastTimer = 0;
 
 export function toast(text) {

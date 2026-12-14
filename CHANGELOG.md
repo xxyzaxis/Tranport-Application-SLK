@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.9.1
+
+### Improved
+- Moving between screens is smoother: opened screens slide in from the right, going back slides them away, and switching tabs fades the new tab in. The map and tab bar stay live while this happens.
+- Switches, option buttons and colors in Settings now animate when you change them instead of jumping to the new state.
+- Animations are a little slower and softer throughout the app. "Reduce animations" in Settings, or the system setting, still turns them off.
+
 ## v2.9.0
 
 ### New

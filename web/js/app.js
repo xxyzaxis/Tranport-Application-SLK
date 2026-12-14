@@ -1,4 +1,4 @@
-import { h, icon, patch, toast } from './core/dom.js';
+import { h, icon, patch, toast, motionOk } from './core/dom.js';
 import { t, lang } from './core/i18n.js';
 import { store } from './core/store.js';
 import { loadCatalog, city, getCatalog } from './core/catalog.js';
@@ -39,6 +39,8 @@ let current = null;
 let currentTab = sessionStorage.getItem('sp.tab') || (pref('StartMode') === 'last' && localStorage.getItem('sp.lastTab')) || store.Get('settings').StartTab || 'city';
 let depth = 0;
 let mountId = 0;
+// How the next screen change animates: 'fwd' (opened something), 'back', 'tab', 'fade' or 'none'.
+let navDir = 'none';
 
 function applyTheme() {
 	const s = store.Get('settings');
@@ -63,7 +65,11 @@ export function go(hash, { root = false, replace = false } = {}) {
 	const target = '#' + hash.replace(/^#/, '');
 	if (root) depth = 0;
 	else if (!replace) depth++;
-	if (location.hash === target) return route();
+	if (location.hash === target) {
+		navDir = 'none';
+		return route();
+	}
+	navDir = root ? 'tab' : replace ? 'fade' : 'fwd';
 	if (replace || root) history.replaceState(null, '', target);
 	else history.pushState(null, '', target);
 	route();
@@ -94,17 +100,40 @@ async function route() {
 	}
 	renderTabs();
 	const id = ++mountId;
-	try {
-		current?.();
-	} catch {}
-	current = null;
-	clearLayers();
+	const dir = navDir;
+	navDir = 'none';
 	const mod = await loaders[Name]();
 	if (id !== mountId) return;
-	viewEl.scrollTop = 0;
-	patch(viewEl);
 	const ctx = { go, back, Tab: currentTab, Name, setSnap, Refresh: () => route() };
-	current = mod.mount(viewEl, Args, ctx) ?? null;
+	const swap = () => {
+		if (id !== mountId) return;
+		try {
+			current?.();
+		} catch {}
+		current = null;
+		clearLayers();
+		viewEl.scrollTop = 0;
+		patch(viewEl);
+		current = mod.mount(viewEl, Args, ctx) ?? null;
+	};
+	const animate = dir !== 'none' && !document.hidden && motionOk();
+	const html = document.documentElement;
+	if (animate && document.startViewTransition) {
+		html.dataset.nav = dir;
+		const vt = document.startViewTransition(swap);
+		vt.ready.catch(() => {});
+		vt.finished.finally(() => {
+			if (id === mountId) delete html.dataset.nav;
+		});
+	} else {
+		swap();
+		if (animate) {
+			viewEl.classList.remove('nav-in');
+			void viewEl.offsetWidth;
+			viewEl.dataset.enter = dir;
+			viewEl.classList.add('nav-in');
+		}
+	}
 }
 
 async function boot() {
@@ -177,6 +206,7 @@ async function boot() {
 	import('./ui/map.js').then((m) => m.onCamera((c2) => localStorage.setItem('sp.camera', JSON.stringify({ Lat: c2.Lat, Lon: c2.Lon, Zoom: Math.round(c2.Zoom * 10) / 10 })))).catch(() => {});
 	window.addEventListener('popstate', () => {
 		if (depth > 0) depth--;
+		navDir = 'back';
 		route();
 	});
 	store.On('settings', (v) => {

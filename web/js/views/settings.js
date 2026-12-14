@@ -1,4 +1,4 @@
-import { h, icon, patch, toast } from '../core/dom.js';
+import { h, icon, patch, patchSmooth, toast } from '../core/dom.js';
 import { t, lang } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { getCatalog, loadCatalog, enabled } from '../core/catalog.js';
@@ -401,7 +401,7 @@ export function mount(el, args, ctx) {
 	function drawBody() {
 		const s = store.Get('settings');
 		const scroll = el.scrollTop;
-		patch(body, query.trim() ? results(s) : cat ? category(s) : overview(s));
+		patchSmooth(body, query.trim() ? results(s) : cat ? category(s) : overview(s));
 		drawNav();
 		if (focusId && !focused) {
 			focused = true;
