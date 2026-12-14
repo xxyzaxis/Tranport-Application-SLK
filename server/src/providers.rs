@@ -69,8 +69,8 @@ fn city_providers() -> Vec<ProviderDef> {
 			static_urls: static_from_env("DPMZ", &[MYBUS_DPMZ]),
 			rt: {
 				let mut rt = realtime_from_env("DPMZ", Some(MYBUS_DPMZ), Some(MYBUS_DPMZ), Some(MYBUS_DPMZ_ALERTS));
-				rt.trip_updates_refresh = Some(10);
-				rt.vehicle_positions_refresh = Some(10);
+				rt.trip_updates_refresh = Some(8);
+				rt.vehicle_positions_refresh = Some(8);
 				rt
 			},
 			rt_by_start: true,

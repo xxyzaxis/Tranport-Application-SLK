@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.1.3
+
+- Žilina live positions are fetched every 8 seconds (was 10), matching how often MyBus itself updates (measured: about every 8 s). The shared website cache for MyBus vehicles now keeps answers for 8 s (was 5), so MyBus never gets more than one request per line every 8 s, however many people use the app.
+
 ## v3.1.2
 
 - Map (smooth vehicle motion): Žilina vehicles now report when they are standing at a stop (read from MyBus), so the motion model knows a bus is dwelling instead of guessing it from two positions. Parameters were re-tuned on 45 minutes of recorded data and checked on a separate 25-minute recording (median distance to the real position 17.0 m after 12 s, was 18.1 m; 27.4 m after 24 s, was 29.4 m).
