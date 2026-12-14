@@ -2,7 +2,8 @@ name: data
 
 on:
   schedule:
-    - cron: '30 2 * * *'
+    # Every 6 hours, so a new timetable an operator publishes during the day is used the same day.
+    - cron: '30 2,8,14,20 * * *'
   workflow_dispatch:
 
 permissions:

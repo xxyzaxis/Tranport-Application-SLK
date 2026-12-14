@@ -104,7 +104,7 @@ fn city_providers() -> Vec<ProviderDef> {
 			color: s("#0057a8"),
 			attribution: s("© Dopravný podnik mesta Prešov, a.s."),
 			license: s("CC BY 4.0"),
-			static_urls: static_from_env("DPMP", &["https://transiq.xhyrom.dev/gtfs/sk/dpmp.zip"]),
+			static_urls: static_from_env("DPMP", &["https://www.arcgis.com/sharing/rest/content/items/f1033ca6c2f4461d9aba285e1c7cb079/data", "https://transiq.xhyrom.dev/gtfs/sk/dpmp.zip"]),
 			rt: realtime_from_env("DPMP", None, None, None),
 			official: Official { website: Some(s("https://www.dpmp.sk")), static_url: Some(s("https://datapresov-mestopresov.hub.arcgis.com/datasets/f1033ca6c2f4461d9aba285e1c7cb079/about")), ..Default::default() },
 			..Default::default()

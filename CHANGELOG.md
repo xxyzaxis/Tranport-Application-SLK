@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.9.8
+
+### Improved
+- Timetables are checked for updates every 6 hours instead of once a night, and Prešov (DPMP) is read first from the city's own open data, so a new timetable appears in the app the same day it is published.
+
 ## v2.9.7
 
 ### Fixed
