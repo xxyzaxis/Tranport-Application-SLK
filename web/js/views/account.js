@@ -56,80 +56,61 @@ function showRecovery(el, code, next) {
 			h('button', { class: 'btn', type: 'button', onclick: next }, t('A_SavedIt'))))));
 }
 
-const spaced = (code) => `${code.slice(0, 4)} ${code.slice(4)}`.toUpperCase();
+const CODE = /^[a-z0-9]{6}$/;
 
-// The new device: shows a QR code and waits until a signed-in device approves it.
-function showPair(box, done, back) {
-	let stop = false;
+// The new device: scans or types the code that a signed-in device shows. A code from a link is only
+// filled in, because a link from someone else must not sign anyone in by itself.
+function codeForm(box, done, back, code = '') {
+	const c = field(t('A_PairCode'), { type: 'text', autocomplete: 'one-time-code', maxlength: 7, class: 'acc-in paircode', value: code });
+	const cam = h('div');
+	const use = async (value) => {
+		const v = String(value).toLowerCase().replace(/[^a-z0-9]/g, '');
+		if (!CODE.test(v)) throw new acc.AccountError('pair-gone');
+		await acc.signInWithCode(v);
+		toast(t('SyncOn'));
+		done();
+	};
+	patch(box, h('p', { class: 'muted acc-s' }, t('P_ShowSub')),
+		'BarcodeDetector' in window && navigator.mediaDevices ? h('button', { class: 'btn alt w', type: 'button', style: { marginBottom: '12px' }, onclick: () => scanQr(cam, (v) => /sync\/join\/([a-z0-9]{6})/i.exec(v)?.[1], use) }, icon('qr'), t('SyncScan')) : null,
+		cam, form([c.el], t('A_SignIn'), () => use(c.input.value)),
+		h('div', { class: 'acc-more' }, h('button', { class: 'lnk', type: 'button', onclick: back }, t('Back'))));
+	c.input.focus();
+}
+
+// The signed-in device: shows the QR code and the code for the new one.
+export function mountPair(el, ctx) {
+	const box = h('div');
+	let left = false;
+	patch(el, topBar({ title: t('P_Add'), back: ctx.back }), box);
 	const start = async () => {
 		patch(box, h('div', { class: 'empty' }, t('Loading')));
 		let r;
 		try {
-			r = await acc.pairStart();
+			r = await acc.pairNew();
 		} catch (e) {
-			patch(box, h('div', { class: 'acc-e', role: 'alert' }, say(e)), h('button', { class: 'btn alt w', type: 'button', onclick: back }, t('Back')));
-			return;
+			return patch(box, h('div', { class: 'acc-e', role: 'alert' }, say(e)), h('button', { class: 'btn w', type: 'button', onclick: start }, t('Retry')));
 		}
 		const qr = h('div', { class: 'sync-qr', 'aria-label': 'QR' });
-		qrInto(qr, `${SITE}/#sync/device/${r.Code}`);
-		patch(box, h('div', { class: 'sync-box pairbox' },
-			h('p', { class: 'muted acc-s' }, t('P_ShowSub')), qr,
-			h('div', { class: 'pairinfo' }, h('div', null, h('span', { class: 'muted' }, t('A_PairCode')), h('b', null, spaced(r.Code))), h('div', null, h('span', { class: 'muted' }, t('P_Number')), h('b', null, r.Number))),
-			h('button', { class: 'btn alt w', type: 'button', onclick: () => { stop = true; back(); } }, t('Back'))));
-		const until = Date.now() + 175000;
-		while (!stop && box.isConnected && Date.now() < until) {
+		qrInto(qr, `${SITE}/#sync/join/${r.Code}`);
+		patch(box, h('div', { class: 'sync-box pairbox' }, h('p', { class: 'muted acc-s' }, t('P_Page')), qr, h('div', { class: 'sync-code' }, r.Code.toUpperCase())));
+		const end = Date.now() + r.Seconds * 1000;
+		while (!left && Date.now() < end) {
 			await new Promise((ok) => setTimeout(ok, 2500));
-			if (stop || !box.isConnected) return;
-			try {
-				if (await acc.pairWait(r.Code, r.Secret)) {
-					toast(t('SyncOn'));
-					return done();
-				}
-			} catch (e) {
-				if (e.message === 'pair-gone') break;
+			if (left) return;
+			const s = await acc.pairState(r.Code).catch((e) => (e.message === 'pair-gone' ? null : { Device: '' }));
+			if (!s) break;
+			if (s.Device) {
+				toast(`${t('P_Done')}: ${s.Device}`);
+				return ctx.go('sync', { replace: true });
 			}
 		}
-		if (!stop && box.isConnected) patch(box, h('p', { class: 'muted acc-s' }, t('E_pair-gone')), h('button', { class: 'btn w', type: 'button', onclick: start }, t('P_New')), h('button', { class: 'btn alt w', type: 'button', style: { marginTop: '8px' }, onclick: back }, t('Back')));
+		if (!left) patch(box, h('p', { class: 'muted acc-s' }, t('P_Over')), h('button', { class: 'btn w', type: 'button', onclick: start }, t('P_New')));
 	};
 	start();
+	return () => { left = true; };
 }
 
-// The signed-in device: approves a new one.
-export function mountPair(el, code, ctx) {
-	const box = h('div');
-	let stopScan = () => {};
-	patch(el, topBar({ title: t('P_Add'), back: ctx.back }), box);
-	const ask = () => {
-		const c = field(t('P_Enter'), { type: 'text', autocomplete: 'off', maxlength: 9, class: 'acc-in paircode' });
-		const cam = h('div');
-		patch(box, h('p', { class: 'muted acc-s' }, t('P_AddSub')),
-			'BarcodeDetector' in window && navigator.mediaDevices ? h('button', { class: 'btn alt w', type: 'button', style: { marginBottom: '12px' }, onclick: () => scanQr(cam, (v) => /sync\/device\/([a-z0-9]{8})/i.exec(v)?.[1], (v) => look(v)).then((f) => { stopScan = f; }) }, icon('qr'), t('SyncScan')) : null,
-			cam, form([c.el], t('Continue'), () => look(c.input.value)));
-	};
-	const look = async (value) => {
-		stopScan();
-		const v = String(value).toLowerCase().replace(/[^a-z0-9]/g, '');
-		const x = await acc.pairLook(v);
-		const n = field(t('P_Num'), { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 2, class: 'acc-in paircode' });
-		patch(box, h('h2', { class: 'pairask' }, t('P_Ask')), h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, x.Device), x.Country ? h('span', { class: 't2' }, x.Country) : null)), h('p', { class: 'muted acc-s' }, t('P_Warn')),
-			form([n.el], t('P_Ok'), async () => {
-				await acc.pairOk(v, n.input.value);
-				toast(t('P_Done'));
-				ctx.go('sync', { replace: true });
-			}));
-		n.input.focus();
-	};
-	if (code) {
-		history.replaceState(null, '', '#sync/device');
-		look(code).catch((e) => {
-			toast(say(e));
-			ask();
-		});
-	} else ask();
-	return () => stopScan();
-}
-
-export function accountForm(ctx, busy = () => {}) {
+export function accountForm(ctx, busy = () => {}, code = '') {
 	const box = h('div');
 	let mode = sessionStorage.getItem('sp.accmode') ?? 'in';
 	sessionStorage.removeItem('sp.accmode');
@@ -180,9 +161,10 @@ export function accountForm(ctx, busy = () => {}) {
 			}
 			toast(t('SyncOn'));
 			open();
-		}), h('div', { class: 'acc-or' }, h('button', { class: 'btn alt w', type: 'button', onclick: () => showPair(box, open, draw) }, icon('qr'), t('P_Show'))), h('div', { class: 'acc-more' }, h('button', { class: 'lnk', type: 'button', onclick: () => { mode = 'forgot'; draw(); } }, t('A_Forgot'))));
+		}), h('div', { class: 'acc-or' }, h('button', { class: 'btn alt w', type: 'button', onclick: () => codeForm(box, open, draw) }, icon('qr'), t('P_Show'))), h('div', { class: 'acc-more' }, h('button', { class: 'lnk', type: 'button', onclick: () => { mode = 'forgot'; draw(); } }, t('A_Forgot'))));
 	};
-	draw();
+	if (code) codeForm(box, open, draw, code.toUpperCase());
+	else draw();
 	return box;
 }
 
@@ -280,7 +262,7 @@ export function mountAccount(el, ctx) {
 				box.append(proof(t('A_NewRecovery'), async (p, c) => showRecovery(box, (await acc.newRecovery(p, c)).Recovery, () => toggle('rec'))));
 				return box;
 			}),
-			section(t('A_Devices'), h('div', null, h('button', { class: 'row', type: 'button', onclick: () => ctx.go('sync/device') }, icon('qr'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('P_Add')), h('span', { class: 't2' }, t('P_AddSub'))), icon('chev', 's')), [...me.Sessions].sort((a, b) => b.Seen - a.Seen).map((s) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, s.Device), h('span', { class: 't2' }, s.Id === me.Device ? t('A_This') : when(s.Seen))),
+			section(t('A_Devices'), h('div', null, h('button', { class: 'row', type: 'button', onclick: () => ctx.go('sync/add') }, icon('qr'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('P_Add')), h('span', { class: 't2' }, t('P_AddSub'))), icon('chev', 's')), [...me.Sessions].sort((a, b) => b.Seen - a.Seen).map((s) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, s.Device), h('span', { class: 't2' }, s.Id === me.Device ? t('A_This') : when(s.Seen))),
 				s.Id === me.Device ? null : h('button', { class: 'btn alt sm', type: 'button', onclick: () => acc.revoke(s.Id).then(set, (e) => toast(say(e))) }, t('A_SignOut')))))),
 			h('button', { class: 'row', type: 'button', onclick: () => save().catch((e) => toast(say(e))) }, icon('download'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('A_Export')))),
 			h('button', { class: 'row', type: 'button', onclick: () => openExternal(POLICY) }, icon('info'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('A_Policy')))),

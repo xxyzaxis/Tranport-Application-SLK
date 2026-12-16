@@ -82,28 +82,56 @@ const TEXT = {
 	},
 };
 
+// [dark, page, card, text, secondary text, lines, box, the theme's own accent]
+const THEMES = {
+	"white": [0, "#ffffff", "#ffffff", "#000000", "#4d4d4d", "#d5d5d5", "#f3f3f3", ""],
+	"mint": [0, "#e5f3eb", "#fbfefc", "#13261c", "#486353", "#d0e4d8", "#e5f3eb", "#0f7a53"],
+	"rose": [0, "#fce8eb", "#fffcfc", "#2e161b", "#77515a", "#f1d5da", "#fce8eb", "#c2334d"],
+	"ice": [0, "#e3eef8", "#fbfdff", "#0f2231", "#46637a", "#cfe0ee", "#e3eef8", "#0b62a8"],
+	"midnight": [1, "#0a1024", "#0a1024", "#eaf0ff", "#a6b3d6", "#222c50", "#141c38", "#7aa2ff"],
+	"forest": [1, "#0c1510", "#0c1510", "#e9f4ec", "#a5bcac", "#213328", "#16231b", "#5fd08a"],
+	"plum": [1, "#150e1c", "#150e1c", "#f3ecf9", "#bcabcb", "#30233c", "#22182d", "#c79bff"],
+	"coffee": [1, "#17110d", "#17110d", "#f7eee6", "#c5b2a1", "#33281f", "#241b15", "#e8a868"],
+	"contrast": [1, "#000000", "#000000", "#ffffff", "#ffffff", "#8c8c8c", "#000000", "#ffd60a"],
+	"light": [0, "#f5f6f8", "#ffffff", "#171b24", "#687080", "#e5e7eb", "#f5f6f8", ""],
+	"sepia": [0, "#f2eadb", "#fffaf1", "#33281c", "#665643", "#e3d8c4", "#f2eadb", "#9c4b23"],
+	"dim": [1, "#1a1a1a", "#242424", "#f2f2f2", "#b3b3b3", "#3a3a3a", "#2f2f2f", "#5aa5ff"],
+	"dark": [1, "#000000", "#000000", "#f5f5f5", "#a8a8a8", "#2b2b2b", "#161616", "#4a9bff"]
+};
+const LIGHT = {"blue":"#1769e8","green":"#167a45","orange":"#c45e00","red":"#c8243a","pink":"#c92b66","purple":"#7140d9","teal":"#0b7f84","indigo":"#4f46e5","sky":"#0277b8","lime":"#4d7c0f","amber":"#a16207","brown":"#7c4a2d","graphite":"#3f3f46"};
+const DARK = {"blue":"#4a9bff","green":"#3ccf7a","orange":"#ff9f0a","red":"#ff5b6e","pink":"#ff6fa3","purple":"#b28bff","teal":"#40c8e0","indigo":"#9593ff","sky":"#38bdf8","lime":"#a3e635","amber":"#facc15","brown":"#cf9b78","graphite":"#d4d4d8"};
+
 const safe = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export function compose(kind, to, lang, link, device = '') {
+export function compose(kind, to, lang, link, device = '', look = '') {
 	const t = TEXT[lang] ?? TEXT.en;
 	const [title, body, button, foot] = t[kind];
+	const [theme, color] = look.split(' ');
+	const system = !THEMES[theme];
+	const accent = LIGHT[color] ? color : 'blue';
+	const [dark, page, card, ink, dim, line, box, own] = THEMES[theme] ?? THEMES.light;
+	const acc = accent === 'blue' && own ? own : (dark ? DARK : LIGHT)[accent];
+	const on = dark ? '#0a0a0a' : '#ffffff';
 	const font = "font-family:Geist,-apple-system,'Segoe UI',Roboto,Arial,sans-serif";
+	const small = `${font};font-size:12px;line-height:18px;color:${dim}`;
+	const scheme = system ? 'light dark' : dark ? 'dark' : 'light';
+	const night = system ? `@media (prefers-color-scheme:dark){.page,.card{background:#000!important}.ink{color:#f5f5f5!important}.dim{color:#a8a8a8!important}.line{border-color:#2b2b2b!important}.box{background:#161616!important}.acc{color:${DARK[accent]}!important}.btn{background:${DARK[accent]}!important;color:#0a0a0a!important}}` : '';
 	const html = `<!DOCTYPE html>
-<html lang="${TEXT[lang] ? lang : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${safe(title)}</title>
-<style>@media (prefers-color-scheme:dark){.page,.card{background:#000!important}.ink{color:#f5f5f5!important}.dim{color:#a8a8a8!important}.line{border-color:#2b2b2b!important}.box{background:#161616!important}}@media (max-width:560px){.pad{padding-left:22px!important;padding-right:22px!important}}</style></head>
-<body class="page" style="margin:0;padding:0;background:#f5f6f8">
+<html lang="${TEXT[lang] ? lang : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="${scheme}"><meta name="supported-color-schemes" content="${scheme}"><title>${safe(title)}</title>
+<style>:root{color-scheme:${scheme}}${night}@media (max-width:560px){.pad{padding-left:22px!important;padding-right:22px!important}}</style></head>
+<body class="page" style="margin:0;padding:0;background:${page}">
 <div style="display:none;max-height:0;overflow:hidden">${safe(body)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="page" style="background:#f5f6f8"><tr><td align="center" style="padding:32px 12px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="card line" style="max-width:520px;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px">
-<tr><td class="pad line" style="padding:22px 36px;border-bottom:1px solid #e5e7eb"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td><a href="${SITE}"><img src="${SITE}/icons/icon-192.png" width="40" height="40" alt="" style="display:block;border:0;border-radius:9px"></a></td><td style="padding-left:12px;${font}"><span class="ink" style="display:block;font-size:18px;line-height:22px;font-weight:700;color:#171b24">Spoje</span><span class="dim" style="display:block;font-size:12px;line-height:16px;color:#687080">${safe(t.Tag)}</span></td></tr></table></td></tr>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="page" bgcolor="${page}" style="background:${page}"><tr><td align="center" style="padding:32px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="card line" bgcolor="${card}" style="max-width:520px;background:${card};border:1px solid ${line};border-radius:8px">
+<tr><td class="pad line" style="padding:22px 36px;border-bottom:1px solid ${line}"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td><a href="${SITE}"><img src="${SITE}/icons/mail/${accent}.png" width="40" height="40" alt="Spoje" style="display:block;border:0"></a></td><td style="padding-left:12px;${font}"><span class="ink" style="display:block;font-size:18px;line-height:22px;font-weight:700;color:${ink}">Spoje</span><span class="dim" style="display:block;font-size:12px;line-height:16px;color:${dim}">${safe(t.Tag)}</span></td></tr></table></td></tr>
 <tr><td class="pad" style="padding:32px 36px 28px;${font}">
-<h1 class="ink" style="margin:0 0 12px;font-size:24px;line-height:30px;font-weight:700;color:#171b24">${safe(title)}</h1>
-<p class="ink" style="margin:0 0 24px;font-size:16px;line-height:24px;color:#171b24">${safe(body)}</p>
-${device ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="box" style="margin:0 0 24px;background:#f5f6f8;border-radius:6px"><tr><td style="padding:12px 16px;${font}"><span class="dim" style="display:block;font-size:12px;line-height:16px;color:#687080">${safe(t.Device)}</span><span class="ink" style="display:block;font-size:15px;line-height:21px;font-weight:600;color:#171b24">${safe(device)}</span></td></tr></table>` : ''}
-<table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="#1769e8" style="border-radius:6px"><a href="${safe(link)}" style="display:inline-block;padding:13px 24px;${font};font-size:16px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none">${safe(button)}</a></td></tr></table>
-<p class="dim" style="margin:24px 0 0;font-size:14px;line-height:21px;color:#687080">${safe(foot)}</p>
+<h1 class="ink" style="margin:0 0 12px;font-size:24px;line-height:30px;font-weight:700;color:${ink}">${safe(title)}</h1>
+<p class="ink" style="margin:0 0 24px;font-size:16px;line-height:24px;color:${ink}">${safe(body)}</p>
+${device ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="box" style="margin:0 0 24px;background:${box};border-radius:6px"><tr><td style="padding:12px 16px;${font}"><span class="dim" style="display:block;font-size:12px;line-height:16px;color:${dim}">${safe(t.Device)}</span><span class="ink" style="display:block;font-size:15px;line-height:21px;font-weight:600;color:${ink}">${safe(device)}</span></td></tr></table>` : ''}
+<table role="presentation" cellpadding="0" cellspacing="0"><tr><td class="btn" bgcolor="${acc}" style="border-radius:6px;background:${acc}"><a class="btn" href="${safe(link)}" style="display:inline-block;padding:13px 24px;${font};font-size:16px;line-height:20px;font-weight:600;color:${on};text-decoration:none;border-radius:6px">${safe(button)}</a></td></tr></table>
+<p class="dim" style="margin:24px 0 0;font-size:14px;line-height:21px;color:${dim}">${safe(foot)}</p>
 </td></tr>
-<tr><td class="pad line" style="padding:18px 36px 22px;border-top:1px solid #e5e7eb;${font}"><p class="dim" style="margin:0 0 10px;font-size:12px;line-height:18px;color:#687080">${safe(t.Link)}<br><a href="${safe(link)}" style="color:#1769e8;word-break:break-all">${safe(link)}</a></p><p class="dim" style="margin:0;font-size:12px;line-height:18px;color:#687080">${safe(t.Why)} <a href="${SITE}/privacy/" style="color:#1769e8">${safe(t.Privacy)}</a></p></td></tr>
+<tr><td class="pad line" style="padding:18px 36px 22px;border-top:1px solid ${line}"><p class="dim" style="margin:0 0 10px;${small}">${safe(t.Link)}<br><a class="acc" href="${safe(link)}" style="color:${acc};word-break:break-all">${safe(link)}</a></p><p class="dim" style="margin:0;${small}">${safe(t.Why)} <a class="acc" href="${SITE}/privacy/" style="color:${acc}">${safe(t.Privacy)}</a></p></td></tr>
 </table></td></tr></table></body></html>`;
 	const text = ['Spoje', '', title, '', body, device ? `${t.Device}: ${device}` : null, '', `${button}: ${link}`, '', foot, '', '--', t.Why].filter((x) => x !== null).join('\n');
 	return { to, from: FROM[SENDER[kind]], subject: title, text, html };

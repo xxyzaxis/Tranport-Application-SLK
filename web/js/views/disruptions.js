@@ -12,7 +12,7 @@ export function mount(el, args, ctx) {
 	const category = args[0] ?? 'city';
 	const given = (args[1] ?? '').split(',').filter((id) => provider(id));
 	const ids = (given.length ? given : usableIds(category)).filter((id) => provider(id)?.Capabilities.Alerts);
-	const body = h('div', null, skeleton(5));
+	const body = h('div', { class: 'multi' }, skeleton(5));
 	patch(el, topBar({ title: t('Disruptions'), back: ctx.back }), body);
 	const affected = { Lines: new Set(), Trips: new Set() };
 	const feed = mapFeed(given.length ? given : usableIds(category), { liveOnly: true, withStops: false, only: (v) => (v.Delay ?? 0) >= 300 || affected.Trips.has(`${v.Provider}|${v.Trip}`) || affected.Lines.has(`${v.Provider}|${v.Line?.Name}`) });

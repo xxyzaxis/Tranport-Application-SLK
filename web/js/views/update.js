@@ -53,7 +53,7 @@ function dialog({ title, sub, notes, primary, onPrimary }) {
 	} }, icon('check'), primary);
 	const wrap = h('div', { class: 'modal', 'data-upd': '1', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: (e) => e.target === wrap && close() },
 		h('div', null,
-			h('div', { class: 'upd-head' }, h('img', { src: '/icons/icon.svg?v=4', alt: '', width: 48, height: 48 }), h('div', null, h('h2', null, title), h('div', { class: 'upd-sub' }, sub))),
+			h('div', { class: 'upd-head' }, h('img', { src: document.querySelector('link[rel=icon]')?.href ?? '/icons/icon.svg?v=4', alt: '', width: 48, height: 48 }), h('div', null, h('h2', null, title), h('div', { class: 'upd-sub' }, sub))),
 			go,
 			more,
 			list,

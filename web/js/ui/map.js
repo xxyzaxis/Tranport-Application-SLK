@@ -1,7 +1,7 @@
 import { t } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
 import { iconPath } from '../core/dom.js';
-import { modern } from '../core/design.js';
+import { modern, THEMES } from '../core/design.js';
 import { cfg, onRemote } from '../core/remote.js';
 import { observe, place as predictPlace, predicted as isPredicted } from '../core/predict.js';
 
@@ -141,13 +141,9 @@ const loadSvg = (svg, w, h = w) => new Promise((resolve) => {
 });
 const BUS = '<path fill-rule="evenodd" d="M10.3 5h3.4v1.1h1.5a1.8 1.8 0 0 1 1.8 1.8v.5h1v1.9h-1v5.1a.8.8 0 0 1-.8.8h-.3v1.5h-2.1v-1.5h-3.6v1.5H8.1v-1.5h-.3a.8.8 0 0 1-.8-.8v-5.1H6V8.4h1v-.5a1.8 1.8 0 0 1 1.8-1.8h1.5ZM8.2 8.1v3.7h7.6V8.1ZM8.9 13.1a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Zm6.2 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"/>';
 
-const STAR = '<path d="M12 5.4l1.95 3.95 4.35.63-3.15 3.07.74 4.34L12 15.34l-3.89 2.05.74-4.34L5.7 9.98l4.35-.63z"/>';
-
-// Main stations: a large map pin whose tip marks the place, with a shaded side and a bus (or a star) on a white disc.
-function pinSign(w, body, shade, ink, glyph) {
-	const h = Math.round(w * 4 / 3);
-	const drop = 'M12 31C9.5 26.4 1.3 19.3 1.3 11.8a10.7 10.7 0 0 1 21.4 0C22.7 19.3 14.5 26.4 12 31Z';
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${h * 2}" viewBox="0 0 24 32"><defs><clipPath id="c"><path d="${drop}"/></clipPath></defs><path d="${drop}" fill="${body}"/><path clip-path="url(#c)" d="M4 24.5C13 23 20 18 24 11V32H4Z" fill="${shade}"/><path d="${drop}" fill="none" stroke="#fff" stroke-width="1.2"/><circle cx="12" cy="11.6" r="8.7" fill="#fff"/><g fill="${ink}" transform="translate(12 11.6) scale(1.02) translate(-12 -11.35)">${glyph}</g></svg>`, w * 2, h * 2);
+// Main stations: a round red badge with a shaded side and a bus on a white disc.
+function stationSign(w) {
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${w * 2}" viewBox="0 0 24 24"><defs><clipPath id="c"><circle cx="12" cy="12" r="10.6"/></clipPath></defs><circle cx="12" cy="12" r="10.6" fill="#f5484b"/><path clip-path="url(#c)" d="M3 22C13 22 21 15 23 4V24H3Z" fill="#cf2a30"/><circle cx="12" cy="12" r="10.9" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="12" cy="12" r="8" fill="#fff"/><g fill="#a4161a" transform="translate(12 12) scale(.94) translate(-12 -11.4)">${BUS}</g></svg>`, w * 2);
 }
 
 // Ordinary stops: a small bus stop sign on a pole, standing on the place.
@@ -157,8 +153,7 @@ function poleSign(w, face, ink, edge) {
 }
 
 const RED = '#e5383b';
-const stopSign = (kind) => (kind === 'stop-sel' ? pinSign(38, '#1f1f1f', '#000000', '#1f1f1f', BUS) : kind === 'stop-main' ? poleSign(25, RED, '#fff', '#a4161a') : poleSign(21, '#ffffff', '#2d3138', '#2d3138'));
-const stationSign = (fav) => (fav ? pinSign(42, '#ffc61a', '#eea200', '#b36b00', STAR) : pinSign(42, '#f5484b', '#cf2a30', '#a4161a', BUS));
+const stopSign = (kind) => (kind === 'stop-sel' ? poleSign(31, '#1f1f1f', '#fff', '#000000') : kind === 'stop-main' ? poleSign(25, RED, '#fff', '#a4161a') : poleSign(21, '#ffffff', '#2d3138', '#2d3138'));
 
 function stopImage(sel, dark) {
 	const acc = token('--acc', '#0a63d1');
@@ -249,7 +244,7 @@ function alertImage() {
 }
 
 function majorImage(fav, dark) {
-	if (modern) return stationSign(fav);
+	if (modern && !fav) return stationSign(35);
 	const face = fav ? '#ffcc00' : dark ? '#0a84ff' : '#0a60d6';
 	const ink = fav ? '#1c1c1e' : '#fff';
 	const glyph = fav
@@ -305,7 +300,8 @@ function loadLib() {
 
 function isDark() {
 	const t = document.documentElement.dataset.theme;
-	return t === 'dark' || t === 'dim' || (t !== 'light' && t !== 'sepia' && matchMedia('(prefers-color-scheme: dark)').matches);
+	const known = THEMES.find((x) => x.Id === t);
+	return known ? known.Dark : matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
 const STYLE_BASE = 'https://tiles.openfreemap.org/styles/';
@@ -702,7 +698,6 @@ function addLayers() {
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
 	map.addLayer({ id: 'major', type: 'symbol', source: 'major', maxzoom: 15.6, layout: {
 		'icon-image': ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
-		'icon-anchor': modern ? 'bottom' : 'center',
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 12.5, 0.6, 13.5, 0.85, 15, 0.95],
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['-', 0, ['get', 'rank']],
@@ -710,7 +705,7 @@ function addLayers() {
 		'text-font': FONTS[family()].Bold,
 		'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 13.5, 12.5, 16, 15],
 		'text-anchor': 'top',
-		'text-offset': modern ? [0, .25] : ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
+		'text-offset': ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
 		'text-optional': true,
 		'text-max-width': 9,
 	}, paint: { 'text-color': dark ? '#fff' : modern ? '#171b24' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.3, 1, 15.5, 0], 'text-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.5, 0] } });

@@ -10,7 +10,7 @@ export function mount(el, args, ctx) {
 	const op = category === 'regional' ? sessionStorage.getItem('sp.op') : '';
 	const ids = op ? [op] : usableIds(category);
 	const input = h('input', { type: 'search', placeholder: t('Lines'), 'aria-label': t('Lines'), autocomplete: 'off' });
-	const list = h('div', null, skeleton(8));
+	const list = h('div', { class: 'multi' }, skeleton(8));
 	patch(el, topBar({ title: t('Lines'), back: ctx.back }), h('label', { class: 'search', style: { marginBottom: '6px' } }, icon('search', 's'), input), list);
 	let all = [];
 	const ctl = new AbortController();

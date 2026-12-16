@@ -19,8 +19,9 @@ fn app_icon(window: tauri::WebviewWindow, png: Vec<u8>, save: bool) -> Result<()
 	#[cfg(desktop)]
 	window.set_icon(tauri::image::Image::from_bytes(&png).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
 	#[cfg(windows)]
-	if save && png.starts_with(b"\x89PNG") {
-		install::color_icon(&png);
+	if png.starts_with(b"\x89PNG") {
+		let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+		install::color_icon(&png, hwnd, save);
 	}
 	let _ = (window, png, save);
 	Ok(())

@@ -68,8 +68,7 @@ fn install(from: &Path, dir: &Path) -> Result<PathBuf, String> {
 	}
 	let _ = std::fs::remove_file(dir.join("uninstall.exe"));
 	let (ico, png) = if dark_theme() { (DARK_ICO, DARK_PNG) } else { (LIGHT_ICO, LIGHT_PNG) };
-	store_icon(dir, ico, png, ICON_SET);
-	let ico_path = dir.join("icon.ico");
+	let ico_path = store_icon(dir, ico, png, ICON_SET);
 	if dry {
 		return Ok(exe);
 	}
@@ -110,36 +109,91 @@ fn uninstall() {
 	let _ = quiet(&mut cmd).current_dir(std::env::temp_dir()).spawn();
 }
 
-const ICON_SET: &str = "4";
+const ICON_SET: &str = "5";
 
-fn store_icon(dir: &Path, ico: &[u8], png: &[u8], set: &str) {
-	let _ = std::fs::write(dir.join("icon.ico"), ico);
+#[link(name = "user32")]
+extern "system" {
+	fn LoadImageW(inst: isize, name: *const u16, kind: u32, w: i32, h: i32, flags: u32) -> isize;
+	fn SendMessageW(hwnd: isize, msg: u32, w: usize, l: isize) -> isize;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+	fn SHChangeNotify(event: i32, flags: u32, a: *const u8, b: *const u8);
+}
+
+// Windows remembers an icon by its file name, so every new icon gets a new one.
+fn store_icon(dir: &Path, ico: &[u8], png: &[u8], set: &str) -> PathBuf {
+	let hash = ico.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3));
+	let path = dir.join(format!("icon-{hash:016x}.ico"));
+	if let Ok(list) = std::fs::read_dir(dir) {
+		for e in list.flatten() {
+			let name = e.file_name().to_string_lossy().to_lowercase();
+			if name.starts_with("icon") && name.ends_with(".ico") && e.path() != path {
+				let _ = std::fs::remove_file(e.path());
+			}
+		}
+	}
+	let _ = std::fs::write(&path, ico);
 	let _ = std::fs::write(dir.join("icon.png"), png);
 	let _ = std::fs::write(dir.join("icon.set"), set);
+	path
 }
 
-fn refresh_icon(dir: &Path) {
-	if std::fs::read_to_string(dir.join("icon.set")).is_ok_and(|s| s == ICON_SET || s == "color") {
-		return;
+fn use_icon(path: &Path) {
+	let mut script = String::new();
+	for link in shortcuts().iter().filter(|l| l.exists()) {
+		script.push_str(&format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut({});$s.IconLocation={};$s.Save();", ps_quote(link), ps_quote(path)));
 	}
-	let (ico, png) = if dark_theme() { (DARK_ICO, DARK_PNG) } else { (LIGHT_ICO, LIGHT_PNG) };
-	store_icon(dir, ico, png, ICON_SET);
-	let _ = quiet(Command::new("ie4uinit.exe").arg("-show")).spawn();
+	let _ = quiet(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script])).status();
+	reg(&["add", UNINSTALL_KEY, "/v", "DisplayIcon", "/t", "REG_SZ", "/d", &path.to_string_lossy(), "/f"]);
+	unsafe { SHChangeNotify(0x0800_0000, 0, std::ptr::null(), std::ptr::null()) };
 }
 
-// Puts a 256 px PNG into an ICO file and uses it for the installed app's shortcuts.
-pub fn color_icon(png: &[u8]) {
-	let dir = install_dir();
-	let here = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-	if !here.is_some_and(|p| same(&p, &dir)) {
-		return;
-	}
+// A 256 px PNG is a valid entry of an ICO file.
+fn ico_of(png: &[u8]) -> Vec<u8> {
 	let mut ico = vec![0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0];
 	ico.extend((png.len() as u32).to_le_bytes());
 	ico.extend(22u32.to_le_bytes());
 	ico.extend(png);
-	store_icon(&dir, &ico, png, "color");
-	let _ = quiet(Command::new("ie4uinit.exe").arg("-show")).spawn();
+	ico
+}
+
+fn refresh_icon(dir: &Path) {
+	let set = std::fs::read_to_string(dir.join("icon.set")).unwrap_or_default();
+	if set == ICON_SET || set == "color5" {
+		return;
+	}
+	let mine = if set == "color" { std::fs::read(dir.join("icon.png")).ok() } else { None };
+	let path = match mine {
+		Some(png) => store_icon(dir, &ico_of(&png), &png, "color5"),
+		None => {
+			let (ico, png) = if dark_theme() { (DARK_ICO, DARK_PNG) } else { (LIGHT_ICO, LIGHT_PNG) };
+			store_icon(dir, ico, png, ICON_SET)
+		}
+	};
+	std::thread::spawn(move || use_icon(&path));
+}
+
+// The app color changed: the window, the taskbar and the installed app's shortcuts get a matching icon.
+pub fn color_icon(png: &[u8], hwnd: isize, save: bool) {
+	let dir = install_dir();
+	let installed = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).is_some_and(|p| same(&p, &dir));
+	let ico = ico_of(png);
+	let path = if installed { store_icon(&dir, &ico, png, "color5") } else { std::env::temp_dir().join("spoje-icon.ico") };
+	if !installed {
+		let _ = std::fs::write(&path, &ico);
+	}
+	let wide: Vec<u16> = path.to_string_lossy().encode_utf16().chain([0]).collect();
+	unsafe {
+		let big = LoadImageW(0, wide.as_ptr(), 1, 256, 256, 0x10);
+		if big != 0 {
+			SendMessageW(hwnd, 0x80, 1, big);
+		}
+	}
+	if installed && save {
+		std::thread::spawn(move || use_icon(&path));
+	}
 }
 
 pub fn run_first() -> bool {

@@ -29,7 +29,7 @@ export function mount(el, args, ctx) {
 	const days = h('div', { class: 'chips', style: { margin: '0 -16px 6px' } });
 	const lines = h('div');
 	const dirs = h('div');
-	const body = h('div', null, skeleton(8));
+	const body = h('div', { class: 'multi' }, skeleton(8));
 	patch(el, h('div', { class: 'top' }, iconButton('back', 'Back', ctx.back), title), days, lines, dirs, body);
 
 	function drawDays() {

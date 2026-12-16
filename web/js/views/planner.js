@@ -93,8 +93,8 @@ export function mount(el, args, ctx) {
 	} }, icon('swap'));
 	const sign = (to) => (modern ? h('span', { class: `sym ${to ? 'to' : ''}`.trim() }, icon(to ? 'flag' : 'pin')) : h('span', { class: `mk ${to ? 'to' : ''}`.trim() }));
 	const box = h('div', { class: 'pl' }, sign(false), fromIn, swap, h('span', { class: 'dv' }), sign(true), toIn);
-	const results = h('div');
-	patch(el, topBar({ title: t('Planner') }), box, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), sug, results);
+	const results = h('div', { class: 'multi' });
+	patch(el, topBar({ title: t('Planner') }), box, h('div', { class: 'pltime', style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), sug, results);
 
 	let active = null, ctl = null, timer = 0, pickMode = null;
 

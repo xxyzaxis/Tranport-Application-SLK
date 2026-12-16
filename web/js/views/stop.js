@@ -156,7 +156,7 @@ export function mount(el, args, ctx) {
 		draw();
 	} }));
 	const lineBar = h('div');
-	const list = h('div', { class: modern ? 'rows' : null }, skeleton(6));
+	const list = h('div', { class: modern ? 'rows multi' : null }, skeleton(6));
 	if (modern) patch(el, top, sub, chips, seg, statusBox, notes, lineBar, h('div', { class: 'depbar' }, filterBar, h('h2', null, rail ? '' : t('Departures')), sortBar), list, ttButton);
 	else patch(el, top, sub, chips, seg, filterBar, statusBox, notes, lineBar, sortBar, list, ttButton);
 

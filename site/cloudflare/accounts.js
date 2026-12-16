@@ -57,7 +57,7 @@ export class Account extends DurableObject {
 
 	async mail(a, kind, link, x = '') {
 		try {
-			await this.env.EMAIL.send(compose(kind, a.Email, a.Lang, link, x));
+			await this.env.EMAIL.send(compose(kind, a.Email, a.Lang, link, x, a.Look));
 			return true;
 		} catch (e) {
 			console.log('mail', kind, e?.code ?? e?.name ?? 'failed');
@@ -203,57 +203,36 @@ export class Account extends DurableObject {
 		return a ? this.mail(a, 'admin', `${SITE}/admin/`) : false;
 	}
 
-	// Signing in with another device. The new device opens a short-lived request and keeps its
-	// secret; a signed-in device approves it after typing the number shown on the new one.
-	async pairStart(device, country) {
-		if (((await this.store.get('pair'))?.Until ?? 0) > Date.now()) return null;
-		const secret = random(32);
-		const number = String(10 + crypto.getRandomValues(new Uint32Array(1))[0] % 90);
-		await this.store.put('pair', { Hash: await this.proof('pair', secret), Number: number, Device: String(device ?? '').slice(0, 60) || 'Web', Country: country, Until: Date.now() + PAIR, Tries: 0 });
-		await this.store.setAlarm(Date.now() + PAIR + 60000);
-		return { Secret: secret, Number: number, Until: Date.now() + PAIR };
+	// Signing in another device. A signed-in device asks for a short code, which lives in an object of
+	// its own for a few minutes; whoever enters it first is signed in and the code stops working.
+	async pairOpen(owner, session) {
+		if (((await this.store.get('pair'))?.Until ?? 0) > Date.now()) return 0;
+		const Until = Date.now() + PAIR;
+		await this.store.put('pair', { Owner: owner, Session: session, Until });
+		await this.store.setAlarm(Until + 60000);
+		return Until;
 	}
 
-	async pairOpen() {
+	async pairUse(device) {
 		const p = await this.store.get('pair');
-		return p && p.Until > Date.now() ? p : null;
+		if (!p || p.Used || p.Until < Date.now()) return null;
+		p.Used = device;
+		await this.store.put('pair', p);
+		return { Owner: p.Owner, Session: p.Session };
 	}
 
-	async pairLook() {
-		const p = await this.pairOpen();
-		return p && !p.Token ? { Device: p.Device, Country: p.Country } : null;
+	async pairState(owner) {
+		const p = await this.store.get('pair');
+		return p?.Owner === owner && (p.Used || p.Until > Date.now()) ? { Device: p.Used ?? '' } : null;
 	}
 
-	async pairCheck(number) {
-		const p = await this.pairOpen();
-		if (!p || p.Token) return 'pair-gone';
-		if (same(String(number ?? '').trim(), p.Number)) return '';
-		p.Tries++;
-		if (p.Tries >= 3) await this.store.deleteAll();
-		else await this.store.put('pair', p);
-		return p.Tries >= 3 ? 'pair-gone' : 'bad-number';
+	async sessionOf(secret) {
+		return (await this.who(secret))?.Id ?? '';
 	}
 
-	async pairGive(token, email) {
-		const p = await this.pairOpen();
-		if (!p || p.Token) return false;
-		await this.store.put('pair', { ...p, Token: await this.box(token), Email: email });
-		return true;
-	}
-
-	async pairTake(secret) {
-		const p = await this.pairOpen();
-		if (!p || !same(await this.proof('pair', String(secret ?? '')), p.Hash)) return [410, { Error: 'pair-gone' }];
-		if (!p.Token) return [200, { Wait: true }];
-		const out = { Token: await this.box(p.Token, true), Email: p.Email };
-		await this.store.deleteAlarm();
-		await this.store.deleteAll();
-		return [200, out];
-	}
-
-	async grant(secret, device) {
+	async join(session, device) {
 		const a = await this.store.get('account');
-		if (!a || !await this.who(secret)) return null;
+		if (!a?.Pass || !((await this.store.get('sessions')) ?? []).some((s) => s.Id === session)) return null;
 		const Token = await this.session(device);
 		this.ctx.waitUntil(this.mail(a, 'login', `${SITE}/#sync`, device));
 		return { Token, Email: a.Email };
@@ -269,11 +248,18 @@ export class Account extends DurableObject {
 		return { Uid: a.Uid, Link: link, Sent: await this.mail(a, 'invite', link) };
 	}
 
+	async remember(a, b) {
+		if (!b.Told || (a.Lang === b.Lang && (a.Look ?? '') === (b.Look || a.Look || ''))) return;
+		a.Lang = b.Lang;
+		if (b.Look) a.Look = b.Look;
+		await this.store.put('account', a);
+	}
+
 	async run(op, b, secret) {
 		let a = await this.store.get('account');
 		if (op === 'signup') {
 			if (a) return [409, { Error: 'exists' }];
-			a = { Email: b.Email, Uid: random(12), Lang: b.Lang, At: Date.now() };
+			a = { Email: b.Email, Uid: random(12), Lang: b.Lang, Look: b.Look, At: Date.now() };
 			await this.setPass(a, b.Pass);
 			const Recovery = await this.newRecovery(a);
 			await this.store.put('account', a);
@@ -285,6 +271,7 @@ export class Account extends DurableObject {
 			if (!a) return [401, { Error: 'bad-login' }];
 			const bad = await this.check(a, b.Pass, b.Code);
 			if (bad) return [bad === 'slow-down' ? 429 : 401, { Error: bad }];
+			await this.remember(a, b);
 			const Token = await this.session(b.Device);
 			const list = await this.store.get('sessions');
 			this.ctx.waitUntil(this.mail(a, 'login', `${SITE}/#sync`, list.at(-1).Device));
@@ -331,6 +318,7 @@ export class Account extends DurableObject {
 		const s = a ? await this.who(secret) : null;
 		if (!s) return [401, { Error: 'signed-out' }];
 		const sessions = async () => (await this.store.get('sessions')) ?? [];
+		await this.remember(a, b);
 		if (op === 'me') return [200, this.info(a, s, await sessions())];
 		if (op === 'logout') {
 			await this.store.put('sessions', (await sessions()).filter((x) => x.Id !== s.Id));
@@ -435,43 +423,33 @@ export async function identify(req, env) {
 	return token ? env.ACCOUNTS.getByName(token.Id).identify(token.Secret) : null;
 }
 
-const pairCode = (v) => {
-	const c = String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-	return c.length === 8 ? c : '';
-};
-
 async function pairRoute(req, op, env) {
 	if (req.method !== 'POST') return json({ Error: 'method' }, 405);
-	if (await limited(env, op === 'pair-start' || op === 'pair-ok' ? 'AUTH_LIMIT' : 'SYNC_LIMIT', req, 'pair')) return json({ Error: 'slow-down' }, 429);
+	if (await limited(env, op === 'pair-state' ? 'SYNC_LIMIT' : 'AUTH_LIMIT', req, 'pair')) return json({ Error: 'slow-down' }, 429);
 	const b = await req.json().catch(() => null);
 	if (!b || typeof b !== 'object') return json({ Error: 'bad-body' }, 400);
 	const at = (code) => env.ACCOUNTS.getByName(`pair:${code}`);
-	if (op === 'pair-start') {
-		for (let i = 0; i < 4; i++) {
-			const code = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => WORDS[x % WORDS.length]).join('');
-			const r = await at(code).pairStart(b.Device, req.cf?.country ?? '');
-			if (r) return json({ Code: code, ...r });
+	const code = String(b.Code ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+	if (op === 'pair-use') {
+		const device = String(b.Device ?? '').slice(0, 60) || 'Web';
+		const p = code.length === 6 ? await at(code).pairUse(device) : null;
+		const got = p ? await env.ACCOUNTS.getByName(p.Owner).join(p.Session, device) : null;
+		return got ? json(got) : json({ Error: 'pair-gone' }, 401);
+	}
+	const token = splitToken(req.headers.get('authorization')?.replace(/^Bearer /, ''));
+	const session = token ? await env.ACCOUNTS.getByName(token.Id).sessionOf(token.Secret) : '';
+	if (!session) return json({ Error: 'signed-out' }, 401);
+	if (op === 'pair-new') {
+		for (let i = 0; i < 5; i++) {
+			const next = [...crypto.getRandomValues(new Uint32Array(6))].map((x) => WORDS[x % WORDS.length]).join('');
+			const until = await at(next).pairOpen(token.Id, session);
+			if (until) return json({ Code: next, Seconds: Math.round((until - Date.now()) / 1000) });
 		}
 		return json({ Error: 'other' }, 500);
 	}
-	const code = pairCode(b.Code);
-	if (!code) return json({ Error: 'pair-gone' }, 404);
-	if (op === 'pair-wait') {
-		const [status, out] = await at(code).pairTake(b.Secret);
-		return json(out, status);
-	}
-	const token = splitToken(req.headers.get('authorization')?.replace(/^Bearer /, ''));
-	const account = token ? env.ACCOUNTS.getByName(token.Id) : null;
-	if (!account || !await account.identify(token.Secret)) return json({ Error: 'signed-out' }, 401);
-	if (op !== 'pair-look' && op !== 'pair-ok') return json({ Error: 'not-found' }, 404);
-	const look = await at(code).pairLook();
-	if (!look) return json({ Error: 'pair-gone' }, 404);
-	if (op === 'pair-look') return json(look);
-	const bad = await at(code).pairCheck(b.Number);
-	if (bad) return json({ Error: bad }, 400);
-	const got = await account.grant(token.Secret, look.Device);
-	if (!got || !await at(code).pairGive(got.Token, got.Email)) return json({ Error: 'pair-gone' }, 410);
-	return json({ Ok: true, Device: look.Device });
+	if (op !== 'pair-state') return json({ Error: 'not-found' }, 404);
+	const state = code.length === 6 ? await at(code).pairState(token.Id) : null;
+	return state ? json(state) : json({ Error: 'pair-gone' }, 404);
 }
 
 export async function accountRoute(req, u, env, roleOf) {
@@ -511,7 +489,9 @@ export async function accountRoute(req, u, env, roleOf) {
 		b = text.length <= 4096 ? JSON.parse(text || '{}') : null;
 	} catch {}
 	if (!b || typeof b !== 'object') return json({ Error: 'bad-body' }, 400);
-	b.Lang = /^[a-z]{2}$/.test(b.Lang ?? '') ? b.Lang : 'en';
+	b.Told = /^[a-z]{2}$/.test(b.Lang ?? '');
+	b.Lang = b.Told ? b.Lang : 'en';
+	b.Look = /^[a-z]{2,12} [a-z]{2,12}$/.test(b.Look ?? '') ? b.Look : '';
 	let stub;
 	let secret = '';
 	if (PRIVATE.has(op)) {

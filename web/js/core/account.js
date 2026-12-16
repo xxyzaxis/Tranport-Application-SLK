@@ -31,11 +31,27 @@ function deviceName() {
 	return [browser, os].filter(Boolean).join(', ');
 }
 
+// The language, theme and color of the last device used: emails are sent in them.
+function look() {
+	const s = store.Get('settings');
+	return `${s.Theme || 'system'} ${s.Accent || 'blue'}`;
+}
+
+let told = '';
+store.On('settings', () => {
+	if (!account()) return;
+	const now = `${lang()} ${look()}`;
+	told ||= now;
+	if (now === told) return;
+	told = now;
+	setTimeout(() => refresh().catch(() => {}), 1500);
+});
+
 async function call(op, body = {}, auth = true) {
 	const token = auth ? account()?.Token : '';
 	let res;
 	try {
-		res = await fetch(`${BASE}/account/${op}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ ...body, Lang: lang() }), signal: AbortSignal.timeout?.(20000) });
+		res = await fetch(`${BASE}/account/${op}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ ...body, Lang: lang(), Look: look() }), signal: AbortSignal.timeout?.(20000) });
 	} catch {
 		throw new AccountError('network');
 	}
@@ -70,13 +86,9 @@ export async function resetWithLink(ticket, email, password, code = '') {
 	return enter(await call('reset', { Ticket: ticket, Pass: await derive(email, password), Code: code, Device: deviceName() }, false));
 }
 
-export const pairStart = () => call('pair-start', { Device: deviceName() }, false);
-export const pairLook = (code) => call('pair-look', { Code: code });
-export const pairOk = (code, number) => call('pair-ok', { Code: code, Number: number });
-export async function pairWait(code, secret) {
-	const r = await call('pair-wait', { Code: code, Secret: secret }, false);
-	return r.Token ? enter(r) : null;
-}
+export const pairNew = () => call('pair-new');
+export const pairState = (code) => call('pair-state', { Code: code });
+export const signInWithCode = async (code) => enter(await call('pair-use', { Code: code, Device: deviceName() }, false));
 
 export const forgot = (email) => call('forgot', { Email: normEmail(email) }, false);
 export const verify = (ticket) => call('verify', { Ticket: ticket }, false);

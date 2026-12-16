@@ -15,7 +15,7 @@ export function mount(el, args, ctx) {
 	const p = provider(prov);
 	let line = null, pattern = 0;
 	const head = h('div');
-	const body = h('div', null, skeleton(8));
+	const body = h('div', { class: 'multi' }, skeleton(8));
 	patch(el, head, body);
 	const ctl = new AbortController();
 	let task = null;

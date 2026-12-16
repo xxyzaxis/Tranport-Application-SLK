@@ -1,5 +1,7 @@
 import { setPadding } from './map.js';
 import { modern } from '../core/design.js';
+import { h } from '../core/dom.js';
+import { t } from '../core/i18n.js';
 
 const sheet = document.getElementById('sheet');
 const grab = document.getElementById('grab');
@@ -44,7 +46,82 @@ export function reapply() {
 	apply();
 }
 
+const WIDTH = 'sp.panel';
+const MIN = 340;
+const MAP = 300;
+
+// The edge between the panel and the map on a computer: drag it, use the arrow keys, or double-click
+// to go back to the normal width. The width is remembered on this device.
+function initSplitter() {
+	const root = document.documentElement;
+	const limit = () => Math.max(MIN, innerWidth - dock.offsetWidth - MAP);
+	let width = Number(localStorage.getItem(WIDTH)) || 0;
+	const bar = h('div', { id: 'splitter', role: 'separator', 'aria-orientation': 'vertical', tabindex: '0', 'aria-label': t('ResizePanel'), title: t('ResizePanel') });
+	let mapAt = 0;
+	const show = (live = false) => {
+		const now = width ? Math.round(Math.min(limit(), Math.max(MIN, width))) : 0;
+		if (now) root.style.setProperty('--panel-user', `${now}px`);
+		else root.style.removeProperty('--panel-user');
+		// While the edge moves over the map the map stays as it is; it only grows, and not on every frame.
+		const old = parseInt(root.style.getPropertyValue('--panel-map'), 10) || 0;
+		if (!live || (now < old && performance.now() - mapAt > 120)) {
+			mapAt = performance.now();
+			if (now) root.style.setProperty('--panel-map', `${now}px`);
+			else root.style.removeProperty('--panel-map');
+		}
+		bar.setAttribute('aria-valuemin', MIN);
+		bar.setAttribute('aria-valuemax', limit());
+		bar.setAttribute('aria-valuenow', Math.round(sheet.getBoundingClientRect().width));
+	};
+	const save = () => (width ? localStorage.setItem(WIDTH, String(Math.round(width))) : localStorage.removeItem(WIDTH));
+	let grip = 0;
+	let frame = 0;
+	const move = (e) => {
+		width = Math.min(limit(), Math.max(MIN, e.clientX - grip - sheet.getBoundingClientRect().left));
+		frame ||= requestAnimationFrame(() => {
+			frame = 0;
+			show(true);
+		});
+	};
+	const end = () => {
+		bar.removeEventListener('pointermove', move);
+		root.classList.remove('resizing');
+		cancelAnimationFrame(frame);
+		frame = 0;
+		show();
+		save();
+		apply();
+	};
+	bar.addEventListener('pointerdown', (e) => {
+		if (e.button) return;
+		e.preventDefault();
+		grip = e.clientX - sheet.getBoundingClientRect().right;
+		bar.setPointerCapture(e.pointerId);
+		root.classList.add('resizing');
+		bar.addEventListener('pointermove', move);
+	});
+	bar.addEventListener('pointerup', end);
+	bar.addEventListener('pointercancel', end);
+	bar.addEventListener('dblclick', () => {
+		width = 0;
+		show();
+		save();
+	});
+	bar.addEventListener('keydown', (e) => {
+		const step = { ArrowLeft: -40, ArrowRight: 40 }[e.key];
+		if (!step && e.key !== 'Home') return;
+		e.preventDefault();
+		width = step ? Math.min(limit(), Math.max(MIN, sheet.getBoundingClientRect().width + step)) : 0;
+		show();
+		save();
+	});
+	sheet.after(bar);
+	addEventListener('resize', () => show());
+	show();
+}
+
 export function initSheet() {
+	if (modern) initSplitter();
 	let startY = 0, startT = 0, dragging = false, base = 0, moved = false;
 	const view = document.getElementById('view');
 	const down = (e) => {

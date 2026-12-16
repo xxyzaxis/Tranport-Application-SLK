@@ -58,9 +58,11 @@ export async function scanQr(box, find, found) {
 
 export function mount(el, args, ctx) {
 	if (args[0] === 'reset' || args[0] === 'verify') return mountLink(el, args, ctx);
-	if (syncState()?.Token) return args[0] === 'device' ? mountPair(el, args[1] ?? '', ctx) : mountAccount(el, ctx);
-	if (args[0] === 'device') {
-		toast(t('P_First'));
+	const code = args[0] === 'join' && /^[a-z0-9]{6}$/i.test(args[1] ?? '') ? args[1] : '';
+	if (syncState()?.Token) return args[0] === 'add' ? mountPair(el, ctx) : mountAccount(el, ctx);
+	if (args[0] === 'join' || args[0] === 'add') {
+		history.replaceState(null, '', '#sync');
+		sessionStorage.setItem('sp.syncway', 'account');
 		args = [];
 	}
 	let way = args[0] ? 'code' : sessionStorage.getItem('sp.syncway') ?? 'account';
@@ -147,7 +149,7 @@ export function mount(el, args, ctx) {
 		};
 		const choice = h('div', { class: 'seg', role: 'group', style: { marginBottom: '12px' } }, [['account', 'A_Account'], ['code', 'A_Code']].map(([id, label]) => h('button', { type: 'button', 'aria-pressed': way === id ? 'true' : 'false', onclick: () => pick(id) }, t(label))));
 		if (way === 'account') {
-			form ??= accountForm(ctx, (on) => { choice.hidden = on; });
+			form ??= accountForm(ctx, (on) => { choice.hidden = on; }, code);
 			return patch(el, topBar({ title: t('Sync'), back: ctx.back }), h('p', { class: 'muted', style: { margin: '0 0 12px' } }, t('A_Choose')), choice, form);
 		}
 		const input = h('input', { class: 'sync-input', type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('SyncExample', { code: 'modry-vlak-tichy-kos-27' }), 'aria-label': t('SyncEnter'), value: typed, oninput: (e) => { typed = e.target.value; } });

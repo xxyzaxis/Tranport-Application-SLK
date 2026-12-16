@@ -71,7 +71,7 @@ export function mount(el, args, ctx) {
 	const nav = h('nav', { class: 'setx-nav', 'aria-label': t('Settings') });
 	const meSlot = h('div', { class: 'setx-me' });
 	const searchSlot = h('div', { class: 'setx-search' });
-	const body = h('div', { class: 'setx-body' });
+	const body = h('div', { class: 'setx-body multi' });
 	const main = h('div', { class: 'setx-main' }, body);
 	patch(el, head, h('div', { class: 'setx' }, nav, main));
 

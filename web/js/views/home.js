@@ -39,8 +39,8 @@ export function mount(el, args, ctx) {
 	const scope = () => (category === 'regional' && operator ? [operator] : fallbackIds ?? providers);
 	const cleanups = [];
 
-	const results = h('div');
-	const body = h('div');
+	const results = h('div', { class: 'multi' });
+	const body = h('div', { class: 'multi' });
 	const header = topBar({ title: category === 'city' ? (c?.Name ?? t('City')) : t('SAD') });
 	const field = searchField({ placeholder: t(category === 'regional' ? 'SearchRegional' : 'Search'), label: t('Search'), onInput: (v) => onSearch(v) });
 	const search = field.input;

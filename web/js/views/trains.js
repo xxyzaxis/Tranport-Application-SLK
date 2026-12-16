@@ -18,8 +18,8 @@ export function mount(el, args, ctx) {
 	const providers = usableIds('rail');
 	const field = searchField({ placeholder: t('SearchStation'), label: t('SearchStation'), onInput: () => onSearch() });
 	const search = field.input;
-	const results = h('div');
-	const body = h('div');
+	const results = h('div', { class: 'multi' });
+	const body = h('div', { class: 'multi' });
 	patch(el, topBar({ title: t('Trains') }), h('div', { class: 'searchbar' }, field.el), results, body);
 
 	if (!providers.length) {

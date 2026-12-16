@@ -74,6 +74,8 @@ function applyTheme() {
 	setMapPrefs({ ...pref('Map', s), ...Object.fromEntries(['Style', 'Buildings', 'Colors', 'Labels', 'LateMin', 'Rotate', 'Start', 'StopSize', 'FavStars', 'Platforms', 'Routes', 'Predict'].map((k) => [k, pref(`Map.${k}`, s)])) });
 	themeChanged();
 	if (!preview) drawAppIcon().catch(() => {});
+	const back = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+	for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = back;
 }
 
 let iconDrawn = '';
@@ -92,7 +94,7 @@ async function drawAppIcon() {
 	if (link) link.href = `data:image/svg+xml,${encodeURIComponent(appIcon(color, ink, 64))}`;
 	const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI_INTERNALS__?.invoke;
 	if (!invoke || /android|iphone|ipad/i.test(navigator.userAgent)) return;
-	const saved = localStorage.getItem('sp.appicon');
+	const saved = localStorage.getItem('sp.appicon.2');
 	if (first && accent === 'blue' && !saved) return;
 	const img = new Image(256, 256);
 	img.src = `data:image/svg+xml,${encodeURIComponent(appIcon(color, ink, 256))}`;
@@ -103,7 +105,7 @@ async function drawAppIcon() {
 	g.drawImage(img, 0, 0, 256, 256);
 	const png = [...new Uint8Array(await (await new Promise((ok) => c.toBlob(ok, 'image/png'))).arrayBuffer())];
 	await invoke('app_icon', { png, save: saved !== key });
-	localStorage.setItem('sp.appicon', key);
+	localStorage.setItem('sp.appicon.2', key);
 }
 
 function applyRemoteConfig() {

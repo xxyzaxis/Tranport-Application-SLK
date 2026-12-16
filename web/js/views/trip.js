@@ -86,7 +86,7 @@ export function mount(el, args, ctx) {
 	let data = null;
 	let lastTs = null;
 	const head = h('div');
-	const body = h('div', null, skeleton(8));
+	const body = h('div', { class: 'multi' }, skeleton(8));
 	patch(el, head, body);
 
 	function isTracked() {

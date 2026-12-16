@@ -1,6 +1,6 @@
 import { leave } from './dialog.js';
 import { h, icon, patch, motionOk } from '../core/dom.js';
-import { modern } from '../core/design.js';
+import { modern, THEMES } from '../core/design.js';
 import { t, locale } from '../core/i18n.js';
 import { hm, until, delayText, dist, dayLabel, nowSec, ago } from '../core/format.js';
 import { getCatalog } from '../core/catalog.js';
@@ -101,7 +101,6 @@ export function ticker(row) {
 		if (dir > 0 ? pos >= max : pos <= 0) {
 			pos = Math.max(0, Math.min(max, pos));
 			dir = -dir;
-			wait(1800);
 		}
 		const whole = Math.floor(pos);
 		row.scrollLeft = whole;
@@ -400,14 +399,15 @@ export function dropdown({ label, value, options, onChange }) {
 }
 
 export function themeSwitch(value, onChange) {
-	const opts = [['system', 'auto', t('System')], ['light', 'sun', t('Light')], ['sepia', 'sun', t('Sepia')], ['dim', 'moon', t('Dim')], ['dark', 'moon', t('Dark')]];
-	const wrap = h('div', { class: 'seg theme', role: 'radiogroup', 'aria-label': t('Theme') });
-	const draw = () => patch(wrap, opts.map(([v, ic, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': v === value ? 'true' : 'false', 'aria-pressed': v === value ? 'true' : 'false', onclick: () => {
-		if (v === value) return;
-		value = v;
-		draw();
-		onChange(v);
-	} }, icon(ic, 's'), l)));
+	const wrap = h('div', { class: 'themes', role: 'radiogroup', 'aria-label': t('Theme') });
+	const all = [{ Id: 'system', Label: 'System', Back: '#ffffff', Ink: '#171b24', Accent: '#1769e8' }, ...THEMES];
+	const draw = () => patch(wrap, all.map((x) => h('button', { type: 'button', role: 'radio', 'aria-checked': x.Id === value ? 'true' : 'false', title: t(x.Label), onclick: () => {
+		if (x.Id === value) return;
+		value = x.Id;
+		for (const b of wrap.children) b.setAttribute('aria-checked', 'false');
+		wrap.children[all.indexOf(x)].setAttribute('aria-checked', 'true');
+		onChange(value);
+	} }, h('i', { class: x.Id === 'system' ? 'sys' : null, style: { '--a': x.Back, '--i': x.Ink, '--c': x.Accent } }), h('span', null, t(x.Label)))));
 	draw();
 	return wrap;
 }

@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.2.0
+
+- On a computer you can drag the edge of the panel to make it as wide as you like. The size is remembered, and wide panels split departures, stops, lines and settings into columns. Double-click the edge to go back.
+- Nine more themes: White, Mint, Rose, Ice, Midnight, Forest, Plum, Coffee and High contrast.
+- Signing in another device is simpler: the device where you are signed in shows a QR code and one 6-character code, and the new device scans or types it.
+- Emails arrive in your language, theme and app color.
+- Main stations are round red badges, ordinary stops are signs on a pole, favorites are the yellow star again.
+- Windows: the new icon now also shows in the taskbar, the Start menu and on the desktop.
+- The direction bar turns around without stopping, and the header has more room.
+
 ## v4.1.1
 
 - Main stations and ordinary stops now look different: main stations are large red pins, ordinary stops are small bus stop signs on a pole. Zoomed in, the signs of a main station are red.
