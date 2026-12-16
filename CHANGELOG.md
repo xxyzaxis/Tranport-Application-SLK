@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.2.1
+
+- Main stations use the red bus stop sign at every zoom. The round badge is gone, and a station is never drawn twice.
+- The privacy policy is available in all eight languages and opens in yours, in your theme, from the app and from emails.
+- Admin panel in the Windows and Android apps: the live data sources are no longer reported as down when they work.
+- Emails can show the Spoje logo next to the sender.
+
 ## v4.2.0
 
 - On a computer you can drag the edge of the panel to make it as wide as you like. The size is remembered, and wide panels split departures, stops, lines and settings into columns. Double-click the edge to go back.

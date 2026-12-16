@@ -199,13 +199,7 @@ const loadSvg = (svg, w, h = w) => new Promise((resolve) => {
 });
 const BUS = '<path fill-rule="evenodd" d="M10.3 5h3.4v1.1h1.5a1.8 1.8 0 0 1 1.8 1.8v.5h1v1.9h-1v5.1a.8.8 0 0 1-.8.8h-.3v1.5h-2.1v-1.5h-3.6v1.5H8.1v-1.5h-.3a.8.8 0 0 1-.8-.8v-5.1H6V8.4h1v-.5a1.8 1.8 0 0 1 1.8-1.8h1.5ZM8.2 8.1v3.7h7.6V8.1ZM8.9 13.1a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Zm6.2 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"/>';
 
-// Main stations: a round red badge with a shaded side and a bus on a white disc.
-function stationSign(w) {
-	const px = Math.round(w * density());
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24"><defs><clipPath id="c"><circle cx="12" cy="12" r="10.6"/></clipPath></defs><circle cx="12" cy="12" r="10.6" fill="#f5484b"/><path clip-path="url(#c)" d="M3 22C13 22 21 15 23 4V24H3Z" fill="#cf2a30"/><circle cx="12" cy="12" r="10.9" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="12" cy="12" r="8" fill="#fff"/><g fill="#a4161a" transform="translate(12 12) scale(.94) translate(-12 -11.4)">${BUS}</g></svg>`, px);
-}
-
-// Ordinary stops: a small bus stop sign on a pole, standing on the place.
+// A bus stop sign on a pole, standing on the place: red for main stations, white for other stops.
 function poleSign(w, face, ink, edge) {
 	const px = Math.round(w * density());
 	const py = Math.round(px * 4 / 3);
@@ -217,7 +211,9 @@ const stopSign = (kind, k) => (kind === 'stop-sel' ? poleSign(37 * k, '#1f1f1f',
 
 // Signs are drawn at the size they are shown and swapped at these zooms, never stretched.
 const STOP_STEPS = [[0, .88], [14.5, 1], [16, 1.15], [17.5, 1.35], [18.6, 1.6]];
-const MAJOR_STEPS = [[0, .5], [11, .6], [12.8, .78], [14, .92]];
+const MAJOR_STEPS = [[0, .62], [11, .74], [12.8, .9], [14, 1]];
+// From here a main station shows a sign for each place its buses stop, instead of one for all.
+const SPLIT = 14.8;
 const bySteps = (steps, pick) => ['step', ['zoom'], pick(0), ...steps.slice(1).flatMap(([z], i) => [z, pick(i + 1)])];
 
 // The way a stop's buses go: a small compass on the corner of its sign.
@@ -237,7 +233,7 @@ async function addSigns(dark) {
 	};
 	await Promise.all([
 		...STOP_STEPS.flatMap(([, k], i) => ['stop', 'stop-sel', 'stop-main'].flatMap((id) => [put(`${id}@${i}`, stopSign(id, k)), put(`dir-${id}@${i}`, dirSign(id, k))])),
-		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, stationSign(35 * k)), put(`major-fav@${i}`, majorImage(true, dark, 32 * k))]),
+		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, stopSign('stop-main', k * 1.08)), put(`major-fav@${i}`, majorImage(true, dark, 29 * k))]),
 	]);
 }
 
@@ -749,9 +745,9 @@ function addLayers() {
 		'circle-stroke-width': 1.5,
 	} });
 	map.addLayer({ id: 'stop-cluster-count', type: 'symbol', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': FONTS[family()].Bold, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': modern ? '#ffffff' : dark ? '#f2f2f5' : '#14161b' } });
-	// The signs of a main station appear as its large pin fades out, so a station is never drawn twice.
+	// A main station is never drawn twice: either its one sign, or the signs of its places.
 	const under = ['case', ['all', ['==', ['get', 'main'], 1], ['==', ['get', 'sel'], 0]], 0, 1];
-	const signFade = modern ? ['interpolate', ['linear'], ['zoom'], 14.4, under, 15.1, 1] : 1;
+	const signFade = modern ? ['step', ['zoom'], under, SPLIT, 1] : 1;
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
 		'icon-image': modern ? bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], `stop-sel@${i}`, ['==', ['get', 'main'], 1], `stop-main@${i}`, `stop@${i}`]) : ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
 		'icon-anchor': modern ? 'bottom' : 'center',
@@ -761,8 +757,8 @@ function addLayers() {
 		'symbol-sort-key': ['+', ['*', 2, ['get', 'sel']], ['get', 'main']],
 	}, paint: { 'icon-opacity': signFade } });
 	map.addLayer({ id: 'stop-labels', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
-		'text-field': ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], poiShown ? ['==', ['get', 'osm'], 1] : false, '', ['step', ['zoom'], '', 16.5, ['get', 'name']]],
-		'text-font': FONTS[family()].Regular,
+		'text-field': modern ? ['step', ['zoom'], ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], ''], SPLIT, ['case', ['any', ['==', ['get', 'sel'], 1], ['==', ['get', 'main'], 1]], ['get', 'name'], ''], 16.5, ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], poiShown ? ['==', ['get', 'osm'], 1] : false, '', ['get', 'name']]] : ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], poiShown ? ['==', ['get', 'osm'], 1] : false, '', ['step', ['zoom'], '', 16.5, ['get', 'name']]],
+		'text-font': modern ? ['case', ['==', ['get', 'main'], 1], ['literal', FONTS[family()].Bold], ['literal', FONTS[family()].Regular]] : FONTS[family()].Regular,
 		'text-size': ['case', ['==', ['get', 'sel'], 1], 12.5, 11.5],
 		'text-anchor': 'top',
 		'text-offset': [0, modern ? .3 : 1.4],
@@ -799,7 +795,8 @@ function addLayers() {
 		'circle-stroke-width': 2.2,
 	} });
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
-	map.addLayer({ id: 'major', type: 'symbol', source: 'major', maxzoom: 15.6, layout: {
+	map.addLayer({ id: 'major', type: 'symbol', source: 'major', maxzoom: modern ? SPLIT : 15.6, layout: {
+		...(modern ? { 'icon-anchor': ['case', ['==', ['get', 'fav'], 1], 'center', 'bottom'] } : {}),
 		'icon-image': modern ? bySteps(MAJOR_STEPS, (i) => ['case', ['==', ['get', 'fav'], 1], `major-fav@${i}`, `major@${i}`]) : ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
 		'icon-size': majorSize(),
 		'icon-allow-overlap': true,
@@ -808,10 +805,10 @@ function addLayers() {
 		'text-font': FONTS[family()].Bold,
 		'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 13.5, 12.5, 16, 15],
 		'text-anchor': 'top',
-		'text-offset': ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
+		'text-offset': modern ? ['case', ['==', ['get', 'fav'], 1], ['literal', [0, 1.1]], ['literal', [0, .25]]] : ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
 		'text-optional': true,
 		'text-max-width': 9,
-	}, paint: { 'text-color': dark ? '#fff' : modern ? '#171b24' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.3, 1, 15.5, 0], 'text-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.5, 0] } });
+	}, paint: { 'text-color': dark ? '#fff' : modern ? '#171b24' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, ...(modern ? {} : { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.3, 1, 15.5, 0], 'text-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.5, 0] }) } });
 	map.addLayer({ id: 'alerts', type: 'symbol', source: 'alerts', layout: {
 		'icon-image': 'alert-pin',
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 14, 0.9, 17, 1.1],

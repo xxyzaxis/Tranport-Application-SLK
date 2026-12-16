@@ -131,7 +131,7 @@ ${device ? `<table role="presentation" width="100%" cellpadding="0" cellspacing=
 <table role="presentation" cellpadding="0" cellspacing="0"><tr><td class="btn" bgcolor="${acc}" style="border-radius:6px;background:${acc}"><a class="btn" href="${safe(link)}" style="display:inline-block;padding:13px 24px;${font};font-size:16px;line-height:20px;font-weight:600;color:${on};text-decoration:none;border-radius:6px">${safe(button)}</a></td></tr></table>
 <p class="dim" style="margin:24px 0 0;font-size:14px;line-height:21px;color:${dim}">${safe(foot)}</p>
 </td></tr>
-<tr><td class="pad line" style="padding:18px 36px 22px;border-top:1px solid ${line}"><p class="dim" style="margin:0 0 10px;${small}">${safe(t.Link)}<br><a class="acc" href="${safe(link)}" style="color:${acc};word-break:break-all">${safe(link)}</a></p><p class="dim" style="margin:0;${small}">${safe(t.Why)} <a class="acc" href="${SITE}/privacy/" style="color:${acc}">${safe(t.Privacy)}</a></p></td></tr>
+<tr><td class="pad line" style="padding:18px 36px 22px;border-top:1px solid ${line}"><p class="dim" style="margin:0 0 10px;${small}">${safe(t.Link)}<br><a class="acc" href="${safe(link)}" style="color:${acc};word-break:break-all">${safe(link)}</a></p><p class="dim" style="margin:0;${small}">${safe(t.Why)} <a class="acc" href="${SITE}/privacy/?lang=${TEXT[lang] ? lang : 'en'}${system ? '' : `&amp;look=${theme}+${accent}`}" style="color:${acc}">${safe(t.Privacy)}</a></p></td></tr>
 </table></td></tr></table></body></html>`;
 	const text = ['Spoje', '', title, '', body, device ? `${t.Device}: ${device}` : null, '', `${button}: ${link}`, '', foot, '', '--', t.Why].filter((x) => x !== null).join('\n');
 	return { to, from: FROM[SENDER[kind]], subject: title, text, html };

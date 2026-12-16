@@ -7,7 +7,10 @@ import * as acc from '../core/account.js';
 import { openExternal } from './update.js';
 import { qrInto, scanQr } from './sync.js';
 
-export const POLICY = `${SITE}/privacy/`;
+export const policyUrl = () => {
+	const s = store.Get('settings');
+	return `${SITE}/privacy/?lang=${lang()}&look=${s.Theme || 'system'}+${s.Accent || 'blue'}`;
+};
 
 function say(e) {
 	const key = `E_${e?.message}`;
@@ -127,7 +130,7 @@ export function accountForm(ctx, busy = () => {}, code = '') {
 		if (mode === 'up') {
 			const p = pass(t('A_Password'), true);
 			return patch(box, tabs, form([e.el, p.el,
-				h('p', { class: 'muted acc-s' }, t('A_Stored'), ' ', h('button', { class: 'lnk', type: 'button', onclick: () => openExternal(POLICY) }, t('A_Policy')))],
+				h('p', { class: 'muted acc-s' }, t('A_Stored'), ' ', h('button', { class: 'lnk', type: 'button', onclick: () => openExternal(policyUrl()) }, t('A_Policy')))],
 			t('A_SignUp'), async () => {
 				const value = strong(p.input.value);
 				busy(true);
@@ -265,7 +268,7 @@ export function mountAccount(el, ctx) {
 			section(t('A_Devices'), h('div', null, h('button', { class: 'row', type: 'button', onclick: () => ctx.go('sync/add') }, icon('qr'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('P_Add')), h('span', { class: 't2' }, t('P_AddSub'))), icon('chev', 's')), [...me.Sessions].sort((a, b) => b.Seen - a.Seen).map((s) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, s.Device), h('span', { class: 't2' }, s.Id === me.Device ? t('A_This') : when(s.Seen))),
 				s.Id === me.Device ? null : h('button', { class: 'btn alt sm', type: 'button', onclick: () => acc.revoke(s.Id).then(set, (e) => toast(say(e))) }, t('A_SignOut')))))),
 			h('button', { class: 'row', type: 'button', onclick: () => save().catch((e) => toast(say(e))) }, icon('download'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('A_Export')))),
-			h('button', { class: 'row', type: 'button', onclick: () => openExternal(POLICY) }, icon('info'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('A_Policy')))),
+			h('button', { class: 'row', type: 'button', onclick: () => openExternal(policyUrl()) }, icon('info'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('A_Policy')))),
 			row('del', 'trash', t('A_Delete'), t('A_DeleteSub'), () => proof(t('A_Delete'), async (p, c) => {
 				gone = true;
 				try {

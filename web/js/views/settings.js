@@ -3,7 +3,7 @@ import { reapply } from '../ui/sheet.js';
 import { signOut } from '../core/account.js';
 import { cfg } from '../core/remote.js';
 import { openExternal } from './update.js';
-import { POLICY } from './account.js';
+import { policyUrl } from './account.js';
 import { h, icon, patch, patchSmooth, toast, motionOk } from '../core/dom.js';
 import { t, lang } from '../core/i18n.js';
 import { store } from '../core/store.js';
@@ -271,7 +271,7 @@ export function mount(el, args, ctx) {
 			case 'sync':
 				return h('a', { class: 'row', href: '#sync', style: { textDecoration: 'none', color: 'inherit' } }, icon('sync'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('Sync')), h('span', { class: 't2' }, store.Get('sync')?.Token ? `${t('SyncOn')} · ${store.Get('sync').Email}` : store.Get('sync')?.Code ? `${t('SyncOn')} · ${store.Get('sync').Code.slice(0, 4)}-…` : t('A_Choose'))), icon('chev', 's'));
 			case 'policy':
-				return h('button', { class: 'row', onclick: () => openExternal(POLICY) }, icon('shield'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('A_Policy'))), icon('chev', 's'));
+				return h('button', { class: 'row', onclick: () => openExternal(policyUrl()) }, icon('shield'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('A_Policy'))), icon('chev', 's'));
 			case 'storage':
 				return h('div', null,
 					h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('S_Storage')), h('span', { class: 't2' }, storage == null ? '…' : t('S_StorageUsed', { size: storage }))),

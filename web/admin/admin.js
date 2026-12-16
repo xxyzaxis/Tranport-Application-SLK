@@ -252,12 +252,13 @@ const SOURCES = [
 	{ name: 'Website files', what: 'The site and app updates', url: '/app/files.json' },
 ];
 
+// The live feeds are asked the way the page itself asks them: the apps pass /up/ on by themselves.
 async function loadSources() {
 	const before = sources;
 	sources = await Promise.all(SOURCES.map(async (s, i) => {
 		const t = performance.now();
 		try {
-			const r = await fetch(BASE + s.url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+			const r = await fetch(s.url.startsWith('/up/') ? s.url : BASE + s.url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
 			if (r.ok) await r.arrayBuffer();
 			return { ...s, ok: r.ok, note: r.ok ? `${Math.round(performance.now() - t)} ms` : `error ${r.status}`, since: r.ok ? 0 : before?.[i]?.since || Date.now() };
 		} catch {
@@ -639,7 +640,7 @@ function appPage() {
 
 function privacyPage() {
 	const missing = lazy(() => [!!draft.LegalName, !!draft.LegalContact], () => (draft.LegalName && draft.LegalContact ? [] : h('div', { class: 'alarm soft' }, icon('info'), h('div', null, h('b', null, 'The policy is not complete yet'), h('p', null, 'GDPR requires the name of whoever runs the site and a way to contact them.')))));
-	const out = simple('privacy', () => ({ el: h('p', null, h('a', { href: `${BASE}/privacy/`, target: '_blank', rel: 'noopener' }, 'Open the privacy policy')), update: missing.update }));
+	const out = simple('privacy', () => ({ el: h('p', null, h('a', { href: `${BASE}/privacy/?lang=en`, target: '_blank', rel: 'noopener' }, 'Open the privacy policy')), update: missing.update }));
 	out.el.prepend(missing.el);
 	missing.update();
 	return out;
