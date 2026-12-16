@@ -8,7 +8,7 @@ import { provider } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { normalize } from '../core/text.js';
 import { hm, nowSec } from '../core/format.js';
-import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown, ticker } from '../ui/components.js';
+import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown, ticker, swallowClick } from '../ui/components.js';
 import { frame, movedSince, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
 import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
@@ -110,11 +110,50 @@ export function mount(el, args, ctx) {
 	let place = { Name: '', Stops: ids, Modes: [] };
 
 	const title = h('h1', null, ' ');
+	// With several directions at a stop only the chosen one becomes a favorite. When none is chosen, ask which.
+	const favPlace = (id) => {
+		const p = platforms.find((x) => x.Id === id);
+		return p ? { ...place, Stops: [id], Lat: p.Pos?.Lat ?? place.Lat, Lon: p.Pos?.Lon ?? place.Lon, Dir: platformLabel(p) } : place;
+	};
+	const drawStar = () => star.classList.toggle('on', only ? !!favoriteStop([only]) : !!favoriteStop(ids) || platforms.some((p) => favoriteStop([p.Id])));
 	const star = iconButton('star', t('Favorites'), () => {
-		const added = toggleFavoriteStop(place, category);
-		star.classList.toggle('on', added);
-		toast(added ? t('Saved') : t('Removed'));
+		if (only || platforms.length < 2) {
+			const added = toggleFavoriteStop(only ? favPlace(only) : place, category);
+			drawStar();
+			toast(added ? t('Saved') : t('Removed'));
+			return;
+		}
+		favMenu();
 	}, !!favoriteStop(ids), 'star');
+	let closeFavMenu = () => {};
+	function favMenu() {
+		closeFavMenu();
+		const line = (label, stops, at) => h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': favoriteStop(stops) ? 'true' : 'false', onclick: (e) => {
+			const added = toggleFavoriteStop(at(), category);
+			e.currentTarget.setAttribute('aria-checked', added ? 'true' : 'false');
+			drawStar();
+		} }, icon('star', 's'), h('span', null, label));
+		const menu = h('div', { class: 'dd-menu favmenu', role: 'menu', 'aria-label': t('FavDirs') }, h('p', null, t('FavDirs')),
+			platforms.map((p) => line(platformLabel(p), [p.Id], () => favPlace(p.Id))), line(t('AllDirections'), ids, () => place));
+		document.body.append(menu);
+		const r = star.getBoundingClientRect();
+		menu.style.left = `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth))}px`;
+		menu.style.top = `${Math.min(r.bottom + 6, innerHeight - menu.offsetHeight - 8)}px`;
+		const away = (e) => {
+			if (e.type === 'keydown' ? e.key !== 'Escape' : menu.contains(e.target)) return;
+			closeFavMenu();
+			if (e.type !== 'keydown') swallowClick();
+		};
+		closeFavMenu = () => {
+			menu.remove();
+			removeEventListener('pointerdown', away, true);
+			removeEventListener('keydown', away, true);
+			closeFavMenu = () => {};
+		};
+		addEventListener('pointerdown', away, true);
+		addEventListener('keydown', away, true);
+		menu.querySelector('button').focus();
+	}
 	const watchKey = { Type: 'stop', StopId: ids[0] };
 	const bell = iconButton('bell', t('NotifyDelays'), async () => {
 		const w = findWatch(watchKey);
@@ -253,6 +292,7 @@ export function mount(el, args, ctx) {
 	function draw() {
 		if (!last) return;
 		drawChips(last.Items);
+		drawStar();
 		const items = visible(current(last.Items));
 		drawLine();
 		lineBar.nextSibling?.classList?.toggle('hide', !!line);
@@ -399,6 +439,7 @@ export function mount(el, args, ctx) {
 	});
 
 	return () => {
+		closeFavMenu();
 		stopped = true;
 		setLines([]);
 		task.Stop();

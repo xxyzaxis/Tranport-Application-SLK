@@ -83,7 +83,7 @@ function entry(d, live, fav) {
 	};
 }
 
-export async function stopItems(ids, { lines = [], only = '', head = '', max = 60 } = {}) {
+export async function stopItems(ids, { lines = [], only = '', head = '', max = 60, onlyFav = false } = {}) {
 	const params = (date) => ({ params: { stops: ids, date } });
 	const [dep, t0, t1] = await Promise.all([
 		api('/api/departures', { params: { stops: ids, limit: 40, mode: 'dep', window: 3 * 3600 } }).catch(() => null),
@@ -99,7 +99,9 @@ export async function stopItems(ids, { lines = [], only = '', head = '', max = 6
 	// The same choices as the stop screen in the app: favorites highlighted, cancelled trips shown or not.
 	const fav = pref('Dep.HighlightFav') ? favorites() : null;
 	const showCancelled = pref('Dep.ShowCancelled');
+	const mine = onlyFav ? favorites() : null;
 	const items = [...all.values()]
+		.filter((d) => !mine || isFav(mine, d))
 		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only) && (!head || d.Headsign === head))
 		.filter((d) => showCancelled || !['cancelled', 'skipped'].includes(live.get(key(d))?.Status))
 		.filter((d) => !expired(live.get(key(d)) ?? { Scheduled: d.Scheduled, Status: 'scheduled' }, now))
@@ -109,6 +111,44 @@ export async function stopItems(ids, { lines = [], only = '', head = '', max = 6
 	const name = dep?.Stops?.[0]?.Name ?? t0?.Stops?.[0]?.Name ?? '';
 	const lineNames = new Set(items.map((i) => i.L));
 	return { Name: name, Route: `stop/${encodeURIComponent(ids.join(','))}`, Items: items, Lines: lineNames, Live: (dep?.Realtime ?? []).length > 0 };
+}
+
+// The timetable of one later day for a stop, kept on the phone so a widget goes on without the app.
+async function dayItems(ids, date, { lines = [], only = '', head = '', onlyFav = false } = {}) {
+	const r = await api('/api/timetable', { params: { stops: ids, date } }).catch(() => null);
+	const fav = favorites();
+	const mark = pref('Dep.HighlightFav') ? fav : null;
+	return (r?.Items ?? [])
+		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only) && (!head || d.Headsign === head) && (!onlyFav || isFav(fav, d)))
+		.map((d) => entry({ ...d, Scheduled: d.Time }, null, mark))
+		.sort((a, b) => a.S - b.S);
+}
+
+const DAYS = 10;
+const DAYS_EVERY = 6 * 3600;
+const daysAt = new Map();
+
+// The next days of a widget, in the same shape as its data: { "20261217": { Items } } or { Stops: [{ Items }] }.
+// The widget takes its next hours from them by itself, every hour.
+async function buildDays(type, cfg, data, favs) {
+	const keys = Array.from({ length: DAYS }, (_, i) => String(dayKey(i)));
+	const list = async (ids, opts) => Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await dayItems(ids, Number(k), opts)])));
+	if (type === 'favorites' || (type === 'nearby' && data.Stops)) {
+		const stops = await Promise.all(data.Stops.map((s) => list(decodeURIComponent(s.Route.replace(/^stop\//, '')).split(','), { onlyFav: cfg.OnlyFav })));
+		return Object.fromEntries(keys.map((k) => [k, { Stops: stops.map((s) => ({ Items: s[k] })) }]));
+	}
+	const stop = cfg.Stop ?? (favs[0] ? { Ids: favs[0].Ids } : null);
+	if (!stop) return null;
+	const opts = { lines: type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines ?? [], only: cfg.Platform ?? '', head: cfg.Head ?? '', onlyFav: cfg.OnlyFav };
+	if (type === 'timetable') {
+		const hours = await timetableHours(stop, cfg, DAYS);
+		return Object.fromEntries(keys.map((k, i) => [k, { Hours: hours.Hours.filter((x) => x.D === i).map((x) => ({ ...x, D: 0 })) }]));
+	}
+	if (type === 'next' || type === 'departures') {
+		const items = await list(stop.Ids, opts);
+		return Object.fromEntries(keys.map((k) => [k, { Items: items[k] }]));
+	}
+	return null;
 }
 
 function journeyItems(list) {
@@ -204,13 +244,15 @@ async function build(w, force) {
 	last.set(w.Id, nowSec());
 	const base = { Skew: clockOffsetSec(), BuiltAt: nowSec(), LiveEvery: LIVE_EVERY[s.Widget?.Refresh] ?? 45 };
 	if (type === 'favorites') {
-		const chosen = cfg.Stops?.length ? cfg.Stops.map((k) => favs.find((f) => favKey(f) === k)).filter(Boolean) : favs.slice(0, 4);
+		// Stops that are no longer favorites drop out; when none of the chosen ones is left, all favorites show.
+		const picked = (cfg.Stops ?? []).map((k) => favs.find((f) => favKey(f) === k)).filter(Boolean);
+		const chosen = picked.length ? picked : favs.slice(0, 4);
 		if (!chosen.length) return { cfg, data: null };
 		const stops = await Promise.all(chosen.slice(0, 6).map(async (f) => {
-			const r = await stopItems(f.Ids, { max: 40 });
-			return { Title: f.Name, Route: r.Route, Items: r.Items };
+			const r = await stopItems(f.Ids, { max: 40, onlyFav: cfg.OnlyFav });
+			return { Title: `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, Route: r.Route, Items: r.Items };
 		}));
-		return { cfg, data: { ...base, Layout: 'groups', Title: cfg.Title || '', Sub: '', Route: '', Stops: stops } };
+		return { cfg, data: { ...base, Layout: 'groups', Title: cfg.Title || '', Sub: '', Route: '', Stops: stops, ...(cfg.OnlyFav ? { Empty: t('WidgetNoFavDep') } : {}) } };
 	}
 	if (type === 'alerts') {
 		const fav = store.Get('favorites');
@@ -250,19 +292,19 @@ async function build(w, force) {
 	if (!stop) return { cfg, data: null };
 	if (type === 'timetable') return { cfg, data: { ...base, ...(await timetableHours(stop, cfg)) } };
 	const lines = type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines ?? [];
-	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', head: cfg.Head ?? '', max: type === 'next' ? 40 : 300 });
+	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', head: cfg.Head ?? '', max: type === 'next' ? 40 : 300, onlyFav: cfg.OnlyFav });
 	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
 	const title = cfg.Title || (type === 'next' && cfg.Line ? `${cfg.Line} · ${stop.Name || r.Name}` : stop.Name || r.Name);
 	const notes = type === 'departures' ? notesFor(r.Lines, await disruptions()) : [];
-	return { cfg, data: { ...base, Layout: type === 'next' || small ? 'big' : 'list', Title: title, Sub: sub, Route: r.Route, Items: r.Items, Notes: notes } };
+	return { cfg, data: { ...base, Layout: type === 'next' || small ? 'big' : 'list', Title: title, Sub: sub, Route: r.Route, Items: r.Items, Notes: notes, ...(cfg.OnlyFav ? { Empty: t('WidgetNoFavDep') } : {}) } };
 }
 
 // Today's and tomorrow's departures of a stop by hour, like the timetable at the stop.
-async function timetableHours(stop, cfg) {
+async function timetableHours(stop, cfg, span = 2) {
 	const lines = cfg.Lines ?? [];
-	const days = await Promise.all([0, 1].map((d) => api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(d) } }).catch(() => null)));
+	const days = await Promise.all(Array.from({ length: span }, (_, d) => d).map((d) => api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(d) } }).catch(() => null)));
 	const hourOf = (sec) => new Date(sec * 1000).toLocaleTimeString('en-GB', { timeZone: 'Europe/Bratislava', hour: '2-digit', minute: '2-digit', hour12: false }).split(':');
-	const today = dayKey(0);
+	const order = new Map(Array.from({ length: span + 1 }, (_, d) => [dayKey(d), d]));
 	const out = new Map();
 	const shown = new Set();
 	for (const [d, r] of days.entries()) {
@@ -270,7 +312,7 @@ async function timetableHours(stop, cfg) {
 			if (lines.length && !lines.includes(String(x.Line?.Name))) continue;
 			if (cfg.Platform && x.Stop?.Id !== cfg.Platform) continue;
 			if (cfg.Head && x.Headsign !== cfg.Head) continue;
-			const day = Number(new Date(x.Time * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', '')) === today ? 0 : 1;
+			const day = order.get(Number(new Date(x.Time * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', ''))) ?? span;
 			if (x.Time < nowSec() - 60) continue;
 			const [h, m] = hourOf(x.Time);
 			const k = `${day}|${h}`;
@@ -304,7 +346,13 @@ export async function syncWidgets(only = null) {
 			const w = only && only.Id === w0.Id ? { ...w0, Config: only.Config } : w0;
 			const built = await build(w, !!only);
 			if (!built) continue;
-			await core().invoke('widget_save', { id: w.Id, config: built.cfg, data: built.data });
+			const type = typeOf({ ...w, Config: built.cfg });
+			let days = null;
+			if (built.data && (only || nowSec() - (daysAt.get(w.Id) ?? 0) > DAYS_EVERY)) {
+				days = await buildDays(type, built.cfg, built.data, store.Get('favorites').Stops).catch(() => null);
+				daysAt.set(w.Id, nowSec());
+			}
+			await core().invoke('widget_save', { id: w.Id, config: built.cfg, data: built.data, days });
 		}
 		await core().invoke('widget_refresh');
 	} catch {
@@ -341,6 +389,16 @@ export function startWidgets(go) {
 		shown = colors(v);
 		last.clear();
 		setTimeout(() => syncWidgets(), 400);
+	});
+	// A changed favorite reaches the widgets at once, with the days kept on the phone.
+	let favTimer = 0;
+	store.On('favorites', () => {
+		clearTimeout(favTimer);
+		favTimer = setTimeout(() => {
+			last.clear();
+			daysAt.clear();
+			syncWidgets();
+		}, 700);
 	});
 	setInterval(() => document.visibilityState === 'visible' && syncWidgets(), 60000);
 	addEventListener('visibilitychange', () => {

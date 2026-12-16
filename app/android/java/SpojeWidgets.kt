@@ -88,6 +88,10 @@ object SpojeWidgets {
 		var next = Long.MAX_VALUE
 		for ((cls, kind) in kinds) {
 			for (id in m.getAppWidgetIds(ComponentName(ctx, cls))) {
+				try {
+					roll(ctx, id)
+				} catch (e: Exception) {
+				}
 				val t = try {
 					render(ctx, m, id, kind)
 				} catch (e: Exception) {
@@ -339,6 +343,68 @@ object SpojeWidgets {
 		JSONObject(File(dir(c), "$id.json").readText())
 	} catch (e: Exception) {
 		null
+	}
+
+	private fun dayName(at: Long): String = SimpleDateFormat("yyyyMMdd", Locale.US).apply { timeZone = TimeZone.getTimeZone("Europe/Bratislava") }.format(Date(at * 1000))
+
+	private fun day(c: Context, id: Int, at: Long): JSONObject? = try {
+		JSONObject(File(dir(c), "$id.day-${dayName(at)}.json").readText())
+	} catch (e: Exception) {
+		null
+	}
+
+	// Departures from now on, at least six hours and forty rows of them, with the live times the app
+	// already knows kept.
+	private fun window(old: JSONArray?, parts: List<JSONArray?>, now: Long): JSONArray {
+		val known = HashMap<String, JSONObject>()
+		if (old != null) for (i in 0 until old.length()) old.optJSONObject(i)?.let { known["${it.optLong("S")}|${it.optString("L")}|${it.optString("R")}"] = it }
+		val out = JSONArray()
+		for (p in parts) {
+			if (p == null) continue
+			for (i in 0 until p.length()) {
+				val o = p.optJSONObject(i) ?: continue
+				val s = o.optLong("S")
+				if (s < now - 1800) continue
+				if (s > now + 6 * 3600 && out.length() >= 40) return out
+				out.put(known["$s|${o.optString("L")}|${o.optString("R")}"] ?: o)
+			}
+		}
+		return out
+	}
+
+	// Once an hour a widget takes its next hours from the days the app has stored, so it never runs out
+	// while the app stays closed.
+	private fun roll(c: Context, id: Int) {
+		val now = System.currentTimeMillis() / 1000
+		val file = read(c, id) ?: return
+		val data = file.optJSONObject("Data") ?: return
+		val hour = now / 3600
+		val saved = file.optLong("SavedAt") / 1000
+		if (file.optLong("Rolled") == hour || now - saved < 1800) return
+		val today = day(c, id, now) ?: return
+		val next = day(c, id, now + 86400)
+		// Night trips belong to the day before.
+		val early = java.util.Calendar.getInstance(TimeZone.getTimeZone("Europe/Bratislava")).get(java.util.Calendar.HOUR_OF_DAY) < 4
+		val before = if (early) day(c, id, now - 86400) else null
+		fun merge(target: JSONObject, pick: (JSONObject) -> JSONObject?) {
+			val parts = listOf(before, today, next).map { it?.let(pick)?.optJSONArray("Items") }
+			if (parts.any { it != null }) target.put("Items", window(target.optJSONArray("Items"), parts, now))
+		}
+		val stops = data.optJSONArray("Stops")
+		if (today.has("Hours")) {
+			val hours = JSONArray()
+			today.optJSONArray("Hours")?.let { a -> for (i in 0 until a.length()) hours.put(a.optJSONObject(i)) }
+			next?.optJSONArray("Hours")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { hours.put(JSONObject(it.toString()).put("D", 1)) } }
+			data.put("Hours", hours)
+		} else if (stops != null) {
+			for (i in 0 until stops.length()) stops.optJSONObject(i)?.let { s -> merge(s) { it.optJSONArray("Stops")?.optJSONObject(i) } }
+		} else {
+			merge(data) { it }
+		}
+		file.put("Rolled", hour).put("RolledAt", now * 1000)
+		val tmp = File(dir(c), "$id.roll")
+		tmp.writeText(file.toString())
+		tmp.renameTo(File(dir(c), "$id.json"))
 	}
 
 	private fun palette(c: Context, config: JSONObject?, style: String = "standard"): Palette {
@@ -602,7 +668,7 @@ object SpojeWidgets {
 		v.setTextViewText(R.id.title, title)
 		v.setTextColor(R.id.title, p.ink)
 		val liveShown = liveAtMs > 0 && liveAtMs > saved
-		val updatedAt = maxOf(saved, if (liveShown) liveAtMs else 0L)
+		val updatedAt = maxOf(saved, file?.optLong("RolledAt") ?: 0L, if (liveShown) liveAtMs else 0L)
 		val updated = if (updatedAt > 0) c.getString(if ((fresh || liveShown) && layout != "grid") R.string.w_live_at else R.string.w_timetable_at, fmt.format(Date(updatedAt + skew * 1000))) else ""
 		val subText = listOf(data?.optString("Sub") ?: "", updated).filter { it.isNotEmpty() }.joinToString(" · ")
 		v.setTextViewText(R.id.sub, subText)
@@ -724,7 +790,7 @@ open class SpojeWidgetProvider : AppWidgetProvider() {
 	}
 
 	override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-		for (id in appWidgetIds) File(SpojeWidgets.dir(context), "$id.json").delete()
+		for (id in appWidgetIds) SpojeWidgets.dir(context).listFiles { f -> f.name.startsWith("$id.") }?.forEach { it.delete() }
 		SpojeWidgets.writeRegistry(context, appWidgetIds)
 	}
 

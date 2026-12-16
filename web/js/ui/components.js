@@ -270,6 +270,7 @@ export function favStop(p, onClick) {
 		h('span', { class: 'ico' }, icon('star')),
 		h('div', { class: 'main' },
 			h('span', { class: 't1' }, p.Name),
+			p.Dir ? h('span', { class: 't2' }, p.Dir) : null,
 			deps.length ? deps.map((d) => h('span', { class: 'fdep', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 }, badge(d.Line), h('span', { class: 'fto' }, d.Headsign), d.Status === 'cancelled' ? h('span', { class: 'm cancel' }, t('Cancelled')) : countdownEl(d, 'm'))) : h('span', { class: 't2' }, t('NoDepartures')),
 		),
 	);
@@ -333,6 +334,21 @@ export function iconButton(name, label, onClick, on = false, cls = '') {
 
 let openMenu = null;
 
+// The press that closes a menu must not also press what is under it.
+export function swallowClick() {
+	const stop = (e) => {
+		e.stopPropagation();
+		e.preventDefault();
+		end();
+	};
+	const end = () => {
+		clearTimeout(timer);
+		removeEventListener('click', stop, true);
+	};
+	const timer = setTimeout(end, 600);
+	addEventListener('click', stop, true);
+}
+
 function closeMenu(focusBack = false) {
 	if (!openMenu) return;
 	const { menu, button, cleanup } = openMenu;
@@ -380,9 +396,18 @@ export function dropdown({ label, value, options, onChange }) {
 			else if (e.key === 'ArrowUp') { e.preventDefault(); focus(act - 1); }
 			else if (e.key === 'Tab') closeMenu();
 		};
-		const onDown = (e) => { if (!menu.contains(e.target) && e.target !== button && !button.contains(e.target)) closeMenu(); };
+		const onDown = (e) => {
+			if (menu.contains(e.target) || button.contains(e.target)) return;
+			closeMenu();
+			swallowClick();
+		};
 		const opened = performance.now();
-		const onScroll = (e) => { if (performance.now() - opened > 350 && !menu.contains(e.target)) closeMenu(); };
+		// Only scrolling that moves the button away closes the menu, not a row sliding by itself elsewhere.
+		const onScroll = (e) => {
+			if (performance.now() - opened < 350) return;
+			if (e.type === 'scroll' && !(e.target === document || e.target.contains?.(button))) return;
+			closeMenu();
+		};
 		document.addEventListener('keydown', onKey, true);
 		document.addEventListener('pointerdown', onDown, true);
 		document.addEventListener('scroll', onScroll, true);

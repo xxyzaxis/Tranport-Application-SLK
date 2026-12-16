@@ -809,3 +809,5 @@ html.winbar #splitter{top:var(--bar)}
 @media (max-width:1099px){#winbar .ws span,#winbar kbd{display:none}}
 @media (max-width:899px){html.winbar #winbar{grid-template-columns:auto minmax(0,1fr) auto;gap:6px}#winbar .wt,#winbar .ws{display:none}#winbar .wc{width:40px}}
 @media (max-width:519px){#winbar .wr .wb:not(.wn){display:none}}
+
+.favmenu{position:fixed;z-index:40;width:min(320px,calc(100vw - 16px))}.favmenu p{margin:0;padding:6px 10px;font-size:13px;color:var(--ink2)}.favmenu button[aria-checked=true] svg.i{color:var(--fav);fill:currentColor}

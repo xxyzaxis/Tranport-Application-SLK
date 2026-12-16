@@ -104,7 +104,7 @@ export function mount(el, args, ctx) {
 		if (!q) {
 			out.push({ Label: t('CurrentLocation'), Icon: 'locate', Current: true });
 			out.push({ Label: t('PickOnMap'), Icon: 'map', Pick: true });
-			for (const f of store.Get('favorites').Stops) out.push({ Label: f.Name, Spec: f.Ids[0], Icon: 'star', Lat: f.Lat, Lon: f.Lon });
+			for (const f of store.Get('favorites').Stops) out.push({ Label: `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, Spec: f.Ids[0], Icon: 'star', Lat: f.Lat, Lon: f.Lon });
 			for (const r of store.Get('recent').Places) if (!out.some((o) => o.Label === r.Name)) out.push({ Label: r.Name, Spec: r.Stops[0], Icon: 'clock', Lat: r.Lat, Lon: r.Lon });
 		}
 		return out.slice(0, 9);
@@ -265,7 +265,7 @@ export function mount(el, args, ctx) {
 				modern ? h('p', { class: 'plhint' }, t('PlanHint')) : null,
 				modern ? h('section', { class: 'sec' }, h('h2', null, t(state.From ? 'To' : 'From')),
 					h('div', null, state.From ? null : pick('locate', t('CurrentLocation'), { Current: true }), pick('map', t('PickOnMap'), { Pick: true }),
-						stops.map((f) => pick('star', f.Name, { Spec: f.Ids[0], Lat: f.Lat, Lon: f.Lon })),
+						stops.map((f) => pick('star', `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, { Spec: f.Ids[0], Lat: f.Lat, Lon: f.Lon })),
 						places.map((p) => pick('history', p.Name, { Spec: p.Stops[0], Lat: p.Lat, Lon: p.Lon })))) : null,
 				favs.length ? section(t('Favorites'), h('div', null, favs.map((j) => row(j, 'star')))) : null,
 				recent.length ? section(t('Recent'), h('div', null, recent.map((j) => row(j, 'clock')))) : null,

@@ -39,7 +39,18 @@ pub fn widget_list() -> Value {
 }
 
 #[tauri::command]
-pub fn widget_save(id: i64, config: Value, data: Value) -> Result<(), String> {
+pub fn widget_save(id: i64, config: Value, data: Value, days: Option<Value>) -> Result<(), String> {
+	if let (Some(Value::Object(list)), Some(d)) = (&days, dir()) {
+		let own = format!("{id}.day-");
+		for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+			if e.file_name().to_string_lossy().starts_with(&own) {
+				let _ = std::fs::remove_file(e.path());
+			}
+		}
+		for (day, v) in list.iter().filter(|(k, _)| k.len() == 8 && k.bytes().all(|b| b.is_ascii_digit())) {
+			write(&format!("{own}{day}.json"), v)?;
+		}
+	}
 	let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
 	write(&format!("{id}.json"), &json!({ "Config": config, "Data": data, "SavedAt": now }))
 }

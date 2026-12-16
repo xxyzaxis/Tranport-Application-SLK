@@ -19,7 +19,7 @@ export function toggleFavoriteStop(place, category) {
 	const fav = favoriteStop(place.Stops);
 	store.Update('favorites', (f) => {
 		if (fav) f.Stops = f.Stops.filter((s) => s !== fav && s.Ids.join(',') !== fav.Ids.join(','));
-		else f.Stops.unshift({ Ids: place.Stops, Name: place.Name, Category: category, Modes: place.Modes ?? [], Lat: place.Lat, Lon: place.Lon });
+		else f.Stops.unshift({ Ids: place.Stops, Name: place.Name, Category: category, Modes: place.Modes ?? [], Lat: place.Lat, Lon: place.Lon, ...(place.Dir ? { Dir: place.Dir } : {}) });
 	});
 	return !fav;
 }
@@ -82,10 +82,10 @@ export function majorFeed(providerIds) {
 		const favKeys = new Set(favs.map((f) => f.Ids.slice().sort().join(',')));
 		const near = (a, b) => Math.abs(a.Lat - b.Lat) < .002 && Math.abs(a.Lon - b.Lon) < .003;
 		const list = [
-			...favs.map((f) => ({ Name: f.Name, Lat: f.Lat, Lon: f.Lon, Ids: f.Ids, Fav: true })),
+			...favs.map((f) => ({ Name: f.Name, Lat: f.Lat, Lon: f.Lon, Ids: f.Ids, Fav: true, Whole: !f.Dir })),
 			...major.filter((m) => !favKeys.has(m.Ids.slice().sort().join(',')) && !favs.some((f) => f.Name === m.Name && near(f, m))),
 		];
-		setMajor(list);
+		setMajor(list, major);
 	};
 	api('/api/stops/major', { ttl: 3600000, params: { providers: providerIds } }).then((r) => {
 		major = r.Stops ?? [];

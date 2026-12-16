@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.3.0
+
+- Favorites: a stop with several directions asks which one you want. Only that direction becomes a favorite, and only its sign is yellow on the map.
+- Android widgets keep going without the app: the next 10 days are stored on the phone and the widget takes its next hours from them every hour.
+- Android widgets have a new setting, Only favorites. Adding or removing a favorite changes the widgets right away.
+- Menus no longer close by themselves while the direction bar moves, and closing a menu no longer opens what is under it.
+- The filter and sorting are slimmer, and the live dot is no longer cut off.
+
 ## v4.2.1
 
 - Main stations use the red bus stop sign at every zoom. The round badge is gone, and a station is never drawn twice.

@@ -144,10 +144,10 @@ export function mount(el, args, ctx) {
 		if (!picking) patch(results);
 		if (type === 'route') {
 			patch(pickBox, section(t('WidgetStop'), h('div', null, stopRow(t('From'), cfg.From, 'From'), stopRow(t('To'), cfg.To, 'To'),
-				favs.length ? chips(favs.map((f) => chip(false, f.Name, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon })))) : null)));
+				favs.length ? chips(favs.map((f) => chip(false, `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon })))) : null)));
 		} else if (picking) {
 			patch(pickBox, section(t('WidgetStop'), h('div', null, stopRow(t('WidgetStop'), cfg.Stop, 'Stop'),
-				favs.length ? chips(favs.map((f) => chip(cfg.Stop && favKey(cfg.Stop) === favKey(f), f.Name, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon })))) : null)));
+				favs.length ? chips(favs.map((f) => chip(cfg.Stop && favKey(cfg.Stop) === favKey(f), `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon })))) : null)));
 		} else if (type === 'favorites') {
 			const chosen = new Set(cfg.Stops?.length ? cfg.Stops : favs.slice(0, 4).map(favKey));
 			patch(pickBox, section(t('WidgetStops'), favs.length ? h('div', null, favs.map((f) => h('label', { class: 'sw-row' },
@@ -197,6 +197,7 @@ export function mount(el, args, ctx) {
 		const title = h('input', { type: 'text', class: 'textin', value: cfg.Title ?? '', placeholder: t('WidgetTitlePh'), 'aria-label': t('WidgetTitle'), oninput: (e) => { cfg.Title = e.target.value; } });
 		patch(displayBox, section(t('Display'), h('div', null,
 			['departures', 'route', 'nearby', 'favorites'].includes(type) ? h('div', { class: 'sw-row col' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetStyle'))), h('div', { class: 'seg sm', role: 'radiogroup', 'aria-label': t('WidgetStyle') }, STYLES.map((k) => h('button', { type: 'button', role: 'radio', 'aria-checked': (cfg.Style ?? 'standard') === k ? 'true' : 'false', onclick: (e) => { cfg.Style = k; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-checked', b === e.currentTarget ? 'true' : 'false'); } }, t(`WStyle_${k}`))))) : null,
+			['departures', 'next', 'favorites'].includes(type) ? h('label', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetOnlyFav')), h('span', { class: 't2' }, t('WidgetOnlyFavDesc'))), h('input', { type: 'checkbox', class: 'tg', checked: cfg.OnlyFav ? true : null, 'aria-label': t('WidgetOnlyFav'), onchange: (e) => { cfg.OnlyFav = e.target.checked; } })) : null,
 			!['alerts', 'timetable'].includes(type) ? h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetTime'))), dropdown({ label: t('WidgetTime'), value: cfg.Time, options: [['both', t('WidgetTimeBoth')], ['clock', t('WidgetTimeClock')], ['countdown', t('WidgetTimeCountdown')]], onChange: (v) => { cfg.Time = v; } })) : null,
 			h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Theme'))), dropdown({ label: t('Theme'), value: cfg.Theme, options: widgetThemes(), onChange: (v) => { cfg.Theme = v; } })),
 			h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetOpacity')), pct), opacity),

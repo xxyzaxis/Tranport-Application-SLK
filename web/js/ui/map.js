@@ -200,14 +200,16 @@ const loadSvg = (svg, w, h = w) => new Promise((resolve) => {
 const BUS = '<path fill-rule="evenodd" d="M10.3 5h3.4v1.1h1.5a1.8 1.8 0 0 1 1.8 1.8v.5h1v1.9h-1v5.1a.8.8 0 0 1-.8.8h-.3v1.5h-2.1v-1.5h-3.6v1.5H8.1v-1.5h-.3a.8.8 0 0 1-.8-.8v-5.1H6V8.4h1v-.5a1.8 1.8 0 0 1 1.8-1.8h1.5ZM8.2 8.1v3.7h7.6V8.1ZM8.9 13.1a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Zm6.2 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"/>';
 
 // A bus stop sign on a pole, standing on the place: red for main stations, white for other stops.
-function poleSign(w, face, ink, edge) {
+const STAR = '<path d="M12 4.6l2.15 4.35 4.8.7-3.47 3.39.82 4.78L12 15.56l-4.3 2.26.82-4.78L5.05 9.65l4.8-.7z"/>';
+
+function poleSign(w, face, ink, edge, sign = BUS) {
 	const px = Math.round(w * density());
 	const py = Math.round(px * 4 / 3);
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${py}" viewBox="0 0 24 32"><path d="M12 17v13.4M8.6 30.4h6.8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><rect x="1" y="1" width="22" height="18" rx="4.6" fill="#fff"/><path d="M12 17v13.2M8.8 30.2h6.4" stroke="${edge}" stroke-width="2.5" stroke-linecap="round"/><rect x="2.2" y="2.2" width="19.6" height="15.6" rx="3.4" fill="${face}" stroke="${edge}" stroke-width="1.6"/><g fill="${ink}" transform="translate(12 10.1) scale(.93) translate(-12 -11.6)">${BUS}</g></svg>`, px, py);
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${py}" viewBox="0 0 24 32"><path d="M12 17v13.4M8.6 30.4h6.8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><rect x="1" y="1" width="22" height="18" rx="4.6" fill="#fff"/><path d="M12 17v13.2M8.8 30.2h6.4" stroke="${edge}" stroke-width="2.5" stroke-linecap="round"/><rect x="2.2" y="2.2" width="19.6" height="15.6" rx="3.4" fill="${face}" stroke="${edge}" stroke-width="1.6"/><g fill="${ink}" transform="translate(12 10.1) scale(.93) translate(-12 -11.6)">${sign}</g></svg>`, px, py);
 }
 
 const RED = '#e5383b';
-const stopSign = (kind, k) => (kind === 'stop-sel' ? poleSign(37 * k, '#1f1f1f', '#fff', '#000000') : kind === 'stop-main' ? poleSign(26 * k, RED, '#fff', '#a4161a') : poleSign(22 * k, '#ffffff', '#2d3138', '#2d3138'));
+const stopSign = (kind, k) => (kind === 'stop-sel' ? poleSign(37 * k, '#1f1f1f', '#fff', '#000000') : kind === 'stop-fav' ? poleSign(26 * k, '#ffc400', '#1a1a1a', '#1a1a1a', STAR) : kind === 'stop-main' ? poleSign(26 * k, RED, '#fff', '#a4161a') : poleSign(22 * k, '#ffffff', '#2d3138', '#2d3138'));
 
 // Signs are drawn at the size they are shown and swapped at these zooms, never stretched.
 const STOP_STEPS = [[0, .88], [14.5, 1], [16, 1.15], [17.5, 1.35], [18.6, 1.6]];
@@ -217,7 +219,7 @@ const SPLIT = 14.8;
 const bySteps = (steps, pick) => ['step', ['zoom'], pick(0), ...steps.slice(1).flatMap(([z], i) => [z, pick(i + 1)])];
 
 // The way a stop's buses go: a small compass on the corner of its sign.
-const DIR = { stop: ['#2d3138', 15], 'stop-main': ['#c4161f', 16], 'stop-sel': ['#000000', 20] };
+const DIR = { stop: ['#2d3138', 15], 'stop-main': ['#c4161f', 16], 'stop-sel': ['#000000', 20], 'stop-fav': ['#1a1a1a', 16] };
 function dirSign(kind, k) {
 	const [ink, w] = DIR[kind];
 	const px = Math.round(w * k * density());
@@ -232,7 +234,7 @@ async function addSigns(dark) {
 		if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: density() });
 	};
 	await Promise.all([
-		...STOP_STEPS.flatMap(([, k], i) => ['stop', 'stop-sel', 'stop-main'].flatMap((id) => [put(`${id}@${i}`, stopSign(id, k)), put(`dir-${id}@${i}`, dirSign(id, k))])),
+		...STOP_STEPS.flatMap(([, k], i) => ['stop', 'stop-sel', 'stop-main', 'stop-fav'].flatMap((id) => [put(`${id}@${i}`, stopSign(id, k)), put(`dir-${id}@${i}`, dirSign(id, k))])),
 		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, stopSign('stop-main', k * 1.08)), put(`major-fav@${i}`, majorImage(true, dark, 29 * k))]),
 	]);
 }
@@ -749,7 +751,7 @@ function addLayers() {
 	const under = ['case', ['all', ['==', ['get', 'main'], 1], ['==', ['get', 'sel'], 0]], 0, 1];
 	const signFade = modern ? ['step', ['zoom'], under, SPLIT, 1] : 1;
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
-		'icon-image': modern ? bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], `stop-sel@${i}`, ['==', ['get', 'main'], 1], `stop-main@${i}`, `stop@${i}`]) : ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
+		'icon-image': modern ? bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], `stop-sel@${i}`, ['==', ['get', 'fav'], 1], `stop-fav@${i}`, ['==', ['get', 'main'], 1], `stop-main@${i}`, `stop@${i}`]) : ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
 		'icon-anchor': modern ? 'bottom' : 'center',
 		'icon-size': stopSize(),
 		'icon-allow-overlap': true,
@@ -768,7 +770,7 @@ function addLayers() {
 	if (!map.hasImage('v-arrow')) map.addImage('v-arrow', arrowImage(), { pixelRatio: 2, sdf: true });
 	if (modern) for (const [id, sel, w] of [['stop-heading', 0, 24], ['stop-heading-sel', 1, 37]]) {
 		map.addLayer({ id, type: 'symbol', source: 'stops', minzoom: 14, filter: ['all', plain, ['>=', ['get', 'heading'], 0], ['==', ['get', 'sel'], sel]], layout: {
-			'icon-image': bySteps(STOP_STEPS, (n) => (sel ? `dir-stop-sel@${n}` : ['case', ['==', ['get', 'main'], 1], `dir-stop-main@${n}`, `dir-stop@${n}`])),
+			'icon-image': bySteps(STOP_STEPS, (n) => (sel ? `dir-stop-sel@${n}` : ['case', ['==', ['get', 'fav'], 1], `dir-stop-fav@${n}`, ['==', ['get', 'main'], 1], `dir-stop-main@${n}`, `dir-stop@${n}`])),
 			'icon-rotate': ['get', 'heading'],
 			'icon-rotation-alignment': 'map',
 			'icon-size': stopSize(),
@@ -1112,6 +1114,9 @@ function ping() {
 
 let snapped = [];
 let mainStops = new Set();
+let favIds = new Set();
+let favNames = new Set();
+let favWhole = new Set();
 let shifts = new Map();
 let dodgeFrame = 0;
 let dodgeDrawn = 0;
@@ -1121,7 +1126,7 @@ function drawStops() {
 	put('stops', fc(snapped.map((s) => {
 		const d = shifts.get(s.Id);
 		const at = d ? [s.Lon + d.x * m / (111320 * Math.cos(s.Lat * Math.PI / 180)), s.Lat - d.y * m / 110540] : [s.Lon, s.Lat];
-		return { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, main: mainStops.has(s.Id) || mainStops.has(s.Name) ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } };
+		return { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, fav: prefs.FavStars && (favIds.has(s.Id) || (favNames.has(s.Name) && (!s.Platform || favWhole.has(s.Name)))) ? 1 : 0, main: mainStops.has(s.Id) || mainStops.has(s.Name) ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } };
 	})));
 }
 
@@ -1561,9 +1566,13 @@ export function setAlerts(list) {
 	push();
 }
 
-export function setMajor(list) {
+export function setMajor(list, all = list) {
 	data.major = list.filter(located);
-	if (data.major.length) mainStops = new Set(data.major.flatMap((m) => [...m.Ids, m.Name]));
+	if (all.length) mainStops = new Set(all.flatMap((m) => [...m.Ids, m.Name]));
+	const favs = data.major.filter((m) => m.Fav);
+	favIds = new Set(favs.flatMap((m) => m.Ids));
+	favNames = new Set(favs.map((m) => m.Name));
+	favWhole = new Set(favs.filter((m) => m.Whole).map((m) => m.Name));
 	push();
 }
 
