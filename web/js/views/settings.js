@@ -1,3 +1,4 @@
+import { favKey } from '../core/favorites.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { reapply } from '../ui/sheet.js';
 import { signOut } from '../core/account.js';
@@ -333,7 +334,7 @@ export function mount(el, args, ctx) {
 		const bin = (fn) => h('button', { class: 'ib', 'aria-label': t('Remove'), title: t('Remove'), onclick: del(fn) }, icon('trash'));
 		const group = (title, list, render) => h('div', null, h('div', { class: 'sub-h' }, title), list.length ? list.map(render) : h('div', { class: 't2 pad' }, t('S_NoneYet')));
 		return h('div', null,
-			group(t('S_FavStops'), fav.Stops, (f) => h('div', { class: 'sw-row' }, icon('star', 's'), h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name), f.Dir ? h('span', { class: 't2' }, f.Dir) : null), bin((x) => { x.Stops = x.Stops.filter((y) => y.Ids.join() !== f.Ids.join()); }))),
+			group(t('S_FavStops'), fav.Stops, (f) => h('div', { class: 'sw-row' }, icon('star', 's'), h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name), f.Dir ? h('span', { class: 't2' }, f.Dir) : null), bin((x) => { x.Stops = x.Stops.filter((y) => favKey(y) !== favKey(f)); }))),
 			group(t('S_FavLines'), fav.Lines, (l) => h('div', { class: 'sw-row' }, badge(l), h('div', { class: 'main' }, h('span', { class: 't1' }, (l.Destinations ?? []).join(' ↔ '))), bin((x) => { x.Lines = x.Lines.filter((y) => !(y.Provider === l.Provider && y.Id === l.Id)); }))),
 			group(t('S_FavTrips'), fav.Trips ?? [], (x) => h('div', { class: 'sw-row' }, badge(x.Line), h('div', { class: 'main' }, h('span', { class: 't1' }, `${x.From} → ${x.Headsign}`), h('span', { class: 't2' }, x.Number ? `${t('TrainNo')} ${x.Number}` : x.Time)), bin((y) => { y.Trips = (y.Trips ?? []).filter((z) => !(z.Provider === x.Provider && z.TripId === x.TripId)); }))),
 			group(t('S_FavJourneys'), fav.Journeys, (j) => h('div', { class: 'sw-row' }, icon('route', 's'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${j.From.Label} → ${j.To.Label}`)), bin((x) => { x.Journeys = x.Journeys.filter((y) => !(y.From.Spec === j.From.Spec && y.To.Spec === j.To.Spec)); }))),

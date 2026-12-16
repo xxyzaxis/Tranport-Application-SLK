@@ -1219,7 +1219,7 @@ function push() {
 	}
 	put('route-stops', fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
 	put('alerts', fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
-	put('major', fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
+	put('major', fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, plat: s.Fav && !s.Whole ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
 	put('me', data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
 
@@ -1305,7 +1305,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				const hit = stop ?? major;
 				const at = hit ? hit.geometry.coordinates : [e.lngLat.lng, e.lngLat.lat];
 				const ids = hit ? String(hit.properties.id).split(',') : [];
-				handlers.point({ Lat: at[1], Lon: at[0], Stop: hit ? { Id: ids[0], Ids: ids, Name: hit.properties.name, Major: !!major } : null });
+				handlers.point({ Lat: at[1], Lon: at[0], Stop: hit ? { Id: ids[0], Ids: ids, Name: hit.properties.name, Major: !!major && hit.properties.plat !== 1 } : null });
 			});
 			const nearestVehicle = (pt, r) => {
 				const layers = ['vehicles', 'vehicle-dots'].filter((l) => map.getLayer(l));
@@ -1340,7 +1340,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			const under = (e, layer) => map.getLayer(layer) && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: [layer] }).length > 0;
 			map.on('click', 'stops', (e) => !handlers.point && (map.getZoom() >= 14 || !under(e, 'major')) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
 			map.on('click', 'alerts', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
-			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && !(map.getZoom() >= 14 && under(e, 'stops')) && handlers.stop?.(e.features[0].properties.id));
+			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && !(map.getZoom() >= 14 && under(e, 'stops')) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
 			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', 'alerts']) {
 				map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));

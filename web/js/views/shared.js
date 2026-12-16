@@ -5,24 +5,11 @@ import { t } from '../core/i18n.js';
 import { badge } from '../ui/components.js';
 import { store } from '../core/store.js';
 import { keepHistory } from '../core/prefs.js';
+import { favKey } from '../core/favorites.js';
 import { provider, usableIds } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { track, motion } from '../core/motion.js';
 import { setVehicles, setStops, setMajor, on, bounds, zoom, vehicleColor } from '../ui/map.js';
-
-export function favoriteStop(ids) {
-	const key = ids.slice().sort().join(',');
-	return store.Get('favorites').Stops.find((s) => s.Ids.slice().sort().join(',') === key) ?? null;
-}
-
-export function toggleFavoriteStop(place, category) {
-	const fav = favoriteStop(place.Stops);
-	store.Update('favorites', (f) => {
-		if (fav) f.Stops = f.Stops.filter((s) => s !== fav && s.Ids.join(',') !== fav.Ids.join(','));
-		else f.Stops.unshift({ Ids: place.Stops, Name: place.Name, Category: category, Modes: place.Modes ?? [], Lat: place.Lat, Lon: place.Lon, ...(place.Dir ? { Dir: place.Dir } : {}) });
-	});
-	return !fav;
-}
 
 export function tripIdOf(ref) {
 	return String(ref).split('@')[0];
@@ -79,11 +66,11 @@ export function majorFeed(providerIds) {
 	const draw = () => {
 		if (!alive) return;
 		const favs = store.Get('favorites').Stops.filter((f) => Number.isFinite(f.Lat) && Number.isFinite(f.Lon));
-		const favKeys = new Set(favs.map((f) => f.Ids.slice().sort().join(',')));
+		const favKeys = new Set(favs.map(favKey));
 		const near = (a, b) => Math.abs(a.Lat - b.Lat) < .002 && Math.abs(a.Lon - b.Lon) < .003;
 		const list = [
 			...favs.map((f) => ({ Name: f.Name, Lat: f.Lat, Lon: f.Lon, Ids: f.Ids, Fav: true, Whole: !f.Dir })),
-			...major.filter((m) => !favKeys.has(m.Ids.slice().sort().join(',')) && !favs.some((f) => f.Name === m.Name && near(f, m))),
+			...major.filter((m) => !favKeys.has(favKey(m)) && !favs.some((f) => f.Name === m.Name && near(f, m))),
 		];
 		setMajor(list, major);
 	};

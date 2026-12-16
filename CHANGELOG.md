@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.4.1
+
+- A favorite for one direction now shows only that direction everywhere: in the list, when opened from the list or the map, and in widgets. Before, it loaded the whole station.
+- "All directions" and single directions are separate favorites. Removing one no longer removes the other, and choosing a direction replaces "All directions".
+- Widgets keep the chosen direction when their settings are opened again, and a refresh in the background no longer brings old settings back. Widgets made from a favorite direction get it back by themselves.
+- Widgets that show only favorites no longer highlight them.
+
 ## v4.4.0
 
 - Announcements can be written in every language of the app, and in any other language added with the + menu. People see the one for their language.

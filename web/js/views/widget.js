@@ -5,7 +5,8 @@ import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
 import { usableIds } from '../core/catalog.js';
 import { section, topBar, dropdown, searchField, placeRow, badge, empty, skeleton, note } from '../ui/components.js';
-import { listWidgets, saveWidget, widgetName, dayKey, favKey, typeOf, TYPES, STYLES, widgetDefaults } from '../core/widgets.js';
+import { favKey, favOnly } from '../core/favorites.js';
+import { listWidgets, saveWidget, pickedStops, widgetName, dayKey, typeOf, TYPES, STYLES, widgetDefaults } from '../core/widgets.js';
 import { on, setStops, focus, whenMap } from '../ui/map.js';
 import { stopsFeed, majorFeed } from './shared.js';
 import { directionLabel } from './stop.js';
@@ -73,7 +74,7 @@ export function mount(el, args, ctx) {
 		}, 220);
 	}
 
-	function pickStop(stop, platform = '') {
+	function pickStop(stop, platform = '', label = '') {
 		field.input.value = '';
 		patch(results);
 		if (cfg.Type === 'route') {
@@ -85,7 +86,7 @@ export function mount(el, args, ctx) {
 			cfg.Line = '';
 			cfg.Head = '';
 			cfg.Platform = platform;
-			cfg.PlatformLabel = '';
+			cfg.PlatformLabel = label;
 			info = null;
 			loadInfo();
 		}
@@ -100,12 +101,19 @@ export function mount(el, args, ctx) {
 
 	async function loadInfo() {
 		if (!cfg.Stop || !['next', 'departures', 'timetable'].includes(cfg.Type)) return;
-		const r = await api('/api/timetable', { params: { stops: cfg.Stop.Ids, date: dayKey(0) } }).catch(() => null);
+		const stop = cfg.Stop;
+		const r = await api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(0) } }).catch(() => null);
+		if (cfg.Stop !== stop) return;
 		const items = r?.Items ?? [];
-		const lines = [...new Map(items.filter((d) => !cfg.Platform || d.Stop?.Id === cfg.Platform).map((d) => [String(d.Line.Name), d.Line])).values()].sort((a, b) => String(a.Name).localeCompare(String(b.Name), undefined, { numeric: true }));
+		const lines = [...new Map(items.map((d) => [String(d.Line.Name), d.Line])).values()].sort((a, b) => String(a.Name).localeCompare(String(b.Name), undefined, { numeric: true }));
 		const stops = [...new Set(items.map((d) => d.Stop?.Id).filter(Boolean))];
 		info = { Lines: lines, Items: items, Platforms: stops.map((sid) => ({ Id: sid, Label: directionLabel(items, sid, sid) })) };
-		if (cfg.Platform) cfg.PlatformLabel = info.Platforms.find((p) => p.Id === cfg.Platform)?.Label ?? '';
+		if (cfg.Platform) {
+			const own = info.Platforms.find((p) => p.Id === cfg.Platform);
+			// Today's timetable may not have the chosen direction; the choice stays.
+			if (own) cfg.PlatformLabel ||= own.Label;
+			else info.Platforms.push({ Id: cfg.Platform, Label: cfg.PlatformLabel || cfg.Platform });
+		}
 		if (!cfg.Stop.Lat && r?.Stops?.[0]) Object.assign(cfg.Stop, { Lat: r.Stops[0].Lat, Lon: r.Stops[0].Lon });
 		draw();
 	}
@@ -147,11 +155,12 @@ export function mount(el, args, ctx) {
 				favs.length ? chips(favs.map((f) => chip(false, `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon })))) : null)));
 		} else if (picking) {
 			patch(pickBox, section(t('WidgetStop'), h('div', null, stopRow(t('WidgetStop'), cfg.Stop, 'Stop'),
-				favs.length ? chips(favs.map((f) => chip(cfg.Stop && favKey(cfg.Stop) === favKey(f), `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon })))) : null)));
+				favs.length ? chips(favs.map((f) => chip(cfg.Stop && cfg.Stop.Ids.join(',') === f.Ids.join(',') && (cfg.Platform ?? '') === favOnly(f), `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, () => pickStop({ Ids: f.Ids, Name: f.Name, Lat: f.Lat, Lon: f.Lon }, favOnly(f), f.Dir ?? '')))) : null)));
 		} else if (type === 'favorites') {
-			const chosen = new Set(cfg.Stops?.length ? cfg.Stops : favs.slice(0, 4).map(favKey));
+			const picked = pickedStops(cfg.Stops, favs);
+			const chosen = new Set((picked.length ? picked : favs.slice(0, 4)).map(favKey));
 			patch(pickBox, section(t('WidgetStops'), favs.length ? h('div', null, favs.map((f) => h('label', { class: 'sw-row' },
-				h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name)),
+				h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name), f.Dir ? h('span', { class: 't2' }, f.Dir) : null),
 				h('input', { type: 'checkbox', class: 'tg', checked: chosen.has(favKey(f)) ? true : null, onchange: (e) => {
 					if (e.target.checked) chosen.add(favKey(f));
 					else chosen.delete(favKey(f));
@@ -174,20 +183,20 @@ export function mount(el, args, ctx) {
 				});
 			}))) : null);
 		const chosenLines = type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines;
-		if (chosenLines.length && info) {
+		if (!chosenLines.length) cfg.Head = '';
+		const everywhere = chip(!cfg.Head && !cfg.Platform, t('AllDirections'), () => {
+			Object.assign(cfg, { Head: '', Platform: '', PlatformLabel: '' });
+			draw();
+		});
+		if (stopKind && info && chosenLines.length && !cfg.Platform) {
 			const counts = new Map();
-			for (const d of info.Items) if (chosenLines.includes(String(d.Line.Name)) && d.Headsign && (!cfg.Platform || d.Stop?.Id === cfg.Platform)) counts.set(d.Headsign, (counts.get(d.Headsign) ?? 0) + 1);
+			for (const d of info.Items) if (chosenLines.includes(String(d.Line.Name)) && d.Headsign) counts.set(d.Headsign, (counts.get(d.Headsign) ?? 0) + 1);
 			const heads = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
-			if (cfg.Head && !heads.includes(cfg.Head)) cfg.Head = '';
-			patch(dirBox, heads.length > 1 ? section(t('Direction'), chips(
-				chip(!cfg.Head, t('AllDirections'), () => { cfg.Head = ''; draw(); }),
-				heads.map((n) => chip(cfg.Head === n, `→ ${n}`, () => { cfg.Head = n; draw(); })))) : null);
+			if (cfg.Head && !heads.includes(cfg.Head)) heads.push(cfg.Head);
+			patch(dirBox, heads.length > 1 || cfg.Head ? section(t('Direction'), chips(everywhere, heads.map((n) => chip(cfg.Head === n, `→ ${n}`, () => { cfg.Head = n; draw(); })))) : null);
 		} else {
-			cfg.Head = '';
 			const platforms = info?.Platforms ?? [];
-			patch(dirBox, stopKind && platforms.length > 1 ? section(t('Direction'), chips(
-				chip(!cfg.Platform, t('AllDirections'), () => { cfg.Platform = ''; cfg.PlatformLabel = ''; draw(); }),
-				platforms.map((p) => chip(cfg.Platform === p.Id, p.Label, () => { cfg.Platform = p.Id; cfg.PlatformLabel = p.Label; draw(); })))) : null);
+			patch(dirBox, stopKind && (platforms.length > 1 || cfg.Platform) ? section(t('Direction'), chips(everywhere, platforms.map((p) => chip(cfg.Platform === p.Id, p.Label, () => { cfg.Platform = p.Id; cfg.PlatformLabel = p.Label; draw(); })))) : null);
 		}
 		patch(extraBox, type === 'route' ? section(t('WidgetReturn'), h('div', { class: 'sw-row' },
 			h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetReturn'))),

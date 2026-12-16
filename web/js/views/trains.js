@@ -1,3 +1,4 @@
+import { favOnly, favoriteDepartures } from '../core/favorites.js';
 import { h, icon, patch, toast } from '../core/dom.js';
 import { modern } from '../core/design.js';
 import { t } from '../core/i18n.js';
@@ -82,8 +83,8 @@ export function mount(el, args, ctx) {
 	const favTrains = (store.Get('favorites').Trips ?? []).filter((x) => x.Category === 'rail');
 	if (favs.length || favTrains.length) {
 		tasks.push(new LiveTask(async (signal) => {
-			const rows = await Promise.all(favs.map(async (f) => ({ ...f, Stops: f.Ids, Departures: (await api('/api/departures', { signal, params: { stops: f.Ids, limit: 3, window: 4 * 3600 } }).catch(() => ({ Items: [] }))).Items })));
-			patch(parts.favs, section(t('Favorites'), h('div', null, favoriteTripRows(favTrains, ctx.go), rows.map((p) => (modern ? favStop : placeRow)(p, () => ctx.go(stopHash(p.Ids)))))));
+			const rows = await Promise.all(favs.map(async (f) => ({ ...f, Stops: f.Ids, Departures: (await favoriteDepartures(f, { signal, window: 4 * 3600 }).catch(() => ({ Items: [] }))).Items })));
+			patch(parts.favs, section(t('Favorites'), h('div', null, favoriteTripRows(favTrains, ctx.go), rows.map((p) => (modern ? favStop : placeRow)(p, () => ctx.go(stopHash(p.Ids, favOnly(p))))))));
 			return 60;
 		}, { interval: 60 }));
 	}

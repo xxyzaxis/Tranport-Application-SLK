@@ -8,6 +8,7 @@ import { lastPosition } from './location.js';
 import { resolve, expired } from './arrival.js';
 import { clockOffsetSec, onClock } from './clock.js';
 import { pref } from './prefs.js';
+import { favKey, favOnly } from './favorites.js';
 
 const core = () => window.__TAURI__?.core;
 
@@ -46,11 +47,20 @@ export function dayKey(offset = 0) {
 	return Number(new Date((nowSec() + offset * 86400) * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', ''));
 }
 
-export const favKey = (f) => f.Ids.join(',');
-
 function favorites() {
 	const f = store.Get('favorites');
 	return { Lines: new Set((f.Lines ?? []).map((l) => `${l.Provider}|${l.Id}`)), Trips: new Set((f.Trips ?? []).map((x) => `${x.Provider}|${x.TripId}`)) };
+}
+
+// Widgets saved before one direction had its own key know it only by its stop ids.
+export const pickedStops = (keys, favs) => [...new Set((keys ?? []).map((k) => favs.find((f) => favKey(f) === k) ?? favs.find((f) => f.Ids.join(',') === k)).filter(Boolean))];
+
+// Showing only favorites, a stop with favorite directions shows just those.
+function ownDirs(items, { only, head, onlyFav }) {
+	if (!onlyFav || only || head) return null;
+	const dirs = new Set(store.Get('favorites').Stops.filter((f) => f.Dir).map((f) => f.Ids[0]));
+	const here = items.filter((d) => dirs.has(d.Stop?.Id));
+	return here.length ? dirs : null;
 }
 
 const isFav = (fav, d) => fav.Lines.has(`${d.Provider}|${d.Line?.Id}`) || fav.Trips.has(`${d.Provider}|${String(d.Trip ?? '').split('@')[0]}`);
@@ -86,10 +96,12 @@ function entry(d, live, fav) {
 export async function stopItems(ids, { lines = [], only = '', head = '', max = 60, onlyFav = false } = {}) {
 	const params = (date) => ({ params: { stops: ids, date } });
 	const [dep, t0, t1] = await Promise.all([
-		api('/api/departures', { params: { stops: ids, limit: 40, mode: 'dep', window: 3 * 3600 } }).catch(() => null),
+		api('/api/departures', { params: { stops: ids, limit: 80, mode: 'dep', window: 3 * 3600 } }).catch(() => null),
 		api('/api/timetable', params(dayKey(0))).catch(() => null),
 		api('/api/timetable', params(dayKey(1))).catch(() => null),
 	]);
+	// Without any answer the widget keeps what it has.
+	if (!dep && !t0 && !t1) throw new Error('offline');
 	const key = (d) => `${d.Line?.Name}|${d.Scheduled ?? d.Time}|${d.Stop?.Id}`;
 	const live = new Map((dep?.Items ?? []).map((d) => [key(d), d]));
 	const all = new Map();
@@ -97,11 +109,13 @@ export async function stopItems(ids, { lines = [], only = '', head = '', max = 6
 	for (const d of dep?.Items ?? []) if (!all.has(key(d))) all.set(key(d), d);
 	const now = nowSec();
 	// The same choices as the stop screen in the app: favorites highlighted, cancelled trips shown or not.
-	const fav = pref('Dep.HighlightFav') ? favorites() : null;
+	// When only favorites are shown there is nothing to highlight.
+	const fav = pref('Dep.HighlightFav') && !onlyFav ? favorites() : null;
 	const showCancelled = pref('Dep.ShowCancelled');
 	const mine = onlyFav ? favorites() : null;
+	const dirs = ownDirs([...all.values()], { only, head, onlyFav });
 	const items = [...all.values()]
-		.filter((d) => !mine || isFav(mine, d))
+		.filter((d) => (!mine || isFav(mine, d)) && (!dirs || dirs.has(d.Stop?.Id)))
 		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only) && (!head || d.Headsign === head))
 		.filter((d) => showCancelled || !['cancelled', 'skipped'].includes(live.get(key(d))?.Status))
 		.filter((d) => !expired(live.get(key(d)) ?? { Scheduled: d.Scheduled, Status: 'scheduled' }, now))
@@ -110,16 +124,17 @@ export async function stopItems(ids, { lines = [], only = '', head = '', max = 6
 		.slice(0, max);
 	const name = dep?.Stops?.[0]?.Name ?? t0?.Stops?.[0]?.Name ?? '';
 	const lineNames = new Set(items.map((i) => i.L));
-	return { Name: name, Route: `stop/${encodeURIComponent(ids.join(','))}`, Items: items, Lines: lineNames, Live: (dep?.Realtime ?? []).length > 0 };
+	return { Name: name, Route: `stop/${encodeURIComponent(ids.join(','))}${only ? `/${encodeURIComponent(only)}` : ''}`, Items: items, Lines: lineNames, Live: (dep?.Realtime ?? []).length > 0 };
 }
 
 // The timetable of one later day for a stop, kept on the phone so a widget goes on without the app.
 async function dayItems(ids, date, { lines = [], only = '', head = '', onlyFav = false } = {}) {
-	const r = await api('/api/timetable', { params: { stops: ids, date } }).catch(() => null);
+	const r = await api('/api/timetable', { params: { stops: ids, date } });
 	const fav = favorites();
-	const mark = pref('Dep.HighlightFav') ? fav : null;
-	return (r?.Items ?? [])
-		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only) && (!head || d.Headsign === head) && (!onlyFav || isFav(fav, d)))
+	const mark = pref('Dep.HighlightFav') && !onlyFav ? fav : null;
+	const dirs = ownDirs(r.Items ?? [], { only, head, onlyFav });
+	return (r.Items ?? [])
+		.filter((d) => (!lines.length || lines.includes(String(d.Line?.Name))) && (!only || d.Stop?.Id === only) && (!head || d.Headsign === head) && (!onlyFav || isFav(fav, d)) && (!dirs || dirs.has(d.Stop?.Id)))
 		.map((d) => entry({ ...d, Scheduled: d.Time }, null, mark))
 		.sort((a, b) => a.S - b.S);
 }
@@ -134,12 +149,15 @@ async function buildDays(type, cfg, data, favs) {
 	const keys = Array.from({ length: DAYS }, (_, i) => String(dayKey(i)));
 	const list = async (ids, opts) => Object.fromEntries(await Promise.all(keys.map(async (k) => [k, await dayItems(ids, Number(k), opts)])));
 	if (type === 'favorites' || (type === 'nearby' && data.Stops)) {
-		const stops = await Promise.all(data.Stops.map((s) => list(decodeURIComponent(s.Route.replace(/^stop\//, '')).split(','), { onlyFav: cfg.OnlyFav })));
+		const stops = await Promise.all(data.Stops.map((s) => {
+			const [ids, only = ''] = s.Route.replace(/^stop\//, '').split('/').map(decodeURIComponent);
+			return list(ids.split(','), { only, onlyFav: cfg.OnlyFav });
+		}));
 		return Object.fromEntries(keys.map((k) => [k, { Stops: stops.map((s) => ({ Items: s[k] })) }]));
 	}
-	const stop = cfg.Stop ?? (favs[0] ? { Ids: favs[0].Ids } : null);
+	const stop = stopOf(cfg, favs);
 	if (!stop) return null;
-	const opts = { lines: type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines ?? [], only: cfg.Platform ?? '', head: cfg.Head ?? '', onlyFav: cfg.OnlyFav };
+	const opts = { lines: type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines ?? [], only: stop.Only, head: cfg.Head ?? '', onlyFav: cfg.OnlyFav };
 	if (type === 'timetable') {
 		const hours = await timetableHours(stop, cfg, DAYS);
 		return Object.fromEntries(keys.map((k, i) => [k, { Hours: hours.Hours.filter((x) => x.D === i).map((x) => ({ ...x, D: 0 })) }]));
@@ -221,6 +239,12 @@ function lookOf(theme, s) {
 	return { Light: paletteOf(pair ? 'light' : want, s.Accent), Dark: paletteOf(pair ? 'dark' : want, s.Accent) };
 }
 
+// The stop of a widget and the one direction it is limited to. Without a chosen stop: the first favorite.
+function stopOf(cfg, favs) {
+	if (cfg.Stop) return { ...cfg.Stop, Only: cfg.Platform ?? '', Label: cfg.PlatformLabel ?? '' };
+	return favs[0] ? { Ids: favs[0].Ids, Name: favs[0].Name, Only: favOnly(favs[0]), Label: favs[0].Dir ?? '' } : null;
+}
+
 const last = new Map();
 // How often the app rebuilds each widget's data (s). Widgets count down and fetch Žilina live times
 // on their own, so the app only needs to refresh the list now and then.
@@ -236,7 +260,12 @@ async function build(w, force) {
 	if (w.Kind === 'board' && !w.Config?.Style) cfg.Style = 'board';
 	// Widgets made before they could follow the app's theme start following it.
 	if (w.Config && !w.Config.V && cfg.Theme === 'auto') cfg.Theme = 'app';
-	cfg.V = 2;
+	// Before version 3 a widget made from a favorite direction forgot the direction.
+	if ((cfg.V ?? 0) < 3 && cfg.Stop && !cfg.Platform && !cfg.Head) {
+		const own = favs.find((f) => f.Dir && f.Ids.join(',') === cfg.Stop.Ids.join(','));
+		if (own) Object.assign(cfg, { Platform: favOnly(own), PlatformLabel: own.Dir });
+	}
+	cfg.V = 3;
 	cfg.Look = lookOf(cfg.Theme, s);
 	const small = w.Kind === 'next';
 	const every = (EVERY[type] ?? 60) * ({ saver: 2.5, fast: 0.6 }[s.Widget?.Refresh] ?? 1);
@@ -245,11 +274,11 @@ async function build(w, force) {
 	const base = { Skew: clockOffsetSec(), BuiltAt: nowSec(), LiveEvery: LIVE_EVERY[s.Widget?.Refresh] ?? 45 };
 	if (type === 'favorites') {
 		// Stops that are no longer favorites drop out; when none of the chosen ones is left, all favorites show.
-		const picked = (cfg.Stops ?? []).map((k) => favs.find((f) => favKey(f) === k)).filter(Boolean);
+		const picked = pickedStops(cfg.Stops, favs);
 		const chosen = picked.length ? picked : favs.slice(0, 4);
 		if (!chosen.length) return { cfg, data: null };
 		const stops = await Promise.all(chosen.slice(0, 6).map(async (f) => {
-			const r = await stopItems(f.Ids, { max: 40, onlyFav: cfg.OnlyFav });
+			const r = await stopItems(f.Ids, { max: 40, only: favOnly(f), onlyFav: cfg.OnlyFav });
 			return { Title: `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, Route: r.Route, Items: r.Items };
 		}));
 		return { cfg, data: { ...base, Layout: 'groups', Title: cfg.Title || '', Sub: '', Route: '', Stops: stops, ...(cfg.OnlyFav ? { Empty: t('WidgetNoFavDep') } : {}) } };
@@ -288,12 +317,12 @@ async function build(w, force) {
 		if (layout === 'big') return { cfg, data: { ...base, Layout: 'big', Title: cfg.Title || `${t('WidgetNearYou')}: ${stops[0].Title}`, Sub: '', Route: stops[0].Route, Items: stops[0].Items } };
 		return { cfg, data: { ...base, Layout: 'groups', Title: cfg.Title || t('W_nearby'), Sub: '', Route: stops[0].Route, Stops: stops.map(({ Soon, Dist, ...x }) => x) } };
 	}
-	const stop = cfg.Stop ?? (favs[0] ? { Ids: favs[0].Ids, Name: favs[0].Name } : null);
+	const stop = stopOf(cfg, favs);
 	if (!stop) return { cfg, data: null };
 	if (type === 'timetable') return { cfg, data: { ...base, ...(await timetableHours(stop, cfg)) } };
 	const lines = type === 'next' ? (cfg.Line ? [cfg.Line] : []) : cfg.Lines ?? [];
-	const r = await stopItems(stop.Ids, { lines, only: cfg.Platform ?? '', head: cfg.Head ?? '', max: type === 'next' ? 40 : 300, onlyFav: cfg.OnlyFav });
-	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
+	const r = await stopItems(stop.Ids, { lines, only: stop.Only, head: cfg.Head ?? '', max: type === 'next' ? 40 : 300, onlyFav: cfg.OnlyFav });
+	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : stop.Label].filter(Boolean).join(' · ');
 	const title = cfg.Title || (type === 'next' && cfg.Line ? `${cfg.Line} · ${stop.Name || r.Name}` : stop.Name || r.Name);
 	const notes = type === 'departures' ? notesFor(r.Lines, await disruptions()) : [];
 	return { cfg, data: { ...base, Layout: type === 'next' || small ? 'big' : 'list', Title: title, Sub: sub, Route: r.Route, Items: r.Items, Notes: notes, ...(cfg.OnlyFav ? { Empty: t('WidgetNoFavDep') } : {}) } };
@@ -302,7 +331,9 @@ async function build(w, force) {
 // Today's and tomorrow's departures of a stop by hour, like the timetable at the stop.
 async function timetableHours(stop, cfg, span = 2) {
 	const lines = cfg.Lines ?? [];
-	const days = await Promise.all(Array.from({ length: span }, (_, d) => d).map((d) => api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(d) } }).catch(() => null)));
+	let answers = 0;
+	const days = await Promise.all(Array.from({ length: span }, (_, d) => d).map((d) => api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(d) } }).then((r) => (answers++, r), () => null)));
+	if (!answers) throw new Error('offline');
 	const hourOf = (sec) => new Date(sec * 1000).toLocaleTimeString('en-GB', { timeZone: 'Europe/Bratislava', hour: '2-digit', minute: '2-digit', hour12: false }).split(':');
 	const order = new Map(Array.from({ length: span + 1 }, (_, d) => [dayKey(d), d]));
 	const out = new Map();
@@ -310,7 +341,7 @@ async function timetableHours(stop, cfg, span = 2) {
 	for (const [d, r] of days.entries()) {
 		for (const x of r?.Items ?? []) {
 			if (lines.length && !lines.includes(String(x.Line?.Name))) continue;
-			if (cfg.Platform && x.Stop?.Id !== cfg.Platform) continue;
+			if (stop.Only && x.Stop?.Id !== stop.Only) continue;
 			if (cfg.Head && x.Headsign !== cfg.Head) continue;
 			const day = order.get(Number(new Date(x.Time * 1000).toLocaleDateString('en-CA', { timeZone: 'Europe/Bratislava' }).replaceAll('-', ''))) ?? span;
 			if (x.Time < nowSec() - 60) continue;
@@ -330,41 +361,61 @@ async function timetableHours(stop, cfg, span = 2) {
 		M: o.list.sort((a, b) => a.m.localeCompare(b.m)).map((x) => (multi ? `${x.m}·${x.line}` : x.m)).join('  '),
 	}));
 	const name = stop.Name || days[0]?.Stops?.[0]?.Name || '';
-	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : cfg.PlatformLabel || ''].filter(Boolean).join(' · ');
+	const sub = [lines.join(', '), cfg.Head ? `→ ${cfg.Head}` : stop.Label].filter(Boolean).join(' · ');
 	return { Layout: 'grid', Title: cfg.Title || name, Sub: sub, Route: `timetable/${encodeURIComponent(stop.Ids.join(','))}`, Hours: hours };
 }
 
-let busy = false;
+let queue = Promise.resolve();
+let waiting = false;
+let urgent = 0;
 
-export async function syncWidgets(only = null) {
-	if (busy || !widgetsSupported()) return;
-	busy = true;
-	try {
-		const list = (await listWidgets()).filter((w) => !only || w.Id === only.Id);
-		if (!list.length) return;
-		for (const w0 of list) {
-			const w = only && only.Id === w0.Id ? { ...w0, Config: only.Config } : w0;
-			const built = await build(w, !!only);
-			if (!built) continue;
-			const type = typeOf({ ...w, Config: built.cfg });
-			let days = null;
-			if (built.data && (only || nowSec() - (daysAt.get(w.Id) ?? 0) > DAYS_EVERY)) {
-				days = await buildDays(type, built.cfg, built.data, store.Get('favorites').Stops).catch(() => null);
-				daysAt.set(w.Id, nowSec());
-			}
-			await core().invoke('widget_save', { id: w.Id, config: built.cfg, data: built.data, days });
-		}
-		await core().invoke('widget_refresh');
-	} catch {
-	} finally {
-		busy = false;
+async function saveOne(w, own) {
+	const built = await build(w, own);
+	if (!built || (!own && urgent)) return;
+	const type = typeOf({ ...w, Config: built.cfg });
+	let days = null;
+	if (built.data && (own || nowSec() - (daysAt.get(w.Id) ?? 0) > DAYS_EVERY)) {
+		days = await buildDays(type, built.cfg, built.data, store.Get('favorites').Stops).catch(() => null);
+		if (days) daysAt.set(w.Id, nowSec());
 	}
+	if (!own && urgent) return;
+	// Stored days of the old settings must not outlive them.
+	await core().invoke('widget_save', { id: w.Id, config: built.cfg, data: built.data, days: days ?? (own ? {} : null) });
+}
+
+async function run(only) {
+	const list = (await listWidgets()).filter((w) => !only || w.Id === only.Id);
+	for (const w of list) {
+		if (!only && urgent) break;
+		if (only) await saveOne({ ...w, Config: only.Config }, true);
+		else {
+			await saveOne(w, false).catch(() => last.delete(w.Id));
+		}
+	}
+	if (list.length) await core().invoke('widget_refresh');
+}
+
+// One run at a time. Saved settings go first, and a refresh that started with the old ones gives way.
+export async function syncWidgets() {
+	if (waiting || !widgetsSupported()) return;
+	waiting = true;
+	queue = queue.then(() => {
+		waiting = false;
+		return run(null);
+	}).catch(() => {});
+	await queue;
 }
 
 export async function saveWidget(w, config) {
-	if (busy) await new Promise((r) => setTimeout(r, 1500));
-	busy = false;
-	await syncWidgets({ Id: w.Id, Config: config });
+	if (!widgetsSupported()) return;
+	urgent++;
+	const job = queue.then(() => run({ Id: w.Id, Config: { ...structuredClone(config), V: 3 } })).finally(() => {
+		urgent--;
+		last.clear();
+		last.set(w.Id, nowSec());
+	});
+	queue = job.catch(() => {});
+	await job;
 }
 
 async function pending(go) {

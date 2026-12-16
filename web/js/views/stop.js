@@ -10,7 +10,8 @@ import { normalize } from '../core/text.js';
 import { hm, nowSec } from '../core/format.js';
 import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown, ticker, swallowClick } from '../ui/components.js';
 import { frame, movedSince, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
-import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
+import { favoriteDir, favoriteWhole, removeFavoriteStop, toggleFavoriteStop } from '../core/favorites.js';
+import { stopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { bearing, meters } from '../core/motion.js';
 import { current } from '../core/arrival.js';
@@ -113,28 +114,36 @@ export function mount(el, args, ctx) {
 	// With several directions at a stop only the chosen one becomes a favorite. When none is chosen, ask which.
 	const favPlace = (id) => {
 		const p = platforms.find((x) => x.Id === id);
-		return p ? { ...place, Stops: [id], Lat: p.Pos?.Lat ?? place.Lat, Lon: p.Pos?.Lon ?? place.Lon, Dir: platformLabel(p) } : place;
+		return p ? { ...place, Stops: [id], Lat: p.Pos?.Lat ?? place.Lat, Lon: p.Pos?.Lon ?? place.Lon, Dir: platformLabel(p) || place.Name } : place;
 	};
-	const drawStar = () => star.classList.toggle('on', only ? !!favoriteStop([only]) : !!favoriteStop(ids) || platforms.some((p) => favoriteStop([p.Id])));
+	const station = () => [...new Set([...ids, ...platforms.map((p) => p.Id)])];
+	const whole = () => favoriteWhole(station(), place);
+	const ownDirs = () => station().map(favoriteDir).filter(Boolean);
+	const drawStar = () => star.classList.toggle('on', !!whole() || (only ? !!favoriteDir(only) : ownDirs().length > 0));
 	const star = iconButton('star', t('Favorites'), () => {
-		if (only || platforms.length < 2) {
-			const added = toggleFavoriteStop(only ? favPlace(only) : place, category);
-			drawStar();
-			toast(added ? t('Saved') : t('Removed'));
-			return;
-		}
-		favMenu();
-	}, !!favoriteStop(ids), 'star');
+		if (platforms.length > 1 && (!only || whole())) return favMenu();
+		const dirs = only ? [] : ownDirs();
+		dirs.forEach(removeFavoriteStop);
+		const added = dirs.length ? false : toggleFavoriteStop(only ? favPlace(only) : place, category, station());
+		drawStar();
+		toast(added ? t('Saved') : t('Removed'));
+	}, !!favoriteWhole(ids) || (only ? !!favoriteDir(only) : ids.some(favoriteDir)), 'star');
 	let closeFavMenu = () => {};
 	function favMenu() {
 		closeFavMenu();
-		const line = (label, stops, at) => h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': favoriteStop(stops) ? 'true' : 'false', onclick: (e) => {
-			const added = toggleFavoriteStop(at(), category);
-			e.currentTarget.setAttribute('aria-checked', added ? 'true' : 'false');
-			drawStar();
-		} }, icon('star', 's'), h('span', null, label));
+		const marks = [];
+		const line = (label, on, at) => {
+			const b = h('button', { type: 'button', role: 'menuitemcheckbox', onclick: () => {
+				toggleFavoriteStop(at(), category, station());
+				marks.forEach((x) => x());
+				drawStar();
+			} }, icon('star', 's'), h('span', null, label));
+			marks.push(() => b.setAttribute('aria-checked', on() ? 'true' : 'false'));
+			marks.at(-1)();
+			return b;
+		};
 		const menu = h('div', { class: 'dd-menu favmenu', role: 'menu', 'aria-label': t('FavDirs') }, h('p', null, t('FavDirs')),
-			platforms.map((p) => line(platformLabel(p), [p.Id], () => favPlace(p.Id))), line(t('AllDirections'), ids, () => place));
+			platforms.map((p) => line(platformLabel(p), () => !!favoriteDir(p.Id), () => favPlace(p.Id))), line(t('AllDirections'), () => !!whole(), () => place));
 		document.body.append(menu);
 		const r = star.getBoundingClientRect();
 		menu.style.left = `${Math.max(8, Math.min(innerWidth - menu.offsetWidth - 8, r.right - menu.offsetWidth))}px`;

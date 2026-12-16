@@ -1,3 +1,4 @@
+import { favKey } from './favorites.js';
 import { store } from './store.js';
 import { inBrowser, logDebug } from './api.js';
 import { WORDS } from './words.js';
@@ -139,7 +140,7 @@ export function startSync() {
 }
 
 function union(a = [], b = []) {
-	const id = (x) => (x?.Ids ? `s|${[...x.Ids].sort()}` : x?.Provider && x?.Id ? `l|${x.Provider}|${x.Id}` : JSON.stringify(x));
+	const id = (x) => (x?.Ids ? `s|${favKey(x)}` : x?.Provider && x?.Id ? `l|${x.Provider}|${x.Id}` : JSON.stringify(x));
 	const seen = new Set(a.map(id));
 	return [...a, ...b.filter((x) => !seen.has(id(x)))];
 }
