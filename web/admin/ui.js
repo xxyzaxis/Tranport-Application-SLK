@@ -188,8 +188,7 @@ export function control(item, draft, onChange) {
 		inputs.push(h('input', { type: 'checkbox', class: 'tg', id, role: 'switch', onchange: (e) => set(e.target.checked, e.target) }));
 		el = h('div', { class: 'item' }, text, undo, inputs[0]);
 	} else if (item.type === 'text') {
-		const long = item.page === 'announcements' && item.key !== 'NoticeUrl';
-		inputs.push(h(long ? 'textarea' : 'input', { id, rows: long ? 2 : null, type: long ? null : 'text', maxLength: item.max, oninput: (e) => set(e.target.value, e.target) }));
+		inputs.push(h('input', { id, type: 'text', maxLength: item.max, oninput: (e) => set(e.target.value, e.target) }));
 		el = h('div', { class: 'item wide' }, text, undo, inputs[0]);
 	} else {
 		const limit = (v) => Math.max(item.min, Math.min(item.max, v));

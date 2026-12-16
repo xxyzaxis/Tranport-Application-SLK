@@ -4,6 +4,7 @@ import { pref } from './prefs.js';
 import { store } from './store.js';
 import { APP_VERSION } from './version.js';
 import { applyRemote, preview } from './remote.js';
+import { applyNotices } from './notices.js';
 
 const native = !!window.__TAURI_INTERNALS__;
 const refused = () => !pref('Stats') || !!navigator.globalPrivacyControl || navigator.doNotTrack === '1';
@@ -53,13 +54,17 @@ function connect() {
 		try {
 			const m = JSON.parse(e.data);
 			if (m.T === 'config') applyRemote(m.Values);
+			applyNotices(m.Notices);
 		} catch {}
 	};
 	sock.onclose = () => {
 		if (ws !== sock) return;
 		ws = null;
 		clearInterval(beat);
-		if (!fails++) fetch(`${base()}/hub/config`).then((r) => r.json()).then((c) => applyRemote(c.Values)).catch(() => {});
+		if (!fails++) fetch(`${base()}/hub/config`).then((r) => r.json()).then((c) => {
+			applyRemote(c.Values);
+			applyNotices(c.Notices);
+		}).catch(() => {});
 		timer = setTimeout(connect, Math.min(300000, 3000 * 2 ** fails));
 	};
 }

@@ -1,5 +1,6 @@
 import { SCHEMA, ITEMS, clean } from '/js/core/remote.js';
 import { APP_VERSION, RELEASE_REPO } from '/js/core/version.js';
+import { noticePage } from './notices.js';
 import { h, icon, num, when, ago, appear, ask, seg, panel, state, rows, skeleton, chart, bars, control, calm } from './ui.js';
 
 const BASE = window.__TAURI_INTERNALS__ ? 'https://slovaktransit.xyz' : '';
@@ -8,7 +9,6 @@ const DRAFT = 'sp.admindraft';
 const NAMES = { web: 'Website', windows: 'Windows app', android: 'Android app', '??': 'Unknown', '?': 'Other' };
 const LOST = ['key', 'signed-out', 'not-admin', '2fa'];
 const WHY = { key: 'That key is not right.', 'bad-login': 'Wrong email or password.', 'bad-code': 'That code is not right. Wait for the next one.', 'slow-down': 'Too many attempts. Wait a few minutes.', 'not-admin': 'This account has no admin rights.', network: 'Cannot connect. Try again.' };
-const NOTICE = ['NoticeOn', 'NoticeWarn', 'NoticeSk', 'NoticeEn', 'NoticeUrl'];
 const region = new Intl.DisplayNames(['en'], { type: 'region' });
 
 const PAGES = [
@@ -18,7 +18,7 @@ const PAGES = [
 	{ id: 'behavior', label: 'Behavior & animations', icon: 'track', sub: 'How buses move between position updates.', build: behaviorPage },
 	{ id: 'experiments', label: 'Experiments', icon: 'flask', sub: 'Decide which unfinished features people can use.', build: experimentsPage },
 	{ id: 'app', label: 'Application', icon: 'sliders', sub: 'Switches that apply to the whole app.', build: appPage },
-	{ id: 'announcements', label: 'Announcements', icon: 'horn', sub: 'A message at the top of the map for everyone.', build: noticePage },
+	{ id: 'announcements', label: 'Announcements', icon: 'horn', sub: 'Messages at the top of the map, in every language you want.', build: () => noticePage({ call, put, toast, refresh, root: () => root, stats: () => stats }) },
 	{ id: 'privacy', label: 'Privacy', icon: 'shield', sub: 'Who runs the site and how to reach them.', build: privacyPage },
 	{ id: 'history', label: 'Version history', icon: 'history', sub: 'Every saved configuration, and a way back.', build: historyPage },
 	{ id: 'admins', label: 'Administrators', icon: 'people', sub: 'Only you can see and change this.', build: adminsPage, owner: true },
@@ -367,13 +367,23 @@ function controls(groups, extra = {}) {
 
 const total = (re) => (Array.isArray(releases) ? releases.flatMap((r) => r.Files).filter((f) => re.test(f.Name)).reduce((a, f) => a + f.N, 0) : null);
 const today = () => stats.Days[stats.Today] ?? {};
-const noticeLive = () => !!saved.Values.NoticeOn && !!(saved.Values.NoticeSk || saved.Values.NoticeEn);
+
+function noticeState() {
+	const { Live = 0, Planned = 0, Text = '' } = stats.Notices ?? {};
+	const planned = Planned ? `${Planned} planned` : '';
+	if (!Live) return planned || 'None';
+	return h('span', null, h('b', null, Live === 1 ? 'Live: ' : `${Live} live: `), Text.length > 60 ? `${Text.slice(0, 60)}…` : Text, planned ? `, ${planned}` : '');
+}
 
 function activity() {
 	const list = (stats.Log ?? []).map((x) => ({ at: x.at, who: x.email || 'Admin key', ...({
 		config: { icon: 'sliders', text: `changed ${x.text.split(',').filter(Boolean).map((k) => ITEMS.get(k)?.label ?? k).slice(0, 3).join(', ') || 'the configuration'}${x.text.split(',').length > 3 ? ' and more' : ''}` },
 		grant: { icon: 'people', text: `gave admin rights to ${x.text}` },
 		revoke: { icon: 'people', text: `removed admin rights from ${x.text}` },
+		notice: { icon: 'horn', text: `published “${x.text}”` },
+		'notice-edit': { icon: 'horn', text: `changed the announcement “${x.text}”` },
+		'notice-end': { icon: 'horn', text: `ended the announcement “${x.text}”` },
+		'notice-delete': { icon: 'horn', text: `deleted the announcement “${x.text}”` },
 	}[x.type] ?? { icon: 'info', text: x.type }) }));
 	if (Array.isArray(releases)) list.push(...releases.slice(0, 5).map((r) => ({ at: r.At, who: '', icon: 'down', text: `App ${r.Tag} was released` })));
 	return list.sort((a, b) => b.at - a.at).slice(0, 8);
@@ -408,12 +418,12 @@ function overviewPage() {
 	});
 	const row = (label, value, action) => h('div', { class: 'row' }, h('span', null, label), h('span', { class: 'val' }, value), action ?? null);
 	const go = (id, label) => h('button', { class: 'link', type: 'button', onclick: () => show(id) }, label);
-	const health = lazy(() => [failed, saved.Rev, noticeLive(), saved.Values.NoticeSk, saved.Values.NoticeEn, Array.isArray(releases) ? releases[0]?.Tag : releases], () => h('div', { class: 'rows' },
+	const health = lazy(() => [failed, saved.Rev, stats.Notices, Array.isArray(releases) ? releases[0]?.Tag : releases], () => h('div', { class: 'rows' },
 		row('Application', state(!failed, 'Running', 'Not reachable')),
 		row('Website version', APP_VERSION),
 		row('Latest Windows and Android release', Array.isArray(releases) ? `${releases[0]?.Tag ?? 'none'}, ${ago(releases[0]?.At ?? 0)}` : releases === 'failed' ? 'GitHub did not answer' : 'Loading'),
 		row('Configuration', saved.Rev ? `Version ${saved.Rev}, ${ago(saved.At)}` : 'Defaults', go('history', 'History')),
-		row('Announcement', noticeLive() ? h('span', null, h('b', null, 'Live: '), (saved.Values.NoticeSk || saved.Values.NoticeEn).slice(0, 60)) : 'None', go('announcements', noticeLive() ? 'Edit' : 'Write one'))));
+		row('Announcements', noticeState(), go('announcements', stats.Notices?.Live || stats.Notices?.Planned ? 'Open' : 'Write one'))));
 	const data = lazy(() => sources?.map((s) => [s.ok, s.note]), () => (sources ? h('div', { class: 'rows' }, sources.map((s) => row(s.name, state(s.ok, `Working, ${s.note}`, s.note)))) : skeleton(4)));
 	const recent = lazy(activity, () => rows(activity().map((x) => h('div', { class: 'event' }, icon(x.icon), h('div', null, x.who ? h('b', null, x.who) : null, x.who ? ' ' : '', x.text), h('time', null, ago(x.at)))), 'Nothing has happened yet.'));
 	const last = lazy(() => stats.History.slice(0, 4).map((x) => x.Rev), () => rows(versions().slice(0, 3).map((v) => h('div', { class: 'ver' }, h('div', { class: 'ver-h' }, h('b', null, `Version ${v.Rev}`), h('time', null, `${ago(v.At)}, ${v.By || 'Admin key'}`)), diffList(v.diff, 3))), 'Nobody has changed the configuration yet. The site uses the defaults.'));
@@ -646,44 +656,6 @@ function privacyPage() {
 	return out;
 }
 
-let noticeLang = 'sk';
-
-function noticePage() {
-	const c = controls(groupsOf('announcements'));
-	const stage = h('div', { class: 'stage' });
-	const go = h('button', { class: 'btn main', type: 'button' });
-	const off = h('button', { class: 'btn bad', type: 'button' }, 'Remove announcement');
-	const why = h('p', { class: 'muted', role: 'status' });
-	const live = h('p', { class: 'live' });
-	const get = (k) => draft[k] ?? ITEMS.get(k).def;
-	const part = (over) => ({ ...values(), ...Object.fromEntries(NOTICE.map((k) => [k, get(k)])), ...over });
-	const update = () => {
-		const sk = get('NoticeSk').trim(), en = get('NoticeEn').trim(), url = get('NoticeUrl').trim();
-		const body = noticeLang === 'sk' ? sk || en : en || sk;
-		const badUrl = url && !/^https:\/\/\S+\.\S+/.test(url);
-		stage.replaceChildren(body ? h('div', { class: `notice${get('NoticeWarn') ? ' warn' : ''}` }, icon(get('NoticeWarn') ? 'alert' : 'info'), url && !badUrl ? h('a', { href: url, target: '_blank', rel: 'noopener' }, body) : h('span', null, body), icon('close')) : h('p', { class: 'muted' }, 'Write a text to see it here.'));
-		const on = noticeLive();
-		const pending = changes(values(), part({ NoticeOn: true })).length > 0;
-		live.textContent = on ? 'An announcement is live right now.' : 'No announcement is live.';
-		live.classList.toggle('on', on);
-		go.textContent = on ? 'Update announcement' : 'Publish announcement';
-		go.disabled = !body || !!badUrl || !pending;
-		off.hidden = !on;
-		why.textContent = !body ? 'Add a text first.' : badUrl ? 'The link must start with https://' : !pending ? 'What you see is already live.' : '';
-	};
-	go.addEventListener('click', () => commit(part({ NoticeOn: true }), { title: noticeLive() ? 'Update the announcement?' : 'Publish the announcement?', intro: 'Everyone sees it right away, until they close it.', ok: noticeLive() ? 'Update' : 'Publish', done: 'The announcement is live.' }));
-	off.addEventListener('click', () => commit({ ...values(), NoticeOn: false }, { title: 'Remove the announcement?', intro: 'It disappears for everyone. The text stays here for next time.', ok: 'Remove', danger: true, done: 'The announcement is gone.' }));
-	return {
-		el: h('div', { class: 'work' }, h('div', { class: 'edit' }, c.sections.map((s) => s.el)), h('aside', { class: 'prev still' }, h('div', { class: 'prev-in' }, h('div', { class: 'panel-h' }, h('b', null, 'Preview'), seg([['sk', 'Slovak, Czech'], ['en', 'Other languages']], noticeLang, (x) => { noticeLang = x; update(); }, 'Language')), stage, live, why, h('div', { class: 'acts' }, go, off)))),
-		paint: () => {
-			c.paint();
-			update();
-		},
-		changed: update,
-		update,
-	};
-}
-
 function versions() {
 	return stats.History.map((x, i) => ({ ...x, diff: changes(stats.History[i + 1]?.Values ?? (x.Rev === 1 ? {} : x.Values), x.Values) }));
 }
@@ -694,7 +666,7 @@ function historyPage() {
 			v.Rev === saved.Rev ? null : h('button', { class: 'btn', type: 'button', onclick: () => commit(v.Values, { title: `Restore version ${v.Rev}?`, intro: 'This changes the following for everyone right away. The current version stays in the history.', ok: 'Restore', done: `Version ${v.Rev} is live again.` }) }, 'Restore')),
 		diffList(v.diff, 6))), 'Nothing saved yet. The site uses the defaults. Your first save appears here.'));
 	return {
-		el: h('div', { class: 'stack narrow' }, panel('Saved versions', list.el), panel('Back to defaults', h('p', { class: 'muted' }, 'Resets the map, motion, experiments, navigation, announcement and privacy contact for everyone.'), h('button', { class: 'btn bad', type: 'button', onclick: () => commit({}, { title: 'Reset everything to the defaults?', intro: 'This resets all of these for everyone right away. You can restore the current version from this page afterwards.', ok: 'Reset everything', danger: true, type: 'RESET', done: 'Everything is back to the defaults.' }) }, 'Restore all defaults'))),
+		el: h('div', { class: 'stack narrow' }, panel('Saved versions', list.el), panel('Back to defaults', h('p', { class: 'muted' }, 'Resets the map, motion, experiments, navigation and privacy contact for everyone.'), h('button', { class: 'btn bad', type: 'button', onclick: () => commit({}, { title: 'Reset everything to the defaults?', intro: 'This resets all of these for everyone right away. You can restore the current version from this page afterwards.', ok: 'Reset everything', danger: true, type: 'RESET', done: 'Everything is back to the defaults.' }) }, 'Restore all defaults'))),
 		update: list.update,
 	};
 }

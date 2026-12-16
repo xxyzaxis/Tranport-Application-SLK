@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.4.0
+
+- Announcements can be written in every language of the app, and in any other language added with the + menu. People see the one for their language.
+- Automatic translation: write one language and the rest is filled in. Every text can be corrected, and changed stop names or numbers are pointed out.
+- Several announcements can be live at once, each with its own start and end. The admin panel lists the live, planned and ended ones, to edit, copy, end or delete.
+- On a computer, announcements appear over the map and no longer cover the panel.
+
 ## v4.3.0
 
 - Favorites: a stop with several directions asks which one you want. Only that direction becomes a favorite, and only its sign is yellow on the map.

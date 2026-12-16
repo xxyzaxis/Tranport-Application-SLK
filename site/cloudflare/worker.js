@@ -1,4 +1,5 @@
 import { cors, json, same, limited, random, mac } from './shared.js';
+import { cleanNotice, translate } from './notices.js';
 import { Account, accountRoute, accountByEmail, identify, normEmail } from './accounts.js';
 
 export { Account };
@@ -204,6 +205,7 @@ export class Hub {
 		this.sql.exec('CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, id TEXT, email TEXT, role TEXT, at INTEGER)');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS authors (rev INTEGER PRIMARY KEY, uid TEXT, email TEXT)');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS log (at INTEGER, type TEXT, uid TEXT, email TEXT, target TEXT, text TEXT)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS notices (id TEXT PRIMARY KEY, at INTEGER, edited INTEGER, start INTEGER, until INTEGER, show INTEGER, uid TEXT, email TEXT, body TEXT)');
 		state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
 	}
 
@@ -256,6 +258,61 @@ export class Hub {
 		return row ? { Rev: row.rev, At: row.at, Values: JSON.parse(row.body) } : { Rev: 0, At: 0, Values: {} };
 	}
 
+	send(message) {
+		const text = JSON.stringify(message);
+		for (const ws of this.state.getWebSockets()) {
+			try {
+				ws.send(text);
+			} catch {}
+		}
+	}
+
+	// Planned messages stay here until they start, so nobody can read them early.
+	notices() {
+		const now = Date.now();
+		return this.sql.exec('SELECT id, start, until, show, body FROM notices WHERE start <= ? AND (until = 0 OR until > ?) ORDER BY start DESC', now, now).toArray().map((r) => {
+			const b = JSON.parse(r.body);
+			return { Key: `${r.id}.${r.show}`, From: r.start, Until: r.until, Warn: b.Warn, Url: b.Url, Texts: b.Texts };
+		});
+	}
+
+	allNotices() {
+		const now = Date.now();
+		this.sql.exec('DELETE FROM notices WHERE until > 0 AND until < ?', now - 90 * 86400000);
+		this.sql.exec("UPDATE notices SET uid = '', email = '' WHERE edited < ?", now - 180 * 86400000);
+		return this.sql.exec('SELECT id, at, edited, start, until, email, body FROM notices ORDER BY start DESC LIMIT 100').toArray().map((r) => ({ ...JSON.parse(r.body), Id: r.id, At: r.at, Edited: r.edited, From: r.start, Until: r.until, By: r.email }));
+	}
+
+	noticeSummary() {
+		const live = this.notices();
+		const row = this.sql.exec('SELECT COUNT(*) AS n, MAX(edited) AS e, SUM(start > ?) AS planned FROM notices', Date.now()).one();
+		return { Rev: `${row.n}.${row.e ?? 0}.${live.map((x) => x.Key)}`, Live: live.length, Planned: row.planned ?? 0, Text: live[0] ? live[0].Texts.en ?? Object.values(live[0].Texts)[0] : '' };
+	}
+
+	async changeNotice({ Op, Id, Notice, Again, By }) {
+		const now = Date.now();
+		const old = Id ? this.sql.exec('SELECT * FROM notices WHERE id = ?', Id).toArray()[0] : null;
+		if (Id && !old) return Response.json({ Error: 'gone' }, { status: 404 });
+		const label = (body) => Object.values(body.Texts)[0].slice(0, 60);
+		if (Op === 'save') {
+			const { From, Until, ...body } = Notice;
+			const start = From > now ? From : old && old.start <= now ? old.start : now;
+			if (Until && Until <= Math.max(now, start)) return Response.json({ Error: 'past' }, { status: 400 });
+			if (!old && this.sql.exec('SELECT COUNT(*) AS n FROM notices').one().n >= 100) return Response.json({ Error: 'full' }, { status: 409 });
+			this.sql.exec('INSERT OR REPLACE INTO notices VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', old?.id ?? random(9), old?.at ?? now, now, start, Until, (old?.show ?? 1) + (old && Again ? 1 : 0), By?.Uid ?? '', By?.Email ?? '', JSON.stringify(body));
+			this.note(old ? 'notice-edit' : 'notice', By, '', label(body));
+		} else if (Op === 'end') {
+			this.sql.exec('UPDATE notices SET until = ?, edited = ? WHERE id = ? AND start <= ? AND (until = 0 OR until > ?)', now, now, Id, now, now);
+			this.note('notice-end', By, '', label(JSON.parse(old.body)));
+		} else if (Op === 'delete') {
+			this.sql.exec('DELETE FROM notices WHERE id = ?', Id);
+			this.note('notice-delete', By, '', label(JSON.parse(old.body)));
+		} else return Response.json({ Error: 'bad-body' }, { status: 400 });
+		this.send({ T: 'notices', Notices: this.notices() });
+		await this.wake();
+		return Response.json({ List: this.allNotices() });
+	}
+
 	async fetch(req) {
 		const u = new URL(req.url);
 		if (u.pathname === '/count') {
@@ -266,6 +323,7 @@ export class Hub {
 		if (u.pathname === '/admins/forget') {
 			this.sql.exec('DELETE FROM admins WHERE uid = ?', u.searchParams.get('uid'));
 			this.sql.exec('DELETE FROM authors WHERE uid = ?', u.searchParams.get('uid'));
+			this.sql.exec("UPDATE notices SET uid = '', email = '' WHERE uid = ?", u.searchParams.get('uid'));
 			this.sql.exec('DELETE FROM log WHERE uid = ? OR target = ?', u.searchParams.get('uid'), u.searchParams.get('uid'));
 			return new Response('ok');
 		}
@@ -284,7 +342,8 @@ export class Hub {
 			this.note('grant', b.By, b.Uid, b.Email);
 			return new Response('ok');
 		}
-		if (u.pathname === '/hub/config') return Response.json(this.current());
+		if (u.pathname === '/hub/config') return Response.json({ ...this.current(), Notices: this.notices() });
+		if (u.pathname === '/notices') return req.method === 'PUT' ? this.changeNotice(await req.json()) : Response.json({ List: this.allNotices() });
 		if (u.pathname === '/hub/admin/config' && req.method === 'PUT') return this.save(await req.json());
 		return Response.json(this.stats());
 	}
@@ -298,7 +357,7 @@ export class Hub {
 		this.state.acceptWebSocket(server);
 		const quiet = u.searchParams.get('o') === '1' || u.searchParams.has('n');
 		server.serializeAttachment(quiet ? { q: 1, At: Date.now() } : { p, v, c, At: Date.now() });
-		server.send(JSON.stringify({ T: 'config', ...this.current() }));
+		server.send(JSON.stringify({ T: 'config', ...this.current(), Notices: this.notices() }));
 		if (quiet) return new Response(null, { status: 101, webSocket: client });
 		if (u.searchParams.get('s') === '1') this.bump('visits');
 		if (await this.firstToday(`${p}|${req.headers.get('cf-connecting-ip') ?? ''}|${req.headers.get('user-agent') ?? ''}`)) {
@@ -314,13 +373,19 @@ export class Hub {
 	}
 
 	async wake() {
-		if (await this.state.storage.getAlarm() === null) await this.state.storage.setAlarm((Math.floor(Date.now() / 3600000) + 1) * 3600000 + 1000);
+		const now = Date.now();
+		const times = this.sql.exec('SELECT start, until FROM notices WHERE start > ? OR until > ?', now, now).toArray().flatMap((r) => [r.start, r.until]).filter((x) => x > now);
+		if (this.online().length) times.push((Math.floor(now / 3600000) + 1) * 3600000 + 1000);
+		if (!times.length) return;
+		const next = Math.min(...times);
+		const set = await this.state.storage.getAlarm();
+		if (set === null || set > next) await this.state.storage.setAlarm(next);
 	}
 
 	async alarm() {
 		const n = this.online().length;
-		if (!n) return;
-		this.peak(n);
+		if (n) this.peak(n);
+		if (this.sql.exec('SELECT COUNT(*) AS n FROM notices').one().n) this.send({ T: 'notices', Notices: this.notices() });
 		await this.wake();
 	}
 
@@ -334,12 +399,7 @@ export class Hub {
 		this.note('config', body.By, '', [...keys].filter((k) => now.Values[k] !== next.Values[k]).join(','));
 		this.sql.exec('DELETE FROM authors WHERE rev <= ?', next.Rev - 30);
 		this.sql.exec('DELETE FROM config WHERE rev <= ?', next.Rev - 30);
-		const msg = JSON.stringify({ T: 'config', ...next });
-		for (const ws of this.state.getWebSockets()) {
-			try {
-				ws.send(msg);
-			} catch {}
-		}
+		this.send({ T: 'config', ...next });
 		return Response.json(next);
 	}
 
@@ -358,6 +418,7 @@ export class Hub {
 			Hours: this.sql.exec('SELECT hour, peak FROM hours ORDER BY hour').toArray(),
 			Totals: Object.fromEntries(this.sql.exec("SELECT name, SUM(n) AS n FROM counts WHERE name IN ('visits', 'devices') OR name LIKE 'file:%' GROUP BY name").toArray().map((r) => [r.name, r.n])),
 			Config: this.current(),
+			Notices: this.noticeSummary(),
 			Log: this.sql.exec('SELECT at, type, email, text FROM log ORDER BY at DESC LIMIT 40').toArray(),
 			History: this.sql.exec('SELECT c.rev, c.at, c.body, a.email FROM config c LEFT JOIN authors a ON a.rev = c.rev ORDER BY c.rev DESC LIMIT 30').toArray().map((r) => ({ Rev: r.rev, At: r.at, By: r.email ?? '', Values: JSON.parse(r.body) })),
 		};
@@ -398,7 +459,7 @@ async function admin(req, op, env) {
 	if (me.Error) return secure({ Error: await limited(env, 'ADMIN_LIMIT', req, 'admin') ? 'slow-down' : me.Error }, 403);
 	if (op === 'stats' && req.method === 'GET') {
 		const out = await ask(env, 'hub/admin/stats');
-		if (me.Role !== 'owner') out.Log = out.Log.filter((x) => x.type === 'config');
+		if (me.Role !== 'owner') out.Log = out.Log.filter((x) => x.type === 'config' || x.type.startsWith('notice'));
 		return secure({ ...out, Me: { Role: me.Role, Email: me.Email ?? '' } });
 	}
 	if (op === 'admins' && req.method === 'GET') {
@@ -409,6 +470,7 @@ async function admin(req, op, env) {
 			return { Uid: x.uid, Email: x.email, Role: x.role, At: x.at, Verified: !!a?.Verified, Totp: !!a?.Totp, Ready: !!a?.Ready };
 		})));
 	}
+	if (op === 'notices' && req.method === 'GET') return secure(await ask(env, 'notices'));
 	if (req.method !== 'PUT') return secure({ Error: 'not-found' }, 404);
 	const raw = await req.text();
 	let b = null;
@@ -419,6 +481,17 @@ async function admin(req, op, env) {
 	if (op === 'config') {
 		if (!Number.isInteger(b.Rev) || !validConfig(b.Values)) return secure({ Error: 'bad-body' }, 400);
 		const r = await hub(env).fetch('https://hub/hub/admin/config', { method: 'PUT', body: JSON.stringify({ Rev: b.Rev, Values: b.Values, By: me.Uid ? { Uid: me.Uid, Email: me.Email } : null }) });
+		return secure(await r.json(), r.status);
+	}
+	if (op === 'translate') {
+		if (await limited(env, 'ADMIN_LIMIT', req, 'translate')) return secure({ Error: 'slow-down' }, 429);
+		const out = await translate(env, b);
+		return secure(out, out.Error ? (out.Error === 'bad-body' ? 400 : 503) : 200);
+	}
+	if (op === 'notices') {
+		const Notice = b.Op === 'save' ? cleanNotice(b.Notice) : null;
+		if (!['save', 'end', 'delete'].includes(b.Op) || (b.Op === 'save' && !Notice) || (b.Op === 'save' ? b.Id !== undefined && typeof b.Id !== 'string' : typeof b.Id !== 'string' || !b.Id)) return secure({ Error: 'bad-body' }, 400);
+		const r = await hub(env).fetch('https://hub/notices', { method: 'PUT', body: JSON.stringify({ Op: b.Op, Id: b.Id, Notice, Again: b.Again === true, By: me.Uid ? { Uid: me.Uid, Email: me.Email } : null }) });
 		return secure(await r.json(), r.status);
 	}
 	if (me.Role !== 'owner') return secure({ Error: 'owner-only' }, 403);

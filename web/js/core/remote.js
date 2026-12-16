@@ -47,13 +47,6 @@ export const SCHEMA = [
 		flag('TabSad', 'Show the SAD tab', true),
 		flag('TabPlanner', 'Show the Planner tab', true, 'City and Settings are always shown.'),
 	] },
-	{ id: 'notice', page: 'announcements', label: 'Announcement', items: [
-		flag('NoticeOn', 'Show announcement', false),
-		flag('NoticeWarn', 'Style as a warning', false),
-		text('NoticeSk', 'Text for Slovak and Czech'),
-		text('NoticeEn', 'Text for every other language', 'If one text is empty, everyone sees the other one.'),
-		text('NoticeUrl', 'Link', 'Optional. Must start with https://'),
-	] },
 	{ id: 'legal', page: 'privacy', label: 'Privacy policy', items: [
 		text('LegalName', 'Who runs this site (name)', 'GDPR requires this. Everyone can see it in the privacy policy.'),
 		text('LegalContact', 'Contact for privacy requests (email or address)', 'Everyone can see this too.'),

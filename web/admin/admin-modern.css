@@ -49,6 +49,10 @@ h2{font-size:14px;font-weight:600}
 .item label{font-weight:500}
 .item input[type=text],.item textarea,.give input,.login input,.dlg-type input{min-height:38px;border-radius:6px}
 .n{border-radius:6px}
+select,input[type=datetime-local],.lang textarea{min-height:36px;border-radius:6px}
+.lab,.lang-h label{font-weight:500}
+.lang-h label{font-size:14px}
+.ann-t{font-weight:500}
 .n input{height:34px}
 .undo{border-radius:6px}
 .tipbox{border-radius:0;background:none;padding:0;color:var(--ink2)}

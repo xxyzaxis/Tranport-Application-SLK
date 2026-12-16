@@ -66,7 +66,7 @@ if (process.argv.includes('--app')) {
 	console.log(`[site] app bundle: ${Object.keys(files).length} files`);
 }
 
-for (const f of ['worker.js', 'accounts.js', 'mails.js', 'shared.js']) cpSync(join(root, 'site', 'cloudflare', f), join(out, f));
+for (const f of ['worker.js', 'accounts.js', 'mails.js', 'shared.js', 'notices.js']) cpSync(join(root, 'site', 'cloudflare', f), join(out, f));
 cpSync(join(root, 'site', 'cloudflare', 'wrangler.jsonc'), join(out, 'wrangler.jsonc'));
 cpSync(join(root, 'site', 'cloudflare', '_headers'), join(pub, '_headers'));
 
