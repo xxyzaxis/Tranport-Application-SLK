@@ -1,11 +1,12 @@
 import { store } from './store.js';
 import { onClock } from './clock.js';
+import { cfg } from './remote.js';
 
 const tasks = new Set();
 
 function factor() {
 	const r = store.Get('settings').Refresh;
-	return r === 'saver' ? 2.5 : r === 'fast' ? .6 : 1;
+	return (r === 'saver' ? 2.5 : r === 'fast' ? .6 : 1) * cfg('PollScale');
 }
 
 export class LiveTask {

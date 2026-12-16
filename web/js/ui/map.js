@@ -1,6 +1,7 @@
 import { t } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
 import { iconPath } from '../core/dom.js';
+import { cfg, onRemote } from '../core/remote.js';
 import { observe, place as predictPlace, predicted as isPredicted } from '../core/predict.js';
 
 const place = (key, t) => (prefs.Predict ? predictPlace(key, t) : null);
@@ -311,8 +312,8 @@ export function reducedMotion() {
 }
 
 function stopSize() {
-	const k = prefs.StopSize === 'large' ? 1.35 : 1;
-	return ['interpolate', ['linear'], ['zoom'], 13, ['case', ['==', ['get', 'sel'], 1], 0.85 * k, 0.55 * k], 17, ['case', ['==', ['get', 'sel'], 1], 1.3 * k, 0.95 * k]];
+	const k = (prefs.StopSize === 'large' ? 1.35 : 1) * cfg('StopScale');
+	return ['interpolate', ['linear'], ['zoom'], ...STOP_SCALE.flatMap(([z, s]) => [z, ['case', ['==', ['get', 'sel'], 1], s * 1.25 * k, s * k]])];
 }
 
 function applyRotate() {
@@ -325,6 +326,41 @@ function applyRotate() {
 		map.touchZoomRotate.disableRotation();
 		if (map.getBearing() !== 0) map.easeTo({ bearing: 0, duration: reducedMotion() ? 0 : 300 });
 	}
+}
+
+function scaled(stops, key) {
+	return ['interpolate', ['linear'], ['zoom'], ...stops.flatMap(([z, v]) => [z, v * cfg(key)])];
+}
+
+const majorSize = () => scaled([[9, .45], [12.5, .6], [13.5, .85], [15, .95]], 'MajorScale');
+
+function applyRemoteLayers() {
+	LATE_CYCLE = cfg('RingCycle') * 1000;
+	FADE = cfg('FadeMs');
+	if (!map?.getLayer('vehicles')) return;
+	const layout = (id, k, v) => map.setLayoutProperty(id, k, v);
+	const paint = (id, k, v) => map.setPaintProperty(id, k, v);
+	const r = cfg('RouteScale');
+	needArrow();
+	layout('stops', 'icon-size', stopSize());
+	layout('stop-heading', 'icon-size', ['interpolate', ['linear'], ['zoom'], 14, .95 * cfg('StopScale'), 17, ['case', ['==', ['get', 'sel'], 1], 1.5 * cfg('StopScale'), 1.2 * cfg('StopScale')]]);
+	layout('major', 'icon-size', majorSize());
+	layout('vehicles', 'icon-size', byZoom((k) => k));
+	layout('vehicles', 'text-size', byZoom((k, z) => labelSize(z)));
+	layout('vehicles', 'text-offset', labelOffset());
+	layout('vehicle-heading', 'icon-size', byZoom((k) => k));
+	layout('vehicle-heading', 'icon-image', arrowName());
+	for (const id of ['stops', 'stop-labels', 'stop-clusters', 'stop-cluster-count']) map.setLayerZoomRange(id, cfg('StopZoom'), 24);
+	map.setLayerZoomRange('stop-heading', Math.max(14, cfg('StopZoom')), 24);
+	paint('vehicle-dots', 'circle-radius', scaled([[7, 3], [10, 5.8]], 'VehicleScale'));
+	for (const id of ['vehicle-late', 'vehicle-late-ping']) paint(id, 'circle-stroke-width', byZoom((k) => 1.4 + 1.6 * k));
+	paint('vehicle-late', 'circle-radius', lateRadius(1));
+	paint('lines', 'line-width', scaled([[11, 2], [16, 4]], 'RouteScale'));
+	paint('lines-casing', 'line-width', scaled([[11, 4], [16, 7]], 'RouteScale'));
+	for (const id of ['lines', 'lines-casing']) paint(id, 'line-offset', ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2 * r], 16, ['*', ['get', 'k'], 4.5 * r]]);
+	paint('route', 'line-width', 4.5 * r);
+	paint('route-casing', 'line-width', 8 * r);
+	paint('route-past', 'line-width', 4 * r);
 }
 
 function applyLayerPrefs() {
@@ -361,29 +397,46 @@ export function setMapPrefs(p) {
 	push();
 }
 
-const LATE_CYCLE = 2000;
-const FADE = 450;
+let LATE_CYCLE = 2000;
+let FADE = 450;
 const fadeIn = new Map();
 let ghosts = [];
 let lateLoop = 0;
 let lateDrawn = 0;
 
 function isLate(v) {
-	return prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60;
+	return cfg('RingOn') && prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60;
 }
 
-const VEHICLE_SCALE = [[10, .26], [13, .34], [15, .44], [16.5, .56], [18, .78], [19.5, 1]];
-const STOP_ROOM = 16;
+const VEHICLE_SCALE = [[10, .34], [13, .46], [15, .54], [17, .66], [19, .85]];
+const STOP_SCALE = [[13, .84], [15, 1], [17, 1.22], [19, 1.58]];
 
 function vehicleScale(z = map?.getZoom() ?? 15) {
-	const s = VEHICLE_SCALE;
+	const s = VEHICLE_SCALE.map(([a, k]) => [a, k * cfg('VehicleScale')]);
 	if (z <= s[0][0]) return s[0][1];
 	for (let i = 1; i < s.length; i++) if (z <= s[i][0]) return s[i - 1][1] + (s[i][1] - s[i - 1][1]) * (z - s[i - 1][0]) / (s[i][0] - s[i - 1][0]);
 	return s[s.length - 1][1];
 }
 
 function byZoom(fn) {
-	return ['interpolate', ['linear'], ['zoom'], ...VEHICLE_SCALE.flatMap(([z, k]) => [z, fn(k)])];
+	return ['interpolate', ['linear'], ['zoom'], ...VEHICLE_SCALE.flatMap(([z, k]) => [z, fn(k * cfg('VehicleScale'), z)])];
+}
+
+function labelSize(z) {
+	return (z <= 10 ? 10 : z >= 19 ? 14 : 10 + (z - 10) * 4 / 9) * cfg('LabelScale');
+}
+
+function labelOffset() {
+	return byZoom((k, z) => ['literal', [(17 * k + 4) / labelSize(z), 0]]);
+}
+
+function arrowName() {
+	return `veh-arrow-${cfg('ArrowScale')}`;
+}
+
+function needArrow() {
+	const id = arrowName();
+	if (!map.hasImage(id)) map.addImage(id, arrowImage(2.25 * cfg('ArrowScale')), { pixelRatio: 2, sdf: true });
 }
 
 function lateRadius(f) {
@@ -408,7 +461,7 @@ function lateStep(t) {
 		const out = 1 - (1 - k) ** 3;
 		const a = Math.min(1, k / .45);
 		const grow = 1 - (1 - a) ** 3;
-		map.setPaintProperty('vehicle-late-ping', 'circle-radius', lateRadius(1 + .6 * out));
+		map.setPaintProperty('vehicle-late-ping', 'circle-radius', lateRadius(1 + cfg('RingReach') * out));
 		map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', ['*', (1 - k) ** 1.5, ['get', 'fade']]);
 		map.setPaintProperty('vehicle-late-ping', 'circle-opacity', ['*', .14 * (1 - k) ** 1.5, ['get', 'fade']]);
 		map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(.2 + .8 * grow));
@@ -631,9 +684,9 @@ function addLayers() {
 	const still = { 'circle-radius-transition': instant, 'circle-opacity-transition': instant, 'circle-stroke-opacity-transition': instant };
 	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': bad, 'circle-opacity': 0, 'circle-stroke-color': bad, 'circle-stroke-width': byZoom((k) => 1.4 + 1.6 * k), 'circle-stroke-opacity': 0, ...still } });
 	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': byZoom((k) => 1.4 + 1.6 * k), 'circle-stroke-opacity': ['get', 'fade'], ...still } });
-	if (!map.hasImage('veh-arrow-2')) map.addImage('veh-arrow-2', arrowImage(2.25), { pixelRatio: 2, sdf: true });
+	needArrow();
 	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
-		'icon-image': 'veh-arrow-2',
+		'icon-image': arrowName(),
 		'icon-rotate': ['get', 'heading'],
 		'icon-rotation-alignment': 'map',
 		'icon-size': byZoom((k) => k),
@@ -648,13 +701,14 @@ function addLayers() {
 		'text-field': prefs.Labels ? ['get', 'label'] : '',
 		'text-font': FONTS[family()].Bold,
 		'text-anchor': 'left',
-		'text-offset': ['interpolate', ['linear'], ['zoom'], 10, ['literal', [.7, 0]], 15, ['literal', [.95, 0]], 19.5, ['literal', [1.5, 0]]],
-		'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 15, 12, 18, 14],
+		'text-offset': labelOffset(),
+		'text-size': byZoom((k, z) => labelSize(z)),
 		'text-optional': true,
 	}, paint: { 'text-color': ['get', 'color'], 'text-halo-color': bg, 'text-halo-width': 2, 'icon-opacity': ['get', 'fade'], 'text-opacity': ['get', 'fade'] } });
 	addModeImages(dark);
 	cancelAnimationFrame(lateLoop);
 	lateLoop = 0;
+	applyRemoteLayers();
 	applyLayerPrefs();
 	push();
 }
@@ -797,7 +851,8 @@ function syncMarker() {
 }
 
 function sizeMarker() {
-	markerEl?.style.setProperty('--vs', Math.min(1, vehicleScale() * 1.15 + .08).toFixed(3));
+	markerEl?.style.setProperty('--vs', Math.min(2.5, (vehicleScale() * 1.1 + .08) * cfg('SelectedScale')).toFixed(3));
+	markerEl?.style.setProperty('--as', cfg('ArrowScale'));
 }
 
 function fitCard(card) {
@@ -885,10 +940,10 @@ function metersPerPixel() {
 
 function dodgeTargets() {
 	const out = new Map();
-	if (map.getZoom() < 15 || !snapped.length) return out;
+	if (!cfg('StopDodge') || map.getZoom() < 15 || !snapped.length) return out;
 	const m = metersPerPixel();
 	const all = data.selected ? [...data.vehicles, data.selected] : data.vehicles;
-	const room = 17 * vehicleScale() + STOP_ROOM;
+	const room = 17 * vehicleScale() + cfg('StopRoom');
 	for (const s of snapped) {
 		const kx = 111320 * Math.cos(s.Lat * Math.PI / 180) / m, ky = 110540 / m;
 		let best = null;
@@ -1563,3 +1618,9 @@ export function whenMap() {
 export function hasMap() {
 	return !!map;
 }
+
+onRemote(() => {
+	applyRemoteLayers();
+	if (!map?.getLayer('vehicles')) return;
+	push();
+});

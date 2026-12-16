@@ -1,14 +1,21 @@
 import { api } from './api.js';
+import { onRemote, cfg } from './remote.js';
 
 const M = 111320;
-const HORIZON = 45000;
-const SETTLE = 900;
+let HORIZON = 45000;
+let SETTLE = 900;
 const SETTLE_BACK = 3500;
 const CFG = { window: 90, moving: 1.5, still: 2, near: 30, dwell: 17, minHold: 20, light: 20, minLight: 8, urban: 12, vmin: .5, wCruise: .15, wTt: .3, wSegCruise: .8, accel: .6, crawl: 1 };
 const CELL = 60;
 const LEARN = .3;
 const TRUST = .9;
 const MAX_SPEED = { bus: 22, trolleybus: 19, tram: 19, train: 45, metro: 25, ferry: 10, cable: 8 };
+onRemote(() => {
+	HORIZON = cfg('MotionHorizon') * 1000;
+	SETTLE = cfg('MotionSettle');
+	Object.assign(CFG, { dwell: cfg('MotionDwell'), minHold: cfg('MotionHold'), light: cfg('MotionLight'), urban: Math.round(cfg('MotionMax') / 3.6 * 10) / 10, accel: cfg('MotionAccel') });
+});
+
 const trips = new Map();
 const states = new Map();
 const queue = [];

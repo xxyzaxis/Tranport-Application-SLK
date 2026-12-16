@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.2.0
+
+- Map: buses are a bit bigger again and stops grew with them, so a bus is always slightly smaller than a stop at every zoom.
+- Admin panel for the site owner at /admin: change sizes, animations, vehicle motion, tabs and an announcement with a live preview. Saved changes reach every open site and app within a second, without a reload or an update.
+- The site counts visits, devices, platforms, versions, countries and downloads as anonymous daily totals. No IP addresses, device identifiers, locations or searches are stored.
+
 ## v3.1.4
 
 - Map: vehicle icons are about half their old size when zoomed out and grow as you zoom in. The delay ring, arrow, line number and selected vehicle scale with them.

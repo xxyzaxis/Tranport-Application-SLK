@@ -1,0 +1,79 @@
+import { inBrowser } from './api.js';
+import { SITE } from './sync.js';
+import { APP_VERSION } from './version.js';
+import { applyRemote, preview } from './remote.js';
+
+const native = !!window.__TAURI_INTERNALS__;
+const LEAVE = 60000;
+const PING = 60000;
+let ws = null;
+let fails = 0;
+let timer = 0;
+let leaving = 0;
+let beat = 0;
+
+function today() {
+	return new Date().toLocaleDateString('sv-SE');
+}
+
+function base() {
+	return native ? SITE : location.origin;
+}
+
+function query() {
+	const q = new URLSearchParams({ p: native ? (/android/i.test(navigator.userAgent) ? 'android' : 'windows') : 'web', v: APP_VERSION });
+	if (!sessionStorage.getItem('sp.visit')) q.set('s', '1');
+	if (localStorage.getItem('sp.seen') !== today()) q.set('n', '1');
+	return q;
+}
+
+function drop() {
+	clearTimeout(timer);
+	clearInterval(beat);
+	if (!ws) return;
+	ws.onclose = null;
+	ws.close();
+	ws = null;
+}
+
+function connect() {
+	clearTimeout(leaving);
+	clearTimeout(timer);
+	if (ws || document.visibilityState !== 'visible' || !navigator.onLine) return;
+	const sock = new WebSocket(`${base().replace(/^http/, 'ws')}/hub/ws?${query()}`);
+	ws = sock;
+	sock.onopen = () => {
+		fails = 0;
+		sessionStorage.setItem('sp.visit', '1');
+		localStorage.setItem('sp.seen', today());
+		clearInterval(beat);
+		beat = setInterval(() => sock.readyState === WebSocket.OPEN && sock.send('ping'), PING);
+	};
+	sock.onmessage = (e) => {
+		if (e.data === 'pong') return;
+		try {
+			const m = JSON.parse(e.data);
+			if (m.T === 'config') applyRemote(m.Values);
+		} catch {}
+	};
+	sock.onclose = () => {
+		if (ws !== sock) return;
+		ws = null;
+		clearInterval(beat);
+		if (!fails++) fetch(`${base()}/hub/config`).then((r) => r.json()).then((c) => applyRemote(c.Values)).catch(() => {});
+		timer = setTimeout(connect, Math.min(300000, 3000 * 2 ** fails));
+	};
+}
+
+export function startHub() {
+	if (preview || navigator.webdriver && !localStorage.getItem('sp.hubtest') || !(native || inBrowser)) return;
+	connect();
+	addEventListener('online', connect);
+	addEventListener('pagehide', drop);
+	addEventListener('pageshow', connect);
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'visible') return connect();
+		clearTimeout(leaving);
+		leaving = setTimeout(drop, LEAVE);
+	});
+}

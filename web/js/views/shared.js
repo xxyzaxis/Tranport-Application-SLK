@@ -1,3 +1,4 @@
+import { cfg } from '../core/remote.js';
 import { api } from '../core/api.js';
 import { h, icon, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
@@ -117,7 +118,7 @@ export function stopsFeed(providerIds, { platforms = false } = {}) {
 	let ctl = null;
 	const load = async () => {
 		const b = bounds();
-		if (!b || zoom() < 13.5) {
+		if (!b || zoom() < cfg('StopZoom')) {
 			if (key) setStops([]);
 			key = '';
 			return;
@@ -162,7 +163,7 @@ export function mapFeed(providerIds, { category, liveOnly = false, withStops = t
 	const loadStops = async (signal) => {
 		if (!withStops) return;
 		const b = bounds();
-		if (!b || zoom() < 13.5) {
+		if (!b || zoom() < cfg('StopZoom')) {
 			if (stopsKey) setStops([]);
 			stopsKey = '';
 			return;

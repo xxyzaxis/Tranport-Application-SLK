@@ -1,4 +1,5 @@
 import { store } from './store.js';
+import { onRemote, cfg } from './remote.js';
 
 export const DEFAULTS = {
 	StartMode: 'screen',
@@ -14,6 +15,10 @@ export const DEFAULTS = {
 	History: { Keep: true, Days: 0 },
 	Quick: ['Theme', 'TimeFormat', 'Refresh', 'ShowEstimated', 'Vibrate', 'Mirror'],
 };
+
+onRemote(() => {
+	DEFAULTS.Map.Predict = cfg('DefPredict');
+});
 
 export const LOCAL_ONLY = ['Debug', 'LocationAsked', 'Density', 'Motion', 'StartMode', 'UseLocation', 'Widget'];
 

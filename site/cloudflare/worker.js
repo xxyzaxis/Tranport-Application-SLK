@@ -39,7 +39,7 @@ const cors = {
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } });
 
-async function download(file) {
+async function download(req, file, env, ctx) {
 	if (!ASSET.test(file)) return new Response('unknown file', { status: 404 });
 	const r = await fetch(`https://github.com/${REPO}/releases/latest/download/${file}`);
 	if (r.status === 404) return new Response('not published', { status: 404 });
@@ -47,6 +47,7 @@ async function download(file) {
 	const headers = new Headers({ 'content-type': file.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/vnd.microsoft.portable-executable', 'content-disposition': `attachment; filename="${file}"`, 'cache-control': 'no-store' });
 	const len = r.headers.get('content-length');
 	if (len) headers.set('content-length', len);
+	if (req.method === 'GET') ctx.waitUntil(hub(env).fetch(`https://hub/count?name=${encodeURIComponent(`file:${file}`)}`).catch(() => {}));
 	return new Response(r.body, { headers });
 }
 
@@ -203,12 +204,181 @@ async function live(req, u, env) {
 	return env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(req);
 }
 
+const hub = (env) => env.HUB.get(env.HUB.idFromName('main'));
+const DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Bratislava', year: 'numeric', month: '2-digit', day: '2-digit' });
+const STALE = 150000;
+
+export class Hub {
+	constructor(state) {
+		this.state = state;
+		this.sql = state.storage.sql;
+		this.sql.exec('CREATE TABLE IF NOT EXISTS counts (day TEXT, name TEXT, n INTEGER, PRIMARY KEY (day, name))');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS hours (hour INTEGER PRIMARY KEY, peak INTEGER)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS config (rev INTEGER PRIMARY KEY, at INTEGER, body TEXT)');
+		state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+	}
+
+	bump(name) {
+		this.sql.exec('INSERT INTO counts VALUES (?, ?, 1) ON CONFLICT (day, name) DO UPDATE SET n = n + 1', DAY.format(new Date()), name);
+	}
+
+	online() {
+		const out = [];
+		const now = Date.now();
+		for (const ws of this.state.getWebSockets()) {
+			const a = ws.deserializeAttachment() ?? {};
+			const seen = Math.max(a.At ?? 0, this.state.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0);
+			if (now - seen < STALE) out.push(a);
+			else {
+				try {
+					ws.close(1001, 'idle');
+				} catch {}
+			}
+		}
+		return out;
+	}
+
+	peak(n) {
+		const day = DAY.format(new Date());
+		this.sql.exec('INSERT INTO counts VALUES (?, ?, ?) ON CONFLICT (day, name) DO UPDATE SET n = MAX(n, excluded.n)', day, 'peak', n);
+		this.sql.exec('INSERT INTO hours VALUES (?, ?) ON CONFLICT (hour) DO UPDATE SET peak = MAX(peak, excluded.peak)', Math.floor(Date.now() / 3600000), n);
+	}
+
+	current() {
+		const row = this.sql.exec('SELECT rev, at, body FROM config ORDER BY rev DESC LIMIT 1').toArray()[0];
+		return row ? { Rev: row.rev, At: row.at, Values: JSON.parse(row.body) } : { Rev: 0, At: 0, Values: {} };
+	}
+
+	async fetch(req) {
+		const u = new URL(req.url);
+		if (u.pathname === '/count') {
+			this.bump(u.searchParams.get('name'));
+			return new Response('ok');
+		}
+		if (u.pathname === '/hub/ws') return this.join(u, req.headers.get('x-country') ?? '');
+		if (u.pathname === '/hub/config') return Response.json(this.current());
+		if (u.pathname === '/hub/admin/config' && req.method === 'PUT') return this.save(await req.json());
+		return Response.json(this.stats());
+	}
+
+	join(u, country) {
+		const [client, server] = Object.values(new WebSocketPair());
+		const p = ['web', 'windows', 'android'].includes(u.searchParams.get('p')) ? u.searchParams.get('p') : 'web';
+		const v = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(u.searchParams.get('v') ?? '') ? u.searchParams.get('v') : '?';
+		const c = /^[A-Z]{2}$/.test(country) ? country : '??';
+		this.state.acceptWebSocket(server);
+		server.serializeAttachment({ p, v, c, At: Date.now() });
+		server.send(JSON.stringify({ T: 'config', ...this.current() }));
+		if (u.searchParams.get('s') === '1') this.bump('visits');
+		if (u.searchParams.get('n') === '1') {
+			this.bump('devices');
+			this.bump(`platform:${p}`);
+			this.bump(`country:${c}`);
+			const known = this.sql.exec("SELECT COUNT(*) AS n FROM counts WHERE day = ? AND name LIKE 'version:%'", DAY.format(new Date())).one().n;
+			this.bump(`version:${known < 60 ? v : '?'}`);
+		}
+		this.peak(this.online().length);
+		this.state.blockConcurrencyWhile(() => this.wake());
+		return new Response(null, { status: 101, webSocket: client });
+	}
+
+	async wake() {
+		if (await this.state.storage.getAlarm() === null) await this.state.storage.setAlarm((Math.floor(Date.now() / 3600000) + 1) * 3600000 + 1000);
+	}
+
+	async alarm() {
+		const n = this.online().length;
+		if (!n) return;
+		this.peak(n);
+		await this.wake();
+	}
+
+	save(body) {
+		const now = this.current();
+		if (body.Rev !== now.Rev) return Response.json({ Error: 'changed', ...now }, { status: 409 });
+		const next = { Rev: now.Rev + 1, At: Date.now(), Values: body.Values };
+		this.sql.exec('INSERT INTO config VALUES (?, ?, ?)', next.Rev, next.At, JSON.stringify(next.Values));
+		this.sql.exec('DELETE FROM config WHERE rev <= ?', next.Rev - 30);
+		const msg = JSON.stringify({ T: 'config', ...next });
+		for (const ws of this.state.getWebSockets()) {
+			try {
+				ws.send(msg);
+			} catch {}
+		}
+		return Response.json(next);
+	}
+
+	stats() {
+		const live = this.online();
+		const tally = (k) => live.reduce((o, a) => ({ ...o, [a[k]]: (o[a[k]] ?? 0) + 1 }), {});
+		const since = DAY.format(new Date(Date.now() - 89 * 86400000));
+		this.sql.exec('DELETE FROM hours WHERE hour < ?', Math.floor(Date.now() / 3600000) - 24 * 14);
+		const days = {};
+		for (const r of this.sql.exec('SELECT day, name, n FROM counts WHERE day >= ?', since)) (days[r.day] ??= {})[r.name] = r.n;
+		return {
+			Now: Date.now(),
+			Today: DAY.format(new Date()),
+			Online: { Total: live.length, Platforms: tally('p'), Versions: tally('v'), Countries: tally('c') },
+			Days: days,
+			Hours: this.sql.exec('SELECT hour, peak FROM hours ORDER BY hour').toArray(),
+			Totals: Object.fromEntries(this.sql.exec("SELECT name, SUM(n) AS n FROM counts WHERE name IN ('visits', 'devices') OR name LIKE 'file:%' GROUP BY name").toArray().map((r) => [r.name, r.n])),
+			Config: this.current(),
+			History: this.sql.exec('SELECT rev, at, body FROM config ORDER BY rev DESC LIMIT 15').toArray().map((r) => ({ Rev: r.rev, At: r.at, Values: JSON.parse(r.body) })),
+		};
+	}
+
+	webSocketMessage() {}
+
+	webSocketClose(ws, code) {
+		try {
+			ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye');
+		} catch {}
+	}
+}
+
+const secure = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+
+function validConfig(values) {
+	if (!values || typeof values !== 'object' || Array.isArray(values)) return false;
+	const list = Object.entries(values);
+	return list.length <= 120 && list.every(([k, v]) => /^[A-Za-z]{2,30}$/.test(k) && (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 300)));
+}
+
+async function hubRoute(req, u, env) {
+	if (u.pathname.startsWith('/hub/admin/')) {
+		if (!env.ADMIN_KEY || !same(req.headers.get('x-admin') ?? '', env.ADMIN_KEY)) return secure({ Error: await limited(env, 'ADMIN_LIMIT', req, 'admin') ? 'slow-down' : 'key' }, 403);
+		if (u.pathname === '/hub/admin/stats' && req.method === 'GET') return secure(await (await hub(env).fetch('https://hub/hub/admin/stats')).json());
+		if (u.pathname !== '/hub/admin/config' || req.method !== 'PUT') return secure({ Error: 'not-found' }, 404);
+		const raw = await req.text();
+		let body = null;
+		try {
+			body = raw.length <= 16384 ? JSON.parse(raw) : null;
+		} catch {}
+		if (!Number.isInteger(body?.Rev) || !validConfig(body.Values)) return secure({ Error: 'bad-body' }, 400);
+		const r = await hub(env).fetch('https://hub/hub/admin/config', { method: 'PUT', body: JSON.stringify({ Rev: body.Rev, Values: body.Values }) });
+		return secure(await r.json(), r.status);
+	}
+	if (await limited(env, 'HUB_LIMIT', req, 'hub')) return new Response('slow down', { status: 429 });
+	if (u.pathname === '/hub/config' && req.method === 'GET') {
+		const r = await hub(env).fetch('https://hub/hub/config');
+		return new Response(r.body, { headers: { ...cors, 'content-type': 'application/json' } });
+	}
+	if (u.pathname === '/hub/ws') {
+		if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
+		const headers = new Headers(req.headers);
+		headers.set('x-country', String(req.cf?.country ?? ''));
+		return hub(env).fetch(new Request(req, { headers }));
+	}
+	return new Response('not found', { status: 404 });
+}
+
 export default {
 	async fetch(req, env, ctx) {
 		const u = new URL(req.url);
 		if (u.pathname.startsWith('/live/')) return live(req, u, env);
 		if (u.pathname.startsWith('/sync/')) return sync(req, u, env);
-		if (u.pathname.startsWith('/download/')) return download(u.pathname.slice(10));
+		if (u.pathname.startsWith('/download/')) return download(req, u.pathname.slice(10), env, ctx);
+		if (u.pathname.startsWith('/hub/')) return hubRoute(req, u, env);
 		if (u.pathname === '/up/time') return new Response(JSON.stringify({ Now: Date.now() }), { headers: { ...cors, 'content-type': 'application/json' } });
 		if (u.pathname.startsWith('/up/')) return up(req, u, ctx);
 		return env.ASSETS.fetch(req);

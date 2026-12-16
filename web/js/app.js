@@ -9,16 +9,20 @@ import { startTracker } from './views/tracker.js';
 import { startClock, setServerTime } from './core/clock.js';
 import { inBrowser } from './core/api.js';
 import { pref, pruneHistory } from './core/prefs.js';
+import { cfg, onRemote, preview } from './core/remote.js';
+import { startNotice } from './ui/notice.js';
 
 const tabsEl = document.getElementById('tabs');
 const viewEl = document.getElementById('view');
-const tabs = [
+const ALL_TABS = [
 	{ Id: 'city', Icon: 'city', Label: 'City' },
 	{ Id: 'trains', Icon: 'train', Label: 'Trains' },
 	{ Id: 'sad', Icon: 'coach', Label: 'SAD' },
 	{ Id: 'planner', Icon: 'route', Label: 'Planner' },
 	{ Id: 'settings', Icon: 'gear', Label: 'Settings' },
 ];
+const HIDES = { trains: 'TabTrains', sad: 'TabSad', planner: 'TabPlanner' };
+let tabs = ALL_TABS;
 const loaders = {
 	city: () => import('./views/home.js'),
 	sad: () => import('./views/home.js'),
@@ -57,6 +61,14 @@ function applyTheme() {
 	themeChanged();
 }
 
+function applyRemoteConfig() {
+	tabs = ALL_TABS.filter((tb) => !HIDES[tb.Id] || cfg(HIDES[tb.Id]));
+	document.documentElement.style.setProperty('--t-page', `${cfg('PageMs')}ms`);
+	if (!tabs.some((tb) => tb.Id === currentTab)) currentTab = 'city';
+	applyTheme();
+	renderTabs();
+}
+
 function renderTabs() {
 	patch(tabsEl, tabs.map((tb) => h('button', { role: 'tab', 'aria-selected': tb.Id === currentTab ? 'true' : 'false', 'aria-label': t(tb.Label), onclick: () => go(tb.Id, { root: true }) }, h('span', { class: 'ti' }, icon(tb.Icon, 'nav')), h('span', null, t(tb.Label)))));
 }
@@ -87,7 +99,7 @@ export function back() {
 function parse() {
 	const raw = location.hash.replace(/^#/, '') || currentTab;
 	const [name, ...rest] = raw.split('/');
-	return { Name: loaders[name] ? name : 'city', Args: rest.map(decodeURIComponent) };
+	return { Name: loaders[name] && (!HIDES[name] || cfg(HIDES[name])) ? name : 'city', Args: rest.map(decodeURIComponent) };
 }
 
 async function route() {
@@ -139,7 +151,7 @@ async function route() {
 async function boot() {
 	startClock();
 	if (!store.Get('settings').EstOff) store.Update('settings', (x) => { x.ShowEstimated = false; x.EstOff = true; });
-	applyTheme();
+	onRemote(applyRemoteConfig);
 	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 	store.On('settings', applyTheme);
 	const { applyDebug } = await import('./views/debug.js');
@@ -240,7 +252,9 @@ async function boot() {
 	net();
 	startTracker(go);
 	import('./core/sync.js').then((m) => m.startSync()).catch(() => {});
-	import('./core/mirror.js').then((m) => m.startMirror((hash) => go(hash))).catch(() => {});
+	if (!preview) import('./core/mirror.js').then((m) => m.startMirror((hash) => go(hash))).catch(() => {});
+	import('./core/hub.js').then((m) => m.startHub()).catch(() => {});
+	startNotice();
 	if ('serviceWorker' in navigator && window.__TAURI_INTERNALS__) {
 		navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
 		if ('caches' in window) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
