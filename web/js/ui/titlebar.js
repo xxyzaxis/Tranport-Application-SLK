@@ -1,5 +1,10 @@
 import { h, icon, patch } from '../core/dom.js';
 import { t } from '../core/i18n.js';
+import { store } from '../core/store.js';
+import { api } from '../core/api.js';
+import { provider, usableIds } from '../core/catalog.js';
+import { nowSec, hm } from '../core/format.js';
+import { THEMES } from '../core/design.js';
 
 const invoke = (action) => (window.__TAURI__?.core?.invoke ?? window.__TAURI_INTERNALS__?.invoke)?.('win_bar', { action });
 
@@ -23,18 +28,93 @@ export async function startTitleBar({ go, reload }) {
 	const forward = button('wb flip', t('W_Forward'), icon('back'), () => history.forward());
 	const title = h('div', { class: 'wt' });
 	const max = button('wc', t('W_Maximize'), glyph(MAX), () => invoke('max'));
+
+	// Search from anywhere: it opens the city tab and fills its search field.
+	const input = h('input', { type: 'search', placeholder: t('W_Search'), 'aria-label': t('W_Search'), autocomplete: 'off', spellcheck: 'false' });
+	const find = h('label', { class: 'wf' }, icon('search', 's'), input, h('kbd', null, 'Ctrl K'));
+	const feed = (text) => {
+		const field = document.querySelector('#view .searchbar input');
+		if (!field) return false;
+		field.value = text;
+		field.dispatchEvent(new Event('input', { bubbles: true }));
+		return true;
+	};
+	let typing = 0;
+	input.addEventListener('input', () => {
+		clearTimeout(typing);
+		typing = setTimeout(async () => {
+			if (!/^#?(city|trains|sad)?$/.test(location.hash)) go('city', { root: true });
+			for (let i = 0; i < 20 && !feed(input.value); i++) await new Promise((r) => setTimeout(r, 50));
+		}, 120);
+	});
+	input.addEventListener('keydown', (e) => {
+		if (e.key === 'Enter') document.querySelector('#view .row')?.click();
+		if (e.key !== 'Escape' && e.key !== 'Enter') return;
+		input.value = '';
+		if (e.key === 'Escape') feed('');
+		input.blur();
+	});
+	addEventListener('keydown', (e) => {
+		if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return;
+		e.preventDefault();
+		input.focus();
+		input.select();
+	});
+
+	// Whether the app reaches its data, with the time timetables are read in.
+	const dot = h('i');
+	const word = h('span');
+	const clock = h('b');
+	const state = h('div', { class: 'ws' }, dot, word, clock);
+	let trouble = '';
+	const status = () => {
+		const off = !navigator.onLine || trouble === 'offline';
+		state.className = `ws ${off ? 'off' : trouble ? 'bad' : ''}`.trim();
+		word.textContent = t(off ? 'Offline' : trouble ? `Net_${trouble}` : 'W_Online');
+		clock.textContent = hm(Math.floor(nowSec()));
+	};
+	addEventListener('net', (e) => {
+		trouble = e.detail ?? '';
+		status();
+	});
+	addEventListener('online', status);
+	addEventListener('offline', status);
+	const tick = () => {
+		status();
+		setTimeout(tick, 60000 - (Date.now() % 60000) + 50);
+	};
+	tick();
+
+	const count = h('em');
+	const warn = button('wb wn', t('Disruptions'), [icon('alert'), count], () => go('disruptions/city'));
+	const alerts = async () => {
+		if (document.hidden) return;
+		const ids = usableIds('city').filter((id) => provider(id)?.Capabilities.Alerts);
+		const r = ids.length ? await api('/api/disruptions', { ttl: 120000, params: { providers: ids } }).catch(() => null) : null;
+		const n = r?.Items?.length ?? 0;
+		count.textContent = n > 99 ? '99+' : n || '';
+		warn.classList.toggle('on', n > 0);
+	};
+	setTimeout(alerts, 6000);
+	setInterval(alerts, 300000);
+
+	const isDark = () => THEMES.find((x) => x.Id === document.documentElement.dataset.theme)?.Dark ?? matchMedia('(prefers-color-scheme: dark)').matches;
+	const shade = button('wb', t('Theme'), icon('sun'), () => store.Update('settings', (x) => { x.Theme = isDark() ? 'light' : 'dark'; }));
+	const drawShade = () => patch(shade, icon(isDark() ? 'sun' : 'moon'));
+	store.On('settings', () => setTimeout(drawShade));
+	drawShade();
+
 	const bar = h('header', { id: 'winbar' },
-		h('div', { class: 'wl' }, back, forward),
-		title,
-		h('div', { class: 'wr' },
-			button('wb', t('Disruptions'), icon('alert'), () => go('disruptions/city')),
+		h('div', { class: 'wl' }, back, forward, title),
+		find,
+		h('div', { class: 'wr' }, state, warn, shade,
 			button('wb', t('W_Reload'), icon('sync'), reload),
 			h('span', { class: 'wd' }),
 			button('wc', t('W_Minimize'), glyph(MIN), () => invoke('min')),
 			max,
 			button('wc x', t('W_Close'), glyph(CLOSE), () => invoke('close'))));
 	bar.addEventListener('mousedown', (e) => {
-		if (e.button || e.target.closest('button')) return;
+		if (e.button || e.target.closest('button,label')) return;
 		e.preventDefault();
 		invoke(e.detail === 2 ? 'max' : 'drag');
 	});

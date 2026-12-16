@@ -220,13 +220,23 @@ const STOP_STEPS = [[0, .88], [14.5, 1], [16, 1.15], [17.5, 1.35], [18.6, 1.6]];
 const MAJOR_STEPS = [[0, .5], [11, .6], [12.8, .78], [14, .92]];
 const bySteps = (steps, pick) => ['step', ['zoom'], pick(0), ...steps.slice(1).flatMap(([z], i) => [z, pick(i + 1)])];
 
+// The way a stop's buses go: a small compass on the corner of its sign.
+const DIR = { stop: ['#2d3138', 15], 'stop-main': ['#c4161f', 16], 'stop-sel': ['#000000', 20] };
+function dirSign(kind, k) {
+	const [ink, w] = DIR[kind];
+	const px = Math.round(w * k * density());
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9.6" fill="#fff"/><circle cx="10" cy="10" r="8.1" fill="#fff" stroke="${ink}" stroke-width="1.5"/><path d="M10 3.9l4.3 9.9L10 11.5l-4.3 2.3z" fill="${ink}"/></svg>`, px);
+}
+const dirShift = (w) => bySteps(STOP_STEPS, (i) => ['literal', [w * .47, -w * 1.24].map((v) => Math.round(v * STOP_STEPS[i][1] * stopScaleNow()))]);
+const stopScaleNow = () => (prefs.StopSize === 'large' ? 1.35 : 1) * cfg('StopScale');
+
 async function addSigns(dark) {
 	const put = async (id, made) => {
 		const img = await made;
 		if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: density() });
 	};
 	await Promise.all([
-		...STOP_STEPS.flatMap(([, k], i) => ['stop', 'stop-sel', 'stop-main'].map((id) => put(`${id}@${i}`, stopSign(id, k)))),
+		...STOP_STEPS.flatMap(([, k], i) => ['stop', 'stop-sel', 'stop-main'].flatMap((id) => [put(`${id}@${i}`, stopSign(id, k)), put(`dir-${id}@${i}`, dirSign(id, k))])),
 		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, stationSign(35 * k)), put(`major-fav@${i}`, majorImage(true, dark, 32 * k))]),
 	]);
 }
@@ -446,7 +456,12 @@ function applyRemoteLayers() {
 	const r = cfg('RouteScale');
 	needArrow();
 	layout('stops', 'icon-size', stopSize());
-	layout('stop-heading', 'icon-size', ['interpolate', ['linear'], ['zoom'], 14, .95 * cfg('StopScale'), 17, ['case', ['==', ['get', 'sel'], 1], 1.5 * cfg('StopScale'), 1.2 * cfg('StopScale')]]);
+	if (modern) {
+		for (const [id, w] of [['stop-heading', 24], ['stop-heading-sel', 37]]) {
+			layout(id, 'icon-size', stopSize());
+			paint(id, 'icon-translate', dirShift(w));
+		}
+	} else layout('stop-heading', 'icon-size', ['interpolate', ['linear'], ['zoom'], 14, .95 * cfg('StopScale'), 17, ['case', ['==', ['get', 'sel'], 1], 1.5 * cfg('StopScale'), 1.2 * cfg('StopScale')]]);
 	layout('major', 'icon-size', majorSize());
 	layout('vehicles', 'icon-size', byZoom((k) => k));
 	layout('vehicles', 'text-size', byZoom((k, z) => labelSize(z)));
@@ -473,6 +488,7 @@ function applyLayerPrefs() {
 	vis('lines', prefs.Routes);
 	vis('lines-casing', prefs.Routes);
 	vis('stop-heading', prefs.Platforms);
+	vis('stop-heading-sel', prefs.Platforms);
 }
 
 function styleUrl() {
@@ -754,7 +770,16 @@ function addLayers() {
 		'text-max-width': 9,
 	}, paint: { 'text-color': dark ? '#d1d1d6' : '#3a3a3c', 'text-halo-color': halo, 'text-halo-width': 1.4 } });
 	if (!map.hasImage('v-arrow')) map.addImage('v-arrow', arrowImage(), { pixelRatio: 2, sdf: true });
-	map.addLayer({ id: 'stop-heading', type: 'symbol', source: 'stops', minzoom: 14, filter: ['all', plain, ['>=', ['get', 'heading'], 0]], layout: {
+	if (modern) for (const [id, sel, w] of [['stop-heading', 0, 24], ['stop-heading-sel', 1, 37]]) {
+		map.addLayer({ id, type: 'symbol', source: 'stops', minzoom: 14, filter: ['all', plain, ['>=', ['get', 'heading'], 0], ['==', ['get', 'sel'], sel]], layout: {
+			'icon-image': bySteps(STOP_STEPS, (n) => (sel ? `dir-stop-sel@${n}` : ['case', ['==', ['get', 'main'], 1], `dir-stop-main@${n}`, `dir-stop@${n}`])),
+			'icon-rotate': ['get', 'heading'],
+			'icon-rotation-alignment': 'map',
+			'icon-size': stopSize(),
+			'icon-allow-overlap': true,
+			'icon-ignore-placement': true,
+		}, paint: { 'icon-translate': dirShift(w), 'icon-translate-anchor': 'viewport', 'icon-opacity': signFade } });
+	} else map.addLayer({ id: 'stop-heading', type: 'symbol', source: 'stops', minzoom: 14, filter: ['all', plain, ['>=', ['get', 'heading'], 0]], layout: {
 		'icon-image': 'v-arrow',
 		'icon-rotate': ['get', 'heading'],
 		'icon-rotation-alignment': 'map',

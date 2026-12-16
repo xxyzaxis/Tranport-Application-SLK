@@ -8,6 +8,10 @@
 - Emails arrive in your language, theme and app color.
 - Main stations are round red badges, ordinary stops are signs on a pole, favorites are the yellow star again.
 - Windows: the new icon now also shows in the taskbar, the Start menu and on the desktop.
+- Track locks the map on the bus. Drag the map to let go, or press the arrow button to lock it again. You can turn this off in the map settings.
+- Windows: the app has its own title bar with search (Ctrl K), back and forward, connection and time, disruptions and a light/dark switch.
+- Android widgets follow the app's theme and color, with the new logo and square line badges.
+- Sharper icons on the map, and a small compass on each stop sign shows which way its buses go.
 - The direction bar turns around without stopping, and the header has more room.
 
 ## v4.1.1
