@@ -17,9 +17,7 @@ const view = () => document.getElementById('view');
 function apply() {
 	document.documentElement.style.setProperty('--dock', `${dock.offsetHeight}px`);
 	if (desktop.matches && modern) {
-		const css = getComputedStyle(document.documentElement);
-		const extra = Math.max(0, parseInt(css.getPropertyValue('--panel'), 10) - parseInt(css.getPropertyValue('--panel-map') || css.getPropertyValue('--panel'), 10)) || 0;
-		setPadding({ left: 20 + extra, top: 20, right: 60, bottom: 20 }, true);
+		setPadding({ left: 20, top: 20, right: 60, bottom: 20 });
 		return;
 	}
 	if (desktop.matches) {

@@ -28,7 +28,7 @@ function current() {
 }
 
 function drawIcon() {
-	$('icon').src = `icons/${current()}.svg`;
+	$('icon').src = `icons/${current()}.svg?v=4`;
 	$('icon').alt = `Spoje · ${L.Names[current()]}`;
 	for (const b of $('choose').children) b.setAttribute('aria-pressed', b.dataset.icon === current() ? 'true' : 'false');
 }
@@ -142,7 +142,7 @@ for (const name of ICONS) {
 	b.setAttribute('role', 'radio');
 	b.setAttribute('aria-label', L.Names[name]);
 	const img = document.createElement('img');
-	img.src = `icons/${name}.svg`;
+	img.src = `icons/${name}.svg?v=4`;
 	img.alt = '';
 	b.append(img);
 	b.onclick = () => {

@@ -1,5 +1,6 @@
 import { leave } from './dialog.js';
-import { h, icon, patch } from '../core/dom.js';
+import { h, icon, patch, motionOk } from '../core/dom.js';
+import { modern } from '../core/design.js';
 import { t, locale } from '../core/i18n.js';
 import { hm, until, delayText, dist, dayLabel, nowSec, ago } from '../core/format.js';
 import { getCatalog } from '../core/catalog.js';
@@ -64,6 +65,52 @@ document.addEventListener('wheel', (e) => {
 	row.scrollLeft += e.deltaY;
 	if (row.scrollLeft !== before) e.preventDefault();
 }, { passive: false });
+
+// A row of directions that does not fit moves slowly from side to side, like a departure sign,
+// until someone points at it, touches it or scrolls it.
+export function ticker(row) {
+	if (!modern || !motionOk()) return row;
+	const mouse = matchMedia('(hover: hover)').matches;
+	let pos = row.scrollLeft;
+	let dir = 1;
+	let last = 0;
+	let seen = false;
+	let tries = 0;
+	let until = performance.now() + 1500;
+	const wait = (ms) => { until = performance.now() + ms; };
+	for (const ev of ['pointerdown', 'touchstart', 'touchmove', 'wheel', 'keydown']) row.addEventListener(ev, () => wait(4000), { passive: true });
+	const later = (ms) => setTimeout(() => requestAnimationFrame(step), ms);
+	function step(now) {
+		if (!row.isConnected) return seen || ++tries > 20 ? null : later(100);
+		seen = true;
+		if (document.hidden) return later(1000);
+		if (Math.abs(row.scrollLeft - pos) > 3) {
+			pos = row.scrollLeft;
+			wait(4000);
+		}
+		const max = row.scrollWidth - row.clientWidth;
+		if (max < 4) return later(1500);
+		if ((mouse && row.matches(':hover')) || row.querySelector(':focus-visible')) wait(1200);
+		if (now < until) {
+			last = 0;
+			if (row.matches(':hover')) for (const c of row.children) c.style.translate = '';
+			return later(Math.min(300, until - now));
+		}
+		pos += dir * 26 * (last ? Math.min(60, now - last) / 1000 : 0);
+		last = now;
+		if (dir > 0 ? pos >= max : pos <= 0) {
+			pos = Math.max(0, Math.min(max, pos));
+			dir = -dir;
+			wait(1800);
+		}
+		const whole = Math.floor(pos);
+		row.scrollLeft = whole;
+		for (const c of row.children) c.style.translate = `${whole - pos}px 0`;
+		requestAnimationFrame(step);
+	}
+	later(0);
+	return row;
+}
 
 let drag = null;
 document.addEventListener('pointerdown', (e) => {
@@ -214,6 +261,18 @@ export function favCard(p, onClick) {
 	return h('button', { class: 'fcard', onclick: onClick },
 		h('span', { class: 'fn' }, icon('star', 's'), h('span', null, p.Name)),
 		deps.length ? deps.map((d) => h('span', { class: 'fd', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 }, badge(d.Line), h('span', { class: 'h' }, d.Headsign), d.Status === 'cancelled' ? h('span', { class: 'm' }, '×') : countdownEl(d, 'm'))) : h('span', { class: 'fe' }, t('NoDepartures')),
+	);
+}
+
+// A favorite stop with its next departures, one per line.
+export function favStop(p, onClick) {
+	const deps = (p.Departures ?? []).slice(0, 3);
+	return h('button', { class: 'row favstop', onclick: onClick },
+		h('span', { class: 'ico' }, icon('star')),
+		h('div', { class: 'main' },
+			h('span', { class: 't1' }, p.Name),
+			deps.length ? deps.map((d) => h('span', { class: 'fdep', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 }, badge(d.Line), h('span', { class: 'fto' }, d.Headsign), d.Status === 'cancelled' ? h('span', { class: 'm cancel' }, t('Cancelled')) : countdownEl(d, 'm'))) : h('span', { class: 't2' }, t('NoDepartures')),
+		),
 	);
 }
 
@@ -457,6 +516,9 @@ export function ticketDialog(p) {
 }
 
 export function ticketButtons(providers) {
+	if (modern) return providers.filter((p) => p?.Ticket).map((p) => h('button', { class: 'tk', onclick: () => ticketDialog(p) },
+		h('span', { class: 'tk-main' }, icon('ticket'), h('span', null, h('b', null, t('BuyTicket')), h('span', null, `${p.Short} · SMS ${p.Ticket.Number}`))),
+		h('span', { class: 'tk-stub' }, h('b', null, new Intl.NumberFormat(locale(), { style: 'currency', currency: p.Ticket.Currency || 'EUR' }).format(p.Ticket.Price)), h('span', null, `${p.Ticket.Minutes} ${t('Min')}`))));
 	return providers.filter((p) => p?.Ticket).map((p) => h('button', { class: 'ticket', onclick: () => ticketDialog(p) }, icon('ticket'), h('span', { style: { flex: 1 } }, `${t('BuyTicket')} · ${p.Short}`), h('span', { style: { color: 'var(--ink2)', fontWeight: 500 } }, `SMS ${p.Ticket.Number}`)));
 }
 

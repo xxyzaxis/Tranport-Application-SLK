@@ -8,7 +8,7 @@ import { LiveTask } from '../core/live.js';
 import { lastPosition, requestPosition, watchPosition, permissionState } from '../core/location.js';
 import { dateLabel, nowSec, hm } from '../core/format.js';
 import { normalize } from '../core/text.js';
-import { placeRow, section, skeleton, empty, note, staleNote, topBar, badge, ticketButtons, newsItems, searchField, favCard, alertCard } from '../ui/components.js';
+import { placeRow, section, skeleton, empty, note, staleNote, topBar, badge, ticketButtons, newsItems, searchField, favCard, favStop, alertCard } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { stopHash, mapStopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 
@@ -137,8 +137,8 @@ export function mount(el, args, ctx) {
 			return { ...f, Departures: r?.Items ?? [], Stops: f.Ids, Refresh: r?.Refresh };
 		}));
 		patch(live.favs, section(t('Favorites'), h('div', null,
-			modern ? rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)), { fav: true })) : rows.length ? h('div', { class: 'favs' }, rows.map((p) => favCard(p, () => ctx.go(stopHash(p.Ids))))) : null,
-			favLines.length ? h('div', { class: 'chips', style: { margin: '8px -16px 2px' } }, favLines.map((l) => h('button', { class: 'chip', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l), l.Destinations?.[0] ?? ''))) : null,
+			modern ? rows.map((p) => favStop(p, () => ctx.go(stopHash(p.Ids)))) : rows.length ? h('div', { class: 'favs' }, rows.map((p) => favCard(p, () => ctx.go(stopHash(p.Ids))))) : null,
+			modern ? favLines.map((l) => h('button', { class: 'row', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l, 'big'), h('div', { class: 'main' }, h('span', { class: 't1' }, (l.Destinations ?? []).join(' ↔ ') || l.Name), h('span', { class: 't2' }, provider(l.Provider)?.Short ?? '')), icon('chev', 's'))) : favLines.length ? h('div', { class: 'chips', style: { margin: '8px -16px 2px' } }, favLines.map((l) => h('button', { class: 'chip', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l), l.Destinations?.[0] ?? ''))) : null,
 			favoriteTripRows(favTrips, ctx.go),
 		)));
 		return Math.min(60, ...rows.map((r) => r.Refresh ?? 60));
@@ -185,7 +185,7 @@ export function mount(el, args, ctx) {
 	}
 
 	function askNearby() {
-		patch(live.nearby, section(t('Nearby'), h('button', { class: 'row', onclick: async () => {
+		patch(live.nearby, section(t('Nearby'), h('button', { class: 'row wraptext', onclick: async () => {
 			try {
 				await requestPosition();
 				store.Update('settings', (s) => { s.LocationAsked = true; });
@@ -194,6 +194,11 @@ export function mount(el, args, ctx) {
 				toast(t('LocationDenied'));
 			}
 		} }, h('span', { class: 'ico' }, icon('locate')), h('div', { class: 'main' }, h('span', { class: 't1' }, t('LocationAllow')), h('span', { class: 't2' }, t('EnableLocationSub'))), icon('chev', 's'))));
+	}
+
+	if (ctx.ToCity && c) {
+		framed.add(category);
+		whenMap().then(() => flyTo(c.Lat, c.Lon, matchMedia('(min-width: 900px)').matches ? 13.3 : 12.6));
 	}
 
 	if (scope().length) permissionState().then((st) => {

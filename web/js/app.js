@@ -1,9 +1,9 @@
-import { h, icon, logo, patch, toast, motionOk } from './core/dom.js';
+import { h, icon, logo, appIcon, patch, toast, motionOk } from './core/dom.js';
 import { modern } from './core/design.js';
 import { t, lang } from './core/i18n.js';
 import { store } from './core/store.js';
 import { loadCatalog, city, getCatalog } from './core/catalog.js';
-import { initMap, themeChanged, clearLayers, setMapPrefs, setMe, flyTo } from './ui/map.js';
+import { initMap, themeChanged, clearLayers, setMapPrefs, setMe, flyTo, getCamera, restoreCamera } from './ui/map.js';
 import { requestPosition } from './core/location.js';
 import { initSheet, setSnap, reapply } from './ui/sheet.js';
 import { startTracker } from './views/tracker.js';
@@ -49,6 +49,16 @@ let depth = 0;
 let mountId = 0;
 // How the next screen change animates: 'fwd' (opened something), 'back', 'tab', 'fade' or 'none'.
 let navDir = 'none';
+let frameCity = false;
+let tabCamera = null;
+let shown = '';
+
+function openStart() {
+	const want = store.Get('settings').StartTab || 'city';
+	const tab = tabs.some((tb) => tb.Id === want) ? want : 'city';
+	frameCity = tab === 'city';
+	go(tab, { root: true });
+}
 
 function applyTheme() {
 	const s = store.Get('settings');
@@ -63,6 +73,37 @@ function applyTheme() {
 	document.documentElement.classList.toggle('reduce-motion', pref('Motion', s) === 'reduce');
 	setMapPrefs({ ...pref('Map', s), ...Object.fromEntries(['Style', 'Buildings', 'Colors', 'Labels', 'LateMin', 'Rotate', 'Start', 'StopSize', 'FavStars', 'Platforms', 'Routes', 'Predict'].map((k) => [k, pref(`Map.${k}`, s)])) });
 	themeChanged();
+	if (!preview) drawAppIcon().catch(() => {});
+}
+
+let iconDrawn = '';
+
+// The icon in the browser tab, and on Windows the one in the taskbar and shortcuts, follows the app color.
+async function drawAppIcon() {
+	const css = getComputedStyle(document.documentElement);
+	const accent = store.Get('settings').Accent || 'blue';
+	const color = accent === 'blue' ? '#1769e8' : css.getPropertyValue('--acc').trim();
+	const ink = accent === 'blue' ? '#ffffff' : css.getPropertyValue('--acc-ink').trim();
+	const key = `${color}|${ink}`;
+	if (iconDrawn === key) return;
+	const first = !iconDrawn;
+	iconDrawn = key;
+	const link = document.querySelector('link[rel=icon]');
+	if (link) link.href = `data:image/svg+xml,${encodeURIComponent(appIcon(color, ink, 64))}`;
+	const invoke = window.__TAURI__?.core?.invoke ?? window.__TAURI_INTERNALS__?.invoke;
+	if (!invoke || /android|iphone|ipad/i.test(navigator.userAgent)) return;
+	const saved = localStorage.getItem('sp.appicon');
+	if (first && accent === 'blue' && !saved) return;
+	const img = new Image(256, 256);
+	img.src = `data:image/svg+xml,${encodeURIComponent(appIcon(color, ink, 256))}`;
+	await img.decode();
+	const c = document.createElement('canvas');
+	c.width = c.height = 256;
+	const g = c.getContext('2d');
+	g.drawImage(img, 0, 0, 256, 256);
+	const png = [...new Uint8Array(await (await new Promise((ok) => c.toBlob(ok, 'image/png'))).arrayBuffer())];
+	await invoke('app_icon', { png, save: saved !== key });
+	localStorage.setItem('sp.appicon', key);
 }
 
 function applyRemoteConfig() {
@@ -82,7 +123,10 @@ function renderTabs() {
 		return;
 	}
 	drawnTabs = key;
-	patch(tabsEl, tabs.map((tb) => h('button', { role: 'tab', 'data-tab': tb.Id, 'aria-selected': tb.Id === currentTab ? 'true' : 'false', 'aria-label': t(tb.Label), onclick: () => go(tb.Id, { root: true }) }, h('span', { class: 'ti' }, icon(tb.Icon, 'nav')), h('span', null, t(tb.Label)))));
+	patch(tabsEl, tabs.map((tb) => h('button', { role: 'tab', 'data-tab': tb.Id, 'aria-selected': tb.Id === currentTab ? 'true' : 'false', 'aria-label': t(tb.Label), onclick: () => {
+		frameCity = tb.Id === 'city';
+		go(tb.Id, { root: true });
+	} }, h('span', { class: 'ti' }, icon(tb.Icon, 'nav')), h('span', null, t(tb.Label)))));
 }
 
 export function go(hash, { root = false, replace = false } = {}) {
@@ -126,9 +170,16 @@ async function route() {
 	const id = ++mountId;
 	const dir = navDir;
 	navDir = 'none';
+	const isTab = tabs.some((tb) => tb.Id === Name);
+	if (dir === 'fwd' && !isTab && tabs.some((tb) => tb.Id === shown)) tabCamera = { Tab: shown, Cam: getCamera() };
+	const goBack = dir === 'back' && isTab && tabCamera?.Tab === Name ? tabCamera.Cam : null;
+	if (isTab) tabCamera = null;
+	shown = Name;
+	const toCity = frameCity && Name === 'city';
+	frameCity = false;
 	const mod = await loaders[Name]();
 	if (id !== mountId) return;
-	const ctx = { go, back, Tab: currentTab, Name, setSnap, Refresh: () => route() };
+	const ctx = { go, back, Tab: currentTab, Name, setSnap, Refresh: () => route(), ToCity: toCity };
 	const swap = () => {
 		if (id !== mountId) return;
 		try {
@@ -139,6 +190,7 @@ async function route() {
 		viewEl.scrollTop = 0;
 		patch(viewEl);
 		current = mod.mount(viewEl, Args, ctx) ?? null;
+		if (goBack) restoreCamera(goBack);
 	};
 	const animate = dir !== 'none' && !document.hidden && motionOk();
 	const html = document.documentElement;
@@ -176,7 +228,7 @@ async function boot() {
 	const { applyDebug } = await import('./views/debug.js');
 	applyDebug();
 	store.On('settings', applyDebug);
-	if (modern) document.getElementById('dock').prepend(h('div', { class: 'brand' }, logo(), h('b', null, 'Spoje')));
+	if (modern) document.getElementById('dock').prepend(h('button', { class: 'brand', type: 'button', 'aria-label': `Spoje · ${t('StartScreen')}`, title: t('StartScreen'), onclick: openStart }, logo(), h('b', null, 'Spoje')));
 	initSheet();
 	renderTabs();
 	let catalog;

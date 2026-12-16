@@ -1,5 +1,18 @@
 # Changelog
 
+## v4.1.0
+
+- Much smoother. Buses glide instead of jumping, the map no longer redraws when nothing changed, and it uses less than half the processing power with buses on screen.
+- Lists no longer flash when they update. Screens change with a clean fade, and nothing shows through behind the title.
+- Stops and stations are now map pins. Favorites are gold.
+- Opening a stop keeps it in the middle of the map. Going back returns the map to where it was, and City takes you to the whole city.
+- Following a bus: earlier stops are folded away, your favorite stops come first, and tapping any stop, in the list or on the map, shows only that line there.
+- Favorites show the next departures with their destinations. Buying a ticket has its own button with the price.
+- Sign in with a QR code: scan it with a device where you are signed in, or type the code.
+- Dark is now true black. Six more app colors, and the app icon follows the color you pick in the browser tab and on Windows.
+- Directions slide slowly when they do not fit. Tap the logo to go to your start screen.
+- New app icon in every app. Emails have a new look in all eight languages.
+
 ## v4.0.0
 
 - New design. On a computer the navigation is on the far left, the content next to it, and the map fills the rest of the window. On a phone the map and the sliding panel stay, with a lighter tab bar.

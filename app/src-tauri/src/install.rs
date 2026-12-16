@@ -68,8 +68,7 @@ fn install(from: &Path, dir: &Path) -> Result<PathBuf, String> {
 	}
 	let _ = std::fs::remove_file(dir.join("uninstall.exe"));
 	let (ico, png) = if dark_theme() { (DARK_ICO, DARK_PNG) } else { (LIGHT_ICO, LIGHT_PNG) };
-	let _ = std::fs::write(dir.join("icon.ico"), ico);
-	let _ = std::fs::write(dir.join("icon.png"), png);
+	store_icon(dir, ico, png, ICON_SET);
 	let ico_path = dir.join("icon.ico");
 	if dry {
 		return Ok(exe);
@@ -111,6 +110,38 @@ fn uninstall() {
 	let _ = quiet(&mut cmd).current_dir(std::env::temp_dir()).spawn();
 }
 
+const ICON_SET: &str = "4";
+
+fn store_icon(dir: &Path, ico: &[u8], png: &[u8], set: &str) {
+	let _ = std::fs::write(dir.join("icon.ico"), ico);
+	let _ = std::fs::write(dir.join("icon.png"), png);
+	let _ = std::fs::write(dir.join("icon.set"), set);
+}
+
+fn refresh_icon(dir: &Path) {
+	if std::fs::read_to_string(dir.join("icon.set")).is_ok_and(|s| s == ICON_SET || s == "color") {
+		return;
+	}
+	let (ico, png) = if dark_theme() { (DARK_ICO, DARK_PNG) } else { (LIGHT_ICO, LIGHT_PNG) };
+	store_icon(dir, ico, png, ICON_SET);
+	let _ = quiet(Command::new("ie4uinit.exe").arg("-show")).spawn();
+}
+
+// Puts a 256 px PNG into an ICO file and uses it for the installed app's shortcuts.
+pub fn color_icon(png: &[u8]) {
+	let dir = install_dir();
+	let here = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+	if !here.is_some_and(|p| same(&p, &dir)) {
+		return;
+	}
+	let mut ico = vec![0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0];
+	ico.extend((png.len() as u32).to_le_bytes());
+	ico.extend(22u32.to_le_bytes());
+	ico.extend(png);
+	store_icon(&dir, &ico, png, "color");
+	let _ = quiet(Command::new("ie4uinit.exe").arg("-show")).spawn();
+}
+
 pub fn run_first() -> bool {
 	if std::env::args().any(|a| a == "--uninstall") {
 		uninstall();
@@ -121,7 +152,11 @@ pub fn run_first() -> bool {
 	}
 	let Ok(me) = std::env::current_exe() else { return false };
 	let dir = install_dir();
-	if me.parent().is_some_and(|p| same(p, &dir)) || me.to_string_lossy().to_lowercase().contains("\\target\\") {
+	if me.parent().is_some_and(|p| same(p, &dir)) {
+		refresh_icon(&dir);
+		return false;
+	}
+	if me.to_string_lossy().to_lowercase().contains("\\target\\") {
 		return false;
 	}
 	match install(&me, &dir) {

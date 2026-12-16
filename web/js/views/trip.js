@@ -1,4 +1,5 @@
 import { h, icon, patch, toast } from '../core/dom.js';
+import { modern } from '../core/design.js';
 import { t } from '../core/i18n.js';
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
@@ -81,6 +82,7 @@ export function mount(el, args, ctx) {
 	const [prov, ref, seqArg] = args;
 	const seq = seqArg !== undefined ? +seqArg : null;
 	let fitted = false;
+	let showPast = !modern;
 	let data = null;
 	let lastTs = null;
 	const head = h('div');
@@ -90,6 +92,10 @@ export function mount(el, args, ctx) {
 	function isTracked() {
 		const tr = store.Get('tracked');
 		return tr && tr.Legs.some((l) => l.Provider === prov && l.Trip === ref);
+	}
+
+	function openStop(s) {
+		ctx.go(`${stopHash([s.Id])}//${encodeURIComponent(`${prov}|${data.Line.Id}|${ref}`)}`);
 	}
 
 	function render() {
@@ -129,6 +135,11 @@ export function mount(el, args, ctx) {
 					toast(added ? t('Saved') : t('Removed'));
 					render();
 				}, !!favoriteTrip(prov, ref), 'star'),
+				modern && !tr.Cancelled && !pos.Done ? iconButton('track', tracked ? t('StopTracking') : t('Track'), () => {
+					store.Set('tracked', tracked ? null : { Label: `${tr.Line.Name} → ${tr.Headsign}`, Legs: [{ Provider: prov, Trip: ref, FromSeq: from?.Seq ?? null, ToSeq: null, Line: tr.Line, Headsign: tr.Headsign }] });
+					toast(tracked ? t('StopTracking') : t('Tracking'));
+					render();
+				}, tracked) : null,
 				canNotify ? iconButton('bell', t('NotifyBefore', { n: 5 }), async (e) => {
 					const w = findWatch(watchKey);
 					if (w) {
@@ -141,7 +152,7 @@ export function mount(el, args, ctx) {
 				}, !!findWatch(watchKey)) : null,
 			),
 			h('div', { class: 'kv' }, pills),
-			tr.Cancelled || pos.Done ? null : h('button', { class: `btn ${tracked ? 'alt' : ''} w`, style: { margin: '2px 0 6px' }, onclick: () => {
+			modern || tr.Cancelled || pos.Done ? null : h('button', { class: `btn ${tracked ? 'alt' : ''} w`, style: { margin: '2px 0 6px' }, onclick: () => {
 				if (tracked) store.Set('tracked', null);
 				else store.Set('tracked', { Label: `${tr.Line.Name} → ${tr.Headsign}`, Legs: [{ Provider: prov, Trip: ref, FromSeq: from?.Seq ?? null, ToSeq: null, Line: tr.Line, Headsign: tr.Headsign }] });
 				render();
@@ -149,7 +160,20 @@ export function mount(el, args, ctx) {
 		);
 
 		const fromIdx = from ? tr.Stops.indexOf(from) : 0;
-		patch(body, offline ? note(t('OfflineTimetable')) : null, h('ol', { class: 'tl', style: { '--c': color } }, tr.Stops.map((s, i) => {
+		const firstShown = pos.Done ? Math.max(0, tr.Stops.length - 3) : Math.max(0, pos.Passed - (pos.AtStop ? 1 : 0));
+		const hidden = firstShown > 1 ? firstShown : 0;
+		const favIds = new Set(store.Get('favorites').Stops.flatMap((f) => f.Ids));
+		const favStops = modern ? tr.Stops.filter((s, i) => favIds.has(s.Id) && (i > pos.Passed || (pos.AtStop && i === pos.Passed)) && s.Status !== 'skipped' && s.Status !== 'cancelled') : [];
+		patch(body, offline ? note(t('OfflineTimetable')) : null,
+			favStops.length ? h('div', { class: 'tripfavs' }, favStops.map((s) => {
+				const at = s === tr.Stops[0] ? s.PredDep ?? s.Dep : s.PredArr ?? s.Arr;
+				return h('button', { class: 'row favrow', onclick: () => openStop(s) }, h('span', { class: 'ico' }, icon('star')), h('div', { class: 'main' }, h('span', { class: 't1' }, s.Name)), h('span', { class: 'end' }, h('span', { class: `min ${s.Status === 'live' ? 'live' : ''}`.trim() }, until(at)), h('span', { class: 'tm' }, hm(at))));
+			})) : null,
+			h('ol', { class: `tl ${store.Get('settings').Clock === '12' ? 'c12' : ''}`.trim(), style: { '--c': color } }, modern && hidden ? h('li', { class: 'more past' }, h('span', { class: 'tt' }), h('span', { class: 'dots' }), h('button', { class: 'nm', type: 'button', 'aria-expanded': showPast ? 'true' : 'false', onclick: () => {
+				showPast = !showPast;
+				render();
+			} }, showPast ? t('HideEarlier') : t('EarlierStops', { n: hidden }))) : null, tr.Stops.map((s, i) => {
+			if (modern && !showPast && i < hidden) return null;
 			const past = i <= pos.Passed && !(pos.AtStop && i === pos.Passed);
 			const here = pos.AtStop && i === pos.Passed;
 			const moving = !pos.AtStop && i === pos.Next && pos.Passed >= 0 && !pos.Done;
@@ -157,10 +181,10 @@ export function mount(el, args, ctx) {
 			const sched = i === 0 ? s.Dep : s.Arr;
 			const late = s.Delay !== null && s.Delay !== undefined && Math.abs(s.Delay) >= 60;
 			const vehCls = v?.Kind === 'live' ? '' : 'est';
-			return h('li', { class: `${past ? 'past' : ''} ${here ? 'cur' : ''}`.trim(), style: i < fromIdx ? { opacity: .55 } : null },
+			return h('li', { class: `${past ? 'past' : ''} ${here ? 'cur' : ''}`.trim(), style: i < fromIdx && !modern ? { opacity: .55 } : null },
 				h('span', { class: 'tt' }, s.Status === 'skipped' || s.Status === 'cancelled' ? h('s', null, hm(sched)) : [hm(time), late ? h('s', null, hm(sched)) : null]),
 				h('span', { class: 'dot' }),
-				h('button', { class: 'nm', style: { textAlign: 'left', fontWeight: i === fromIdx && from ? 600 : 400 }, onclick: () => ctx.go(stopHash([s.Id])) }, s.Name),
+				h('button', { class: 'nm', style: { textAlign: 'left', fontWeight: i === fromIdx && from ? 600 : 400 }, onclick: () => openStop(s) }, s.Name),
 				h('span', { class: 'pf' }, s.Platform ? `${t('Platform')} ${s.Platform}` : s.Status === 'skipped' ? t('Skipped') : ''),
 				here || moving ? h('span', { class: `veh ${moving ? 'mid' : ''} ${vehCls}`.trim() }, icon(tr.Line.Mode === 'train' ? 'train' : tr.Line.Mode === 'tram' ? 'tram' : 'bus')) : null,
 			);
@@ -239,6 +263,7 @@ export function mount(el, args, ctx) {
 		ctx.go(`trip/${p}/${encodeURIComponent(r)}`, { replace: true });
 	});
 
+	on('routeStop', (id) => data && openStop({ Id: id }));
 	on('empty', () => ctx.back());
 
 	return () => {
@@ -248,6 +273,7 @@ export function mount(el, args, ctx) {
 		off();
 		feed();
 		on('vehicle', null);
+		on('routeStop', null);
 		on('empty', null);
 		setRoute(null, []);
 		setSelected(null);

@@ -1,7 +1,7 @@
 import { h, icon, patch, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { topBar, section, note } from '../ui/components.js';
-import { mountAccount, mountLink, accountForm } from './account.js';
+import { mountAccount, mountLink, mountPair, accountForm } from './account.js';
 import { createSync, joinSync, stopSync, syncState, formatCode, syncLink, parseCode, setPassword } from '../core/sync.js';
 
 let qrLib = null;
@@ -26,9 +26,43 @@ export async function qrInto(el, text) {
 	el.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
 }
 
+// Reads QR codes from the camera until find() accepts one. Returns a function that stops the camera.
+export async function scanQr(box, find, found) {
+	let stream;
+	try {
+		stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+	} catch {
+		toast(t('SyncFail'));
+		return () => {};
+	}
+	const video = h('video', { class: 'sync-cam', autoplay: true, playsinline: true, muted: true });
+	video.srcObject = stream;
+	patch(box, video);
+	const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+	let timer = 0;
+	const stop = () => {
+		clearInterval(timer);
+		stream.getTracks().forEach((x) => x.stop());
+		patch(box);
+	};
+	timer = setInterval(async () => {
+		if (!box.isConnected) return stop();
+		const codes = await detector.detect(video).catch(() => []);
+		const hit = codes.map((c) => find(c.rawValue)).find(Boolean);
+		if (!hit) return;
+		stop();
+		Promise.resolve(found(hit)).catch((e) => toast(t(`E_${e.message}`)));
+	}, 400);
+	return stop;
+}
+
 export function mount(el, args, ctx) {
 	if (args[0] === 'reset' || args[0] === 'verify') return mountLink(el, args, ctx);
-	if (syncState()?.Token) return mountAccount(el, ctx);
+	if (syncState()?.Token) return args[0] === 'device' ? mountPair(el, args[1] ?? '', ctx) : mountAccount(el, ctx);
+	if (args[0] === 'device') {
+		toast(t('P_First'));
+		args = [];
+	}
 	let way = args[0] ? 'code' : sessionStorage.getItem('sp.syncway') ?? 'account';
 	let form = null;
 	let busy = false;

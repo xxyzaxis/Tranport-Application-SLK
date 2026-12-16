@@ -7,7 +7,7 @@ import { usableIds, provider, usable } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { lastPosition, requestPosition, permissionState } from '../core/location.js';
 import { hm, delayText } from '../core/format.js';
-import { placeRow, alertCard, section, skeleton, empty, staleNote, topBar, iconButton, badge, note, searchField } from '../ui/components.js';
+import { placeRow, favStop, alertCard, section, skeleton, empty, staleNote, topBar, iconButton, badge, note, searchField } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { stopHash, mapStopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 import { statusNotes } from './home.js';
@@ -83,7 +83,7 @@ export function mount(el, args, ctx) {
 	if (favs.length || favTrains.length) {
 		tasks.push(new LiveTask(async (signal) => {
 			const rows = await Promise.all(favs.map(async (f) => ({ ...f, Stops: f.Ids, Departures: (await api('/api/departures', { signal, params: { stops: f.Ids, limit: 3, window: 4 * 3600 } }).catch(() => ({ Items: [] }))).Items })));
-			patch(parts.favs, section(t('Favorites'), h('div', null, favoriteTripRows(favTrains, ctx.go), rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)), { fav: modern })))));
+			patch(parts.favs, section(t('Favorites'), h('div', null, favoriteTripRows(favTrains, ctx.go), rows.map((p) => (modern ? favStop : placeRow)(p, () => ctx.go(stopHash(p.Ids)))))));
 			return 60;
 		}, { interval: 60 }));
 	}

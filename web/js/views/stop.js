@@ -8,8 +8,8 @@ import { provider } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { normalize } from '../core/text.js';
 import { hm, nowSec } from '../core/format.js';
-import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown } from '../ui/components.js';
-import { focus, fit, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
+import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown, ticker } from '../ui/components.js';
+import { frame, movedSince, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
 import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { bearing, meters } from '../core/motion.js';
@@ -88,6 +88,12 @@ export function directionLabel(items, stopId, fallback) {
 	return fallback;
 }
 
+function middle(stops) {
+	const list = stops.filter((x) => Number.isFinite(x.Lat) && Number.isFinite(x.Lon) && Math.abs(x.Lat) > 1);
+	const sum = (k) => list.reduce((a, x) => a + x[k], 0) / list.length;
+	return list.length ? [sum('Lat'), sum('Lon')] : [NaN, NaN];
+}
+
 export function mount(el, args, ctx) {
 	const ids = (args[0] ?? '').split(',').filter(Boolean);
 	const providerIds = [...new Set(ids.map((id) => id.split(':')[0]))];
@@ -96,6 +102,9 @@ export function mount(el, args, ctx) {
 	let mode = 'dep';
 	let filter = '';
 	let only = args[1] ?? '';
+	const [lineProvider, lineId, lineTrip] = (args[2] ?? '').split('|');
+	let line = lineId ? { Provider: lineProvider, Id: lineId } : null;
+	const onLine = (d) => !line || (d.Provider === line.Provider && String(d.Line?.Id) === line.Id);
 	let last = null;
 	let offline = !navigator.onLine;
 	let place = { Name: '', Stops: ids, Modes: [] };
@@ -146,9 +155,10 @@ export function mount(el, args, ctx) {
 		setPref('Dep.Sort', v);
 		draw();
 	} }));
+	const lineBar = h('div');
 	const list = h('div', { class: modern ? 'rows' : null }, skeleton(6));
-	if (modern) patch(el, top, sub, chips, seg, statusBox, notes, h('div', { class: 'depbar' }, filterBar, h('h2', null, rail ? '' : t('Departures')), sortBar), list, ttButton);
-	else patch(el, top, sub, chips, seg, filterBar, statusBox, notes, sortBar, list, ttButton);
+	if (modern) patch(el, top, sub, chips, seg, statusBox, notes, lineBar, h('div', { class: 'depbar' }, filterBar, h('h2', null, rail ? '' : t('Departures')), sortBar), list, ttButton);
+	else patch(el, top, sub, chips, seg, filterBar, statusBox, notes, lineBar, sortBar, list, ttButton);
 
 	const favLine = (d) => store.Get('favorites').Lines.find((l) => l.Provider === d.Provider && l.Id === d.Line?.Id) ?? null;
 	const isFav = (d) => !!(favLine(d) || favoriteTrip(d.Provider, d.Trip));
@@ -160,10 +170,14 @@ export function mount(el, args, ctx) {
 		toast(t('Removed'));
 		draw();
 	}
-	const row = (d) => departureRow(d, () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`), { showStop: false, showOperator: providerIds.length > 1, fav: isFav(d) ? () => unfavorite(d) : null });
+	const row = (d) => mark(d, departureRow(d, () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`), { showStop: false, showOperator: providerIds.length > 1, fav: isFav(d) ? () => unfavorite(d) : null }));
+	const mark = (d, el) => {
+		if (line && lineTrip && d.Trip === lineTrip) el.classList.add('thisbus');
+		return el;
+	};
 
 	function visible(items) {
-		let out = only ? items.filter((d) => d.Stop?.Id === only) : items;
+		let out = (only ? items.filter((d) => d.Stop?.Id === only) : items).filter(onLine);
 		if (!pref('Dep.ShowCancelled')) out = out.filter((d) => d.Status !== 'cancelled' && d.Status !== 'skipped');
 		const when = (d) => d.Predicted ?? d.Scheduled;
 		const sort = pref('Dep.Sort');
@@ -179,6 +193,7 @@ export function mount(el, args, ctx) {
 		draw();
 	});
 	let platforms = [];
+	let chipKey = '';
 
 	function pick(id) {
 		only = only === id ? '' : id;
@@ -195,13 +210,24 @@ export function mount(el, args, ctx) {
 		const stopIds = [...new Set(items.map((d) => d.Stop?.Id).filter(Boolean))];
 		platforms = stopIds.map((id) => platformInfo(items, id, center));
 		drawPlatforms();
-		if (stopIds.length < 2) return patch(chips);
-		patch(chips, h('div', { class: 'chips dirs tabsrow', style: modern ? null : { margin: '0 -16px 6px' } },
+		if (stopIds.length < 2) {
+			chipKey = '';
+			return patch(chips);
+		}
+		const key = platforms.map((p) => `${p.Id}|${p.Heading}|${platformLabel(p)}`).join(';');
+		if (key === chipKey) {
+			[...chips.firstChild.children].forEach((b, i) => b.classList.toggle('on', i ? only === platforms[i - 1].Id : !only));
+			return;
+		}
+		chipKey = key;
+		const left = chips.firstChild?.scrollLeft ?? 0;
+		patch(chips, ticker(h('div', { class: 'chips dirs tabsrow', style: modern ? null : { margin: '0 -16px 6px' } },
 			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => { only = ''; draw(); } }, t('AllDirections')),
 			platforms.map((p) => h('button', { class: `chip dir ${only === p.Id ? 'on' : ''}`, onclick: () => pick(p.Id), title: p.Name },
 				p.Heading !== null ? arrowIcon(p.Heading) : null,
 				h('span', null, platformLabel(p)),
-			))));
+			)))));
+		chips.firstChild.scrollLeft = left;
 	}
 
 	function drawSort(show) {
@@ -214,11 +240,24 @@ export function mount(el, args, ctx) {
 		} }, t(label))) : null);
 	}
 
+	function drawLine() {
+		const d = line && last.Items.find(onLine);
+		if (!line) return patch(lineBar);
+		patch(lineBar, h('div', { class: 'onlyline' }, d ? badge(d.Line) : null, h('span', null, t('OnlyLine')), h('button', { class: 'lnk', type: 'button', onclick: () => {
+			line = null;
+			draw();
+			loadLines(last.Items);
+		} }, t('ShowAllLines'))));
+	}
+
 	function draw() {
 		if (!last) return;
 		drawChips(last.Items);
 		const items = visible(current(last.Items));
-		drawSort(last.Items.length > 1);
+		drawLine();
+		lineBar.nextSibling?.classList?.toggle('hide', !!line);
+		drawSort(!line && last.Items.length > 1);
+		filterBar.classList.toggle('hide', !!line || last.Items.length < 15);
 		patch(list, items.length ? items.map(row) : empty(t('NoDepartures'), 'clock'));
 		vehicles.Now();
 	}
@@ -242,7 +281,8 @@ export function mount(el, args, ctx) {
 		return { Items: items, Stops: r.Stops, Realtime: [], Errors: r.Errors };
 	}
 
-	async function loadLines(items) {
+	async function loadLines(all) {
+		const items = all.filter(onLine);
 		const served = new Set(items.map((d) => d.Stop?.Id).filter(Boolean));
 		const lines = [...new Map(items.map((d) => [`${d.Provider}|${d.Line.Id}`, d])).values()].slice(0, 14);
 		lines.sort((a, b) => String(a.Line.Name).localeCompare(String(b.Line.Name), undefined, { numeric: true }));
@@ -262,6 +302,7 @@ export function mount(el, args, ctx) {
 	let stopped = false;
 	let first = true;
 	let framed = false;
+	const opened = Date.now();
 	let prefetched = false;
 	const task = new LiveTask(async (signal) => {
 		let r;
@@ -307,9 +348,9 @@ export function mount(el, args, ctx) {
 		if (s && first) {
 			first = false;
 			if (!platforms.some((p) => p.Pos)) setStops(r.Stops.map((x) => ({ Id: x.Id, Name: x.Name, Lat: x.Lat, Lon: x.Lon, Sel: true })));
-			whenMap().then(() => focus(s.Lat, s.Lon, 17));
+			const at = middle(r.Stops);
+			whenMap().then(() => frame(at[0], at[1], r.Stops.map((x) => [x.Lat, x.Lon]), 15.5, 17));
 		}
-		filterBar.classList.toggle('hide', r.Items.length < 15);
 		patch(notes, offline ? note(t('OfflineTimetable')) : later ? note(t('LaterDepartures')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
 		draw();
 		return offline ? 30 : r.Refresh ?? 60;
@@ -333,7 +374,8 @@ export function mount(el, args, ctx) {
 			const order = new Map(visible(last.Items).map((d, i) => [`${d.Provider}|${d.Trip}`, i]));
 			const near = (v) => Math.abs(v.Lat - s.Lat) < 0.012 && Math.abs(v.Lon - s.Lon) < 0.018;
 			const next = coming.filter(near).sort((a, b) => order.get(`${a.Provider}|${a.Trip}`) - order.get(`${b.Provider}|${b.Trip}`)).slice(0, 2);
-			if (next.length) whenMap().then(() => fit([[s.Lat, s.Lon], ...next.map((v) => [v.Lat, v.Lon])], 16.5));
+			const at = middle(last.Stops);
+			if (next.length && !movedSince(opened)) whenMap().then(() => frame(at[0], at[1], [...last.Stops.map((x) => [x.Lat, x.Lon]), ...next.map((v) => [v.Lat, v.Lon])], 15, 17));
 		}
 		return r.Refresh ?? 15;
 	}, { interval: 15, min: 5 });

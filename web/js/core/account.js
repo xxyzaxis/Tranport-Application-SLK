@@ -70,6 +70,14 @@ export async function resetWithLink(ticket, email, password, code = '') {
 	return enter(await call('reset', { Ticket: ticket, Pass: await derive(email, password), Code: code, Device: deviceName() }, false));
 }
 
+export const pairStart = () => call('pair-start', { Device: deviceName() }, false);
+export const pairLook = (code) => call('pair-look', { Code: code });
+export const pairOk = (code, number) => call('pair-ok', { Code: code, Number: number });
+export async function pairWait(code, secret) {
+	const r = await call('pair-wait', { Code: code, Secret: secret }, false);
+	return r.Token ? enter(r) : null;
+}
+
 export const forgot = (email) => call('forgot', { Email: normEmail(email) }, false);
 export const verify = (ticket) => call('verify', { Ticket: ticket }, false);
 export const sendVerify = () => call('verify-send');

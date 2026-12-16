@@ -1,11 +1,12 @@
 import { cfg } from '../core/remote.js';
 import { h, icon, patch, toast } from '../core/dom.js';
+import { modern } from '../core/design.js';
 import { t } from '../core/i18n.js';
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { provider } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
-import { badge, skeleton, empty, iconButton } from '../ui/components.js';
+import { badge, skeleton, empty, iconButton, ticker } from '../ui/components.js';
 import { setRoute, setVehicles, fit, on, whenMap } from '../ui/map.js';
 import { stopHash, vehicleItem } from './shared.js';
 
@@ -34,7 +35,7 @@ export function mount(el, args, ctx) {
 					toast(fav ? t('Removed') : t('Saved'));
 					draw();
 				}, isFav(), 'star')),
-			line.Patterns.length > 1 ? h('div', { class: 'chips', style: { margin: '0 -16px 6px' } }, line.Patterns.map((x, i) => h('button', { class: `chip ${i === pattern ? 'on' : ''}`, onclick: () => { pattern = i; draw(); } }, `${t('Direction')} ${x.Headsign}`))) : null,
+			line.Patterns.length > 1 ? ticker(h('div', { class: 'chips tabsrow', style: modern ? null : { margin: '0 -16px 6px' } }, line.Patterns.map((x, i) => h('button', { class: `chip ${i === pattern ? 'on' : ''}`, onclick: () => { pattern = i; draw(); } }, `${t('Direction')} ${x.Headsign}`)))) : null,
 		);
 		if (!pt) return patch(body, empty(t('NoResults')));
 		patch(body, h('ol', { class: 'tl', style: { '--c': color } }, pt.Stops.map((s) => h('li', null, h('span', { class: 'tt' }), h('span', { class: 'dot' }), h('button', { class: 'nm', style: { textAlign: 'left' }, onclick: () => ctx.go(stopHash([s.Id])) }, s.Name), h('button', { class: 'pf', 'aria-label': t('Timetable'), title: t('Timetable'), onclick: () => ctx.go(`timetable/${encodeURIComponent(s.Id)}/${encodeURIComponent(line.Name)}`) }, icon('list', 's'))))));

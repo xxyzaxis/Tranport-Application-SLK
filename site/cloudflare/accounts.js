@@ -1,23 +1,15 @@
 import { DurableObject } from 'cloudflare:workers';
 import { cors, json, same, limited, random, mac, hex } from './shared.js';
+import { compose } from './mails.js';
 
 const SITE = 'https://slovaktransit.xyz';
-const FROM = { email: 'ucet@slovaktransit.xyz', name: 'Spoje' };
 const DAY = 86400000;
 const SESSION = 180 * DAY;
+const PAIR = 180000;
 const INACTIVE = 730 * DAY;
 const MAX_DATA = 64 * 1024;
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const WORDS = 'abcdefghjkmnpqrstuvwxyz23456789';
-
-const MAIL = {
-	verify: { sk: ['Potvrďte svoj e-mail', 'Vytvorili ste si účet Spoje. Potvrďte, že táto adresa patrí vám.', 'Potvrdiť e-mail', 'Ak ste si účet nevytvorili, správu ignorujte.'], en: ['Confirm your email', 'You created a Spoje account. Confirm that this address is yours.', 'Confirm email', 'If you did not create an account, ignore this message.'] },
-	reset: { sk: ['Nové heslo', 'Požiadali ste o nové heslo do účtu Spoje. Odkaz platí 30 minút a dá sa použiť raz.', 'Nastaviť nové heslo', 'Ak ste o to nežiadali, nič sa nezmení.'], en: ['New password', 'You asked for a new password for your Spoje account. The link works once, for 30 minutes.', 'Set a new password', 'If you did not ask for this, nothing changes.'] },
-	invite: { sk: ['Nastavte si heslo', 'Váš účet Spoje je pripravený. Zvoľte si heslo. Odkaz platí 7 dní a dá sa použiť raz.', 'Zvoliť heslo', ''], en: ['Choose your password', 'Your Spoje account is ready. Choose your password. The link works once, for 7 days.', 'Choose password', ''] },
-	login: { sk: ['Nové prihlásenie', 'Do vášho účtu Spoje sa niekto prihlásil zo zariadenia: {x}.', 'Skontrolovať účet', 'Ak ste to neboli vy, zmeňte si heslo.'], en: ['New sign-in', 'Someone signed in to your Spoje account from: {x}.', 'Check your account', 'If this was not you, change your password.'] },
-	changed: { sk: ['Zabezpečenie účtu sa zmenilo', 'Na vašom účte Spoje sa zmenilo heslo alebo dvojfaktorové overenie.', 'Skontrolovať účet', 'Ak ste to neboli vy, obnovte si heslo pomocou obnovovacieho kódu.'], en: ['Account security changed', 'The password or two-factor sign-in of your Spoje account was changed.', 'Check your account', 'If this was not you, reset your password with your recovery code.'] },
-	admin: { sk: ['Ste správca', 'Váš účet Spoje získal prístup do správy stránky. Potrebujete zapnuté dvojfaktorové overenie.', 'Otvoriť správu', ''], en: ['You are an admin', 'Your Spoje account can now open the admin panel. You need two-factor sign-in turned on.', 'Open the panel', ''] },
-};
 
 export function normEmail(v) {
 	const s = String(v ?? '').trim().toLowerCase();
@@ -64,15 +56,8 @@ export class Account extends DurableObject {
 	}
 
 	async mail(a, kind, link, x = '') {
-		const [title, body, button, foot] = MAIL[kind][['sk', 'cs'].includes(a.Lang) ? 'sk' : 'en'];
-		const line = body.replace('{x}', x);
-		const safe = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 		try {
-			await this.env.EMAIL.send({
-				to: a.Email, from: FROM, subject: `Spoje: ${title}`,
-				text: [title, '', line, '', `${button}: ${link}`, '', foot].join('\n').trim(),
-				html: `<div style="font:16px/1.5 sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#14161b"><h1 style="font-size:20px">${title}</h1><p>${safe(line)}</p><p><a href="${safe(link)}" style="display:inline-block;background:#0a63d1;color:#fff;text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600">${button}</a></p><p style="color:#5b5f69;font-size:14px">${foot}</p></div>`,
-			});
+			await this.env.EMAIL.send(compose(kind, a.Email, a.Lang, link, x));
 			return true;
 		} catch (e) {
 			console.log('mail', kind, e?.code ?? e?.name ?? 'failed');
@@ -184,6 +169,7 @@ export class Account extends DurableObject {
 	}
 
 	async alarm() {
+		if (await this.store.get('pair')) return this.store.deleteAll();
 		const a = await this.store.get('account');
 		if (!a) return;
 		const seen = Math.max(a.At, ...((await this.store.get('sessions')) ?? []).map((s) => s.Seen), (await this.store.get('data'))?.At ?? 0);
@@ -215,6 +201,62 @@ export class Account extends DurableObject {
 	async notifyAdmin() {
 		const a = await this.store.get('account');
 		return a ? this.mail(a, 'admin', `${SITE}/admin/`) : false;
+	}
+
+	// Signing in with another device. The new device opens a short-lived request and keeps its
+	// secret; a signed-in device approves it after typing the number shown on the new one.
+	async pairStart(device, country) {
+		if (((await this.store.get('pair'))?.Until ?? 0) > Date.now()) return null;
+		const secret = random(32);
+		const number = String(10 + crypto.getRandomValues(new Uint32Array(1))[0] % 90);
+		await this.store.put('pair', { Hash: await this.proof('pair', secret), Number: number, Device: String(device ?? '').slice(0, 60) || 'Web', Country: country, Until: Date.now() + PAIR, Tries: 0 });
+		await this.store.setAlarm(Date.now() + PAIR + 60000);
+		return { Secret: secret, Number: number, Until: Date.now() + PAIR };
+	}
+
+	async pairOpen() {
+		const p = await this.store.get('pair');
+		return p && p.Until > Date.now() ? p : null;
+	}
+
+	async pairLook() {
+		const p = await this.pairOpen();
+		return p && !p.Token ? { Device: p.Device, Country: p.Country } : null;
+	}
+
+	async pairCheck(number) {
+		const p = await this.pairOpen();
+		if (!p || p.Token) return 'pair-gone';
+		if (same(String(number ?? '').trim(), p.Number)) return '';
+		p.Tries++;
+		if (p.Tries >= 3) await this.store.deleteAll();
+		else await this.store.put('pair', p);
+		return p.Tries >= 3 ? 'pair-gone' : 'bad-number';
+	}
+
+	async pairGive(token, email) {
+		const p = await this.pairOpen();
+		if (!p || p.Token) return false;
+		await this.store.put('pair', { ...p, Token: await this.box(token), Email: email });
+		return true;
+	}
+
+	async pairTake(secret) {
+		const p = await this.pairOpen();
+		if (!p || !same(await this.proof('pair', String(secret ?? '')), p.Hash)) return [410, { Error: 'pair-gone' }];
+		if (!p.Token) return [200, { Wait: true }];
+		const out = { Token: await this.box(p.Token, true), Email: p.Email };
+		await this.store.deleteAlarm();
+		await this.store.deleteAll();
+		return [200, out];
+	}
+
+	async grant(secret, device) {
+		const a = await this.store.get('account');
+		if (!a || !await this.who(secret)) return null;
+		const Token = await this.session(device);
+		this.ctx.waitUntil(this.mail(a, 'login', `${SITE}/#sync`, device));
+		return { Token, Email: a.Email };
 	}
 
 	async invite(email, lang) {
@@ -393,6 +435,45 @@ export async function identify(req, env) {
 	return token ? env.ACCOUNTS.getByName(token.Id).identify(token.Secret) : null;
 }
 
+const pairCode = (v) => {
+	const c = String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+	return c.length === 8 ? c : '';
+};
+
+async function pairRoute(req, op, env) {
+	if (req.method !== 'POST') return json({ Error: 'method' }, 405);
+	if (await limited(env, op === 'pair-start' || op === 'pair-ok' ? 'AUTH_LIMIT' : 'SYNC_LIMIT', req, 'pair')) return json({ Error: 'slow-down' }, 429);
+	const b = await req.json().catch(() => null);
+	if (!b || typeof b !== 'object') return json({ Error: 'bad-body' }, 400);
+	const at = (code) => env.ACCOUNTS.getByName(`pair:${code}`);
+	if (op === 'pair-start') {
+		for (let i = 0; i < 4; i++) {
+			const code = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => WORDS[x % WORDS.length]).join('');
+			const r = await at(code).pairStart(b.Device, req.cf?.country ?? '');
+			if (r) return json({ Code: code, ...r });
+		}
+		return json({ Error: 'other' }, 500);
+	}
+	const code = pairCode(b.Code);
+	if (!code) return json({ Error: 'pair-gone' }, 404);
+	if (op === 'pair-wait') {
+		const [status, out] = await at(code).pairTake(b.Secret);
+		return json(out, status);
+	}
+	const token = splitToken(req.headers.get('authorization')?.replace(/^Bearer /, ''));
+	const account = token ? env.ACCOUNTS.getByName(token.Id) : null;
+	if (!account || !await account.identify(token.Secret)) return json({ Error: 'signed-out' }, 401);
+	if (op !== 'pair-look' && op !== 'pair-ok') return json({ Error: 'not-found' }, 404);
+	const look = await at(code).pairLook();
+	if (!look) return json({ Error: 'pair-gone' }, 404);
+	if (op === 'pair-look') return json(look);
+	const bad = await at(code).pairCheck(b.Number);
+	if (bad) return json({ Error: bad }, 400);
+	const got = await account.grant(token.Secret, look.Device);
+	if (!got || !await at(code).pairGive(got.Token, got.Email)) return json({ Error: 'pair-gone' }, 410);
+	return json({ Ok: true, Device: look.Device });
+}
+
 export async function accountRoute(req, u, env, roleOf) {
 	if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 	if (!env.AUTH_SECRET) return json({ Error: 'unavailable' }, 503);
@@ -421,6 +502,7 @@ export async function accountRoute(req, u, env, roleOf) {
 		const [status, out] = await env.ACCOUNTS.getByName(token.Id).data(req.method, body, token.Secret);
 		return json(out, status);
 	}
+	if (op.startsWith('pair-')) return pairRoute(req, op, env);
 	if (req.method !== 'POST' || !(PUBLIC.has(op) || PRIVATE.has(op))) return json({ Error: 'not-found' }, 404);
 	if (await limited(env, PUBLIC.has(op) ? 'AUTH_LIMIT' : 'SYNC_LIMIT', req, 'auth')) return json({ Error: 'slow-down' }, 429);
 	const text = await req.text();

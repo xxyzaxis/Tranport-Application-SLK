@@ -133,7 +133,28 @@ function addBuildings(dark) {
 	}, before);
 }
 
+const loadSvg = (svg, w, h = w) => new Promise((resolve) => {
+	const img = new Image(w, h);
+	img.onload = () => resolve(img);
+	img.onerror = () => resolve(null);
+	img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+});
+const BUS = '<path fill-rule="evenodd" d="M10.3 5h3.4v1.1h1.5a1.8 1.8 0 0 1 1.8 1.8v.5h1v1.9h-1v5.1a.8.8 0 0 1-.8.8h-.3v1.5h-2.1v-1.5h-3.6v1.5H8.1v-1.5h-.3a.8.8 0 0 1-.8-.8v-5.1H6V8.4h1v-.5a1.8 1.8 0 0 1 1.8-1.8h1.5ZM8.2 8.1v3.7h7.6V8.1ZM8.9 13.1a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Zm6.2 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"/>';
+
+// A map pin whose tip marks the exact place: a colored drop with a light disc and a bus (or a star) in it.
+function pinSign(w, body, ink, disc, glyph) {
+	const h = Math.round(w * 4 / 3);
+	const drop = 'M12 31C9.5 26.4 1.4 19.3 1.4 11.8a10.6 10.6 0 0 1 21.2 0C22.6 19.3 14.5 26.4 12 31Z';
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${h * 2}" viewBox="0 0 24 32"><path d="${drop}" fill="${body}" stroke="#fff" stroke-width="1.3"/><circle cx="12" cy="11.6" r="8.1" fill="${disc}"/><g fill="${ink}">${glyph}</g></svg>`, w * 2, h * 2);
+}
+
+const stopSign = (sel) => (sel ? pinSign(32, '#1b1b1b', '#fff', '#e5383b', BUS) : pinSign(22, '#e5383b', '#a4161a', '#fff', BUS));
+const stationSign = (fav) => (fav
+	? pinSign(34, '#f5b301', '#7a5200', '#fff', '<path d="M12 6.4l1.65 3.35 3.7.54-2.68 2.6.64 3.68L12 14.83l-3.31 1.74.64-3.68-2.68-2.6 3.7-.54z"/>')
+	: pinSign(34, '#e5383b', '#a4161a', '#fff', BUS));
+
 function stopImage(sel, dark) {
+	if (modern) return stopSign(sel, dark);
 	const acc = token('--acc', '#0a63d1');
 	const face = sel ? acc : dark ? '#2c2c2e' : '#ffffff';
 	const ink = sel ? '#ffffff' : dark ? '#d1d1d6' : '#3a3a3c';
@@ -222,6 +243,7 @@ function alertImage() {
 }
 
 function majorImage(fav, dark) {
+	if (modern) return stationSign(fav, dark);
 	const face = fav ? '#ffcc00' : dark ? '#0a84ff' : '#0a60d6';
 	const ink = fav ? '#1c1c1e' : '#fff';
 	const glyph = fav
@@ -258,7 +280,7 @@ let ready = null;
 let styleUrls = { Light: null, Dark: null };
 let currentStyle = null;
 const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null, lines: [], major: [], alerts: [] };
-const handlers = { vehicle: null, stop: null, move: null, point: null, empty: null };
+const handlers = { vehicle: null, stop: null, routeStop: null, move: null, point: null, empty: null };
 let anim = 0;
 
 function loadLib() {
@@ -355,7 +377,7 @@ function applyRemoteLayers() {
 	for (const id of ['stops', 'stop-labels', 'stop-clusters', 'stop-cluster-count']) map.setLayerZoomRange(id, cfg('StopZoom'), 24);
 	map.setLayerZoomRange('stop-heading', Math.max(14, cfg('StopZoom')), 24);
 	paint('vehicle-dots', 'circle-radius', scaled([[7, 3], [10, 5.8]], 'VehicleScale'));
-	for (const id of ['vehicle-late', 'vehicle-late-ping']) paint(id, 'circle-stroke-width', byZoom((k) => 1.4 + 1.6 * k));
+	for (const id of ['vehicle-late']) paint(id, 'circle-stroke-width', byZoom((k) => 1.4 + 1.6 * k));
 	paint('vehicle-late', 'circle-radius', lateRadius(1));
 	paint('lines', 'line-width', scaled([[11, 2], [16, 4]], 'RouteScale'));
 	paint('lines-casing', 'line-width', scaled([[11, 4], [16, 7]], 'RouteScale'));
@@ -403,8 +425,6 @@ let LATE_CYCLE = 2000;
 let FADE = 450;
 const fadeIn = new Map();
 let ghosts = [];
-let lateLoop = 0;
-let lateDrawn = 0;
 
 function isLate(v) {
 	return cfg('RingOn') && prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60;
@@ -445,41 +465,50 @@ function lateRadius(f) {
 	return byZoom((k) => (17 * k + 3) * f);
 }
 
-function lateStatic() {
-	if (!map?.getLayer('vehicle-late-ping')) return;
-	map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', 0);
-	map.setPaintProperty('vehicle-late-ping', 'circle-opacity', 0);
-	map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(1));
-	map.setPaintProperty('vehicle-late', 'circle-opacity', ['*', .14, ['get', 'fade']]);
-	map.setPaintProperty('vehicle-late', 'circle-stroke-opacity', ['get', 'fade']);
+function onScreen(v) {
+	const b = map.getBounds();
+	return v.Lat < b.getNorth() && v.Lat > b.getSouth() && v.Lon < b.getEast() && v.Lon > b.getWest();
 }
 
-function lateStep(t) {
-	lateLoop = 0;
-	if (!map?.getLayer('vehicle-late-ping')) return;
-	if (t - lateDrawn >= 33) {
-		lateDrawn = t;
-		const k = (t % LATE_CYCLE) / LATE_CYCLE;
-		const out = 1 - (1 - k) ** 3;
-		const a = Math.min(1, k / .45);
-		const grow = 1 - (1 - a) ** 3;
-		map.setPaintProperty('vehicle-late-ping', 'circle-radius', lateRadius(1 + cfg('RingReach') * out));
-		map.setPaintProperty('vehicle-late-ping', 'circle-stroke-opacity', ['*', (1 - k) ** 1.5, ['get', 'fade']]);
-		map.setPaintProperty('vehicle-late-ping', 'circle-opacity', ['*', .14 * (1 - k) ** 1.5, ['get', 'fade']]);
-		map.setPaintProperty('vehicle-late', 'circle-radius', lateRadius(.2 + .8 * grow));
-		map.setPaintProperty('vehicle-late', 'circle-opacity', ['*', .14 * grow, ['get', 'fade']]);
-		map.setPaintProperty('vehicle-late', 'circle-stroke-opacity', ['*', grow, ['get', 'fade']]);
-	}
-	lateLoop = requestAnimationFrame(lateStep);
-}
+const rings = new Map();
+let ringBox = null;
 
+// The rings around late vehicles are plain elements over the map, animated by the compositor, so
+// a pulsing ring never makes the map draw again.
 function syncLate() {
-	const want = !!map?.getLayer('vehicle-late-ping') && !reducedMotion() && document.visibilityState === 'visible' && data.vehicles.some(isLate);
-	if (want && !lateLoop) lateLoop = requestAnimationFrame(lateStep);
-	if (!want && lateLoop) {
-		cancelAnimationFrame(lateLoop);
-		lateLoop = 0;
-		lateStatic();
+	if (!map?.getLayer('vehicle-late')) return;
+	const still = reducedMotion();
+	const z = map.getZoom();
+	const s = data.selected;
+	const hidden = (v) => s && (v.Key === s.Key || (v.Label === s.Label && Math.abs(v.Lat - s.Lat) < .004 && Math.abs(v.Lon - s.Lon) < .006));
+	const list = still || z < 10 ? [] : data.vehicles.filter((v) => isLate(v) && onScreen(v) && !hidden(v));
+	const mode = still ? 'visible' : 'none';
+	if (map.getLayoutProperty('vehicle-late', 'visibility') !== mode) map.setLayoutProperty('vehicle-late', 'visibility', mode);
+	if (!ringBox) {
+		ringBox = document.createElement('div');
+		ringBox.className = 'rings';
+		map.getCanvasContainer().insertBefore(ringBox, map.getCanvas().nextSibling);
+	}
+	const keep = new Set(list.map((v) => v.Key));
+	for (const [key, el] of rings) if (!keep.has(key)) {
+		el.remove();
+		rings.delete(key);
+	}
+	if (!list.length) return;
+	const k = vehicleScale(z);
+	ringBox.style.setProperty('--cycle', `${LATE_CYCLE}ms`);
+	ringBox.style.setProperty('--reach', 1 + cfg('RingReach'));
+	for (const v of list) {
+		let el = rings.get(v.Key);
+		if (!el) {
+			el = document.createElement('div');
+			el.style.setProperty('--at', `${-Math.round(performance.now() % LATE_CYCLE)}ms`);
+			el.append(document.createElement('i'), document.createElement('u'));
+			rings.set(v.Key, el);
+			ringBox.append(el);
+		}
+		const p = map.project([v.Lon, v.Lat]);
+		el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) scale(${((17 * k + 3) / 20).toFixed(3)})`;
 	}
 }
 
@@ -490,20 +519,30 @@ document.addEventListener('visibilitychange', () => {
 
 let motionFrame = 0;
 let motionDrawn = 0;
+let motionSeen = 0;
+const drawnAt = new Map();
+let frameMs = 16;
 
 function motionStep(now) {
 	motionFrame = 0;
 	if (!map || document.visibilityState !== 'visible') return;
 	const z = map.getZoom();
-	const gap = reducedMotion() ? 1000 : z < 12 ? 1000 : z < 14 ? 250 : z < 16 ? 90 : 45;
+	const gap = reducedMotion() ? 1000 : (z < 11 ? 500 : z < 13 ? 100 : 15) * (frameMs > 26 ? 3 : 1);
+	if (motionSeen) frameMs += (Math.min(100, now - motionSeen) - frameMs) * .05;
+	motionSeen = now;
 	if (now - motionDrawn >= gap) {
 		motionDrawn = now;
 		const t = Date.now();
 		let any = false;
+		let shift = 0;
+		const px = 1 / metersPerPixel();
 		for (const v of data.vehicles) {
 			const q = place(v.Key, t);
 			if (!q) continue;
 			any = true;
+			const at = drawnAt.get(v.Key);
+			const turn = at && Number.isFinite(q.Heading) && Number.isFinite(at[2]) && Math.abs(q.Heading - at[2]) > 3;
+			shift = at && !turn ? Math.max(shift, Math.abs(q.Lat - at[0]) * 110540 * px, Math.abs(q.Lon - at[1]) * 73000 * px) : 9;
 			v.Lat = q.Lat;
 			v.Lon = q.Lon;
 			v.Heading = q.Heading;
@@ -516,8 +555,12 @@ function motionStep(now) {
 			syncMarker();
 		}
 		if (!any) return;
-		if (map.getSource('vehicles')) map.getSource('vehicles').setData(vehicleFeatures(data.vehicles));
-		dodge();
+		if (shift > .35 || fadeIn.size || ghosts.length) {
+			drawnAt.clear();
+			for (const v of data.vehicles) drawnAt.set(v.Key, [v.Lat, v.Lon, v.Heading]);
+			map.getSource('vehicles')?.setData(vehicleFeatures(data.vehicles));
+			dodge();
+		}
 	}
 	motionFrame = requestAnimationFrame(motionStep);
 }
@@ -587,12 +630,12 @@ function addLayers() {
 	const dark = mapDark();
 	map.addSource('route', { type: 'geojson', data: fc([]) });
 	map.addSource('lines', { type: 'geojson', data: fc([]) });
-	map.addSource('route-stops', { type: 'geojson', data: fc([]) });
-	map.addSource('stops', { type: 'geojson', data: fc([]), cluster: true, clusterMaxZoom: 14, clusterRadius: 26 });
-	map.addSource('vehicles', { type: 'geojson', data: fc([]) });
-	map.addSource('major', { type: 'geojson', data: fc([]) });
-	map.addSource('alerts', { type: 'geojson', data: fc([]) });
-	map.addSource('me', { type: 'geojson', data: fc([]) });
+	map.addSource('route-stops', { type: 'geojson', data: fc([]), maxzoom: 14 });
+	map.addSource('stops', { type: 'geojson', data: fc([]), cluster: true, clusterMaxZoom: 14, clusterRadius: 26, maxzoom: 15, buffer: 64 });
+	map.addSource('vehicles', { type: 'geojson', data: fc([]), maxzoom: 14, buffer: 64 });
+	map.addSource('major', { type: 'geojson', data: fc([]), maxzoom: 14 });
+	map.addSource('alerts', { type: 'geojson', data: fc([]), maxzoom: 14 });
+	map.addSource('me', { type: 'geojson', data: fc([]), maxzoom: 14 });
 	const round = { 'line-join': 'round', 'line-cap': 'round' };
 	map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-opacity': .9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 16, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
 	map.addLayer({ id: 'lines', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 16, 4], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
@@ -606,13 +649,14 @@ function addLayers() {
 	const poiShown = (map.getStyle().layers ?? []).some((l) => l.type === 'symbol' && ['poi', 'pois', 'public_transport'].includes(l['source-layer']) && l.layout?.visibility !== 'none');
 	map.addLayer({ id: 'stop-clusters', type: 'circle', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], paint: {
 		'circle-radius': ['step', ['get', 'point_count'], 11, 6, 13, 15, 15],
-		'circle-color': dark ? '#2c2c2e' : '#ffffff',
-		'circle-stroke-color': muted,
+		'circle-color': modern ? '#e5383b' : dark ? '#2c2c2e' : '#ffffff',
+		'circle-stroke-color': modern ? '#ffffff' : muted,
 		'circle-stroke-width': 1.5,
 	} });
-	map.addLayer({ id: 'stop-cluster-count', type: 'symbol', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': FONTS[family()].Bold, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': dark ? '#f2f2f5' : '#14161b' } });
+	map.addLayer({ id: 'stop-cluster-count', type: 'symbol', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': FONTS[family()].Bold, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': modern ? '#ffffff' : dark ? '#f2f2f5' : '#14161b' } });
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
 		'icon-image': ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
+		'icon-anchor': modern ? 'bottom' : 'center',
 		'icon-size': stopSize(),
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
@@ -623,7 +667,7 @@ function addLayers() {
 		'text-font': FONTS[family()].Regular,
 		'text-size': ['case', ['==', ['get', 'sel'], 1], 12.5, 11.5],
 		'text-anchor': 'top',
-		'text-offset': [0, 1.4],
+		'text-offset': [0, modern ? .3 : 1.4],
 		'text-optional': true,
 		'text-max-width': 9,
 	}, paint: { 'text-color': dark ? '#d1d1d6' : '#3a3a3c', 'text-halo-color': halo, 'text-halo-width': 1.4 } });
@@ -635,7 +679,7 @@ function addLayers() {
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, ['case', ['==', ['get', 'sel'], 1], 1.35, 1]],
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
-	}, paint: { 'icon-color': ['case', ['==', ['get', 'sel'], 1], acc, muted], 'icon-halo-color': halo, 'icon-halo-width': 1.4 } });
+	}, paint: { 'icon-color': ['case', ['==', ['get', 'sel'], 1], modern ? '#1b1b1b' : acc, modern ? '#e5383b' : muted], 'icon-halo-color': modern ? '#fff' : halo, 'icon-halo-width': 1.4, 'icon-translate': modern ? ['interpolate', ['linear'], ['zoom'], 14, ['literal', [0, -16]], 17, ['literal', [0, -22]], 19, ['literal', [0, -28]]] : [0, 0], 'icon-translate-anchor': 'viewport' } });
 	addBuildings(dark);
 	if (map.getLayer('buildings-3d') && !prefs.Buildings) map.setLayoutProperty('buildings-3d', 'visibility', 'none');
 	const bg = dark ? '#000' : '#fff';
@@ -650,6 +694,7 @@ function addLayers() {
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
 	map.addLayer({ id: 'major', type: 'symbol', source: 'major', maxzoom: 15.6, layout: {
 		'icon-image': ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
+		'icon-anchor': modern ? 'bottom' : 'center',
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 12.5, 0.6, 13.5, 0.85, 15, 0.95],
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['-', 0, ['get', 'rank']],
@@ -657,10 +702,10 @@ function addLayers() {
 		'text-font': FONTS[family()].Bold,
 		'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 13.5, 12.5, 16, 15],
 		'text-anchor': 'top',
-		'text-offset': ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
+		'text-offset': modern ? [0, .25] : ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
 		'text-optional': true,
 		'text-max-width': 9,
-	}, paint: { 'text-color': dark ? '#fff' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.3, 1, 15.5, 0], 'text-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.5, 0] } });
+	}, paint: { 'text-color': dark ? '#fff' : modern ? '#171b24' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.3, 1, 15.5, 0], 'text-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.5, 0] } });
 	map.addLayer({ id: 'alerts', type: 'symbol', source: 'alerts', layout: {
 		'icon-image': 'alert-pin',
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 14, 0.9, 17, 1.1],
@@ -684,7 +729,6 @@ function addLayers() {
 	const lateFilter = ['==', ['get', 'late'], 1];
 	const instant = { duration: 0, delay: 0 };
 	const still = { 'circle-radius-transition': instant, 'circle-opacity-transition': instant, 'circle-stroke-opacity-transition': instant };
-	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': bad, 'circle-opacity': 0, 'circle-stroke-color': bad, 'circle-stroke-width': byZoom((k) => 1.4 + 1.6 * k), 'circle-stroke-opacity': 0, ...still } });
 	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': byZoom((k) => 1.4 + 1.6 * k), 'circle-stroke-opacity': ['get', 'fade'], ...still } });
 	needArrow();
 	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
@@ -708,8 +752,8 @@ function addLayers() {
 		'text-optional': true,
 	}, paint: { 'text-color': ['get', 'color'], 'text-halo-color': bg, 'text-halo-width': 2, 'icon-opacity': ['get', 'fade'], 'text-opacity': ['get', 'fade'] } });
 	addModeImages(dark);
-	cancelAnimationFrame(lateLoop);
-	lateLoop = 0;
+	for (const el of rings.values()) el.remove();
+	rings.clear();
 	applyRemoteLayers();
 	applyLayerPrefs();
 	push();
@@ -930,7 +974,7 @@ let dodgeDrawn = 0;
 
 function drawStops() {
 	const m = metersPerPixel();
-	map.getSource('stops')?.setData(fc(snapped.map((s) => {
+	put('stops', fc(snapped.map((s) => {
 		const d = shifts.get(s.Id);
 		const at = d ? [s.Lon + d.x * m / (111320 * Math.cos(s.Lat * Math.PI / 180)), s.Lat - d.y * m / 110540] : [s.Lon, s.Lat];
 		return { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } };
@@ -995,6 +1039,20 @@ function dodgeStep(now) {
 	dodge();
 }
 
+const lastPut = new WeakMap();
+
+// A source whose data did not change is left alone: every update makes the map rebuild its tiles and labels.
+function put(id, value) {
+	const src = map.getSource(id);
+	if (!src) return;
+	const key = JSON.stringify(value);
+	if (lastPut.get(src) === key) return;
+	lastPut.set(src, key);
+	src.setData(value);
+}
+
+let linesPut = null;
+
 function push() {
 	syncMarker();
 	syncLate();
@@ -1003,12 +1061,17 @@ function push() {
 	snapped = snapStops(data.stops);
 	drawStops();
 	dodge();
-	map.getSource('route').setData(routeFeatures(data.route));
-	map.getSource('lines')?.setData(data.lines.length && data.linesFc ? data.linesFc : fc([]));
-	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
-	map.getSource('alerts')?.setData(fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
-	map.getSource('major')?.setData(fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
-	map.getSource('me').setData(data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
+	put('route', routeFeatures(data.route));
+	const lines = data.lines.length && data.linesFc ? data.linesFc : null;
+	const lineSrc = map.getSource('lines');
+	if (lineSrc && (linesPut?.src !== lineSrc || linesPut.value !== lines)) {
+		linesPut = { src: lineSrc, value: lines };
+		lineSrc.setData(lines ?? fc([]));
+	}
+	put('route-stops', fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
+	put('alerts', fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
+	put('major', fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
+	put('me', data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
 
 export function initMap(el, { center, zoom = 13, styles }) {
@@ -1019,7 +1082,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			await loadLib();
 			if (!lib.supported?.({ failIfMajorPerformanceCaveat: false }) && lib.supported) throw new Error('webgl');
 			currentStyle = styleUrl();
-			map = new lib.Map({ container: el, style: currentStyle, center: [center.Lon, center.Lat], zoom, attributionControl: { compact: true }, pitchWithRotate: true, dragRotate: false, maxPitch: 60, fadeDuration: 0, renderWorldCopies: false });
+			map = new lib.Map({ container: el, style: currentStyle, center: [center.Lon, center.Lat], zoom, attributionControl: { compact: true }, pitchWithRotate: true, dragRotate: false, maxPitch: 60, fadeDuration: 120, renderWorldCopies: false, maxTileCacheSize: 24, maxTileCacheZoomLevels: 2, pixelRatio: Math.min(window.devicePixelRatio || 1, 2) });
 			applyRotate();
 			el.append(controls());
 			map.on('style.load', () => {
@@ -1047,7 +1110,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			let moveTimer = 0;
 			let userMove = false;
 			let lastInput = 0;
-			for (const ev of ['pointerdown', 'wheel', 'touchstart', 'keydown']) map.getCanvasContainer().addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true });
+			for (const ev of ['pointerdown', 'wheel', 'touchstart', 'keydown']) map.getCanvasContainer().addEventListener(ev, () => { lastInput = Date.now(); touchedAt = lastInput; }, { passive: true });
 			map.on('movestart', (e) => {
 				userMove = !!e.originalEvent || Date.now() - lastInput < 1500;
 			});
@@ -1061,10 +1124,28 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				clearTimeout(moveTimer);
 				moveTimer = setTimeout(() => handlers.move?.(bounds(), map.getZoom()), 250);
 			});
+			map.on('render', syncLate);
+			// Moving vehicles alone never need more than 60 frames a second, whatever the screen can do.
+			const repaint = map.triggerRepaint.bind(map);
+			let painted = 0;
+			let queued = 0;
+			map.on('render', () => { painted = performance.now(); });
+			map.triggerRepaint = () => {
+				const left = painted + (frameMs > 26 ? 40 : 14) - performance.now();
+				if (left <= 0 || map.isMoving()) return repaint();
+				queued ||= setTimeout(() => {
+					queued = 0;
+					repaint();
+				}, left);
+			};
 			map.on('click', (e) => {
 				const r = touch() ? 14 : 8;
 				const box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
 				if (!handlers.point) {
+					if (handlers.routeStop && map.getLayer('route-stops') && !map.queryRenderedFeatures(box, { layers: ['vehicles', 'vehicle-dots'].filter((l) => map.getLayer(l)) }).length) {
+						const hit = map.queryRenderedFeatures(box, { layers: ['route-stops', 'route-stop-labels'] })[0];
+						if (hit) return handlers.routeStop(hit.properties.id);
+					}
 					const layers = ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major'].filter((l) => map.getLayer(l));
 					if (handlers.empty && !map.queryRenderedFeatures(box, { layers }).length) handlers.empty();
 					return;
@@ -1111,7 +1192,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			map.on('click', 'stops', (e) => !handlers.point && (map.getZoom() >= 14 || !under(e, 'major')) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
 			map.on('click', 'alerts', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
 			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && !(map.getZoom() >= 14 && under(e, 'stops')) && handlers.stop?.(e.features[0].properties.id));
-			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'major', 'alerts']) {
+			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', 'alerts']) {
 				map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 			}
@@ -1156,12 +1237,11 @@ export function on(kind, fn) {
 	handlers[kind] = fn;
 }
 
-export function setPadding(p, smooth = false) {
+export function setPadding(p) {
 	if (!map) return;
 	const old = map.getPadding();
 	if (Object.keys(p).every((k) => p[k] === old[k])) return;
-	if (smooth && !map.isMoving() && !reducedMotion()) map.easeTo({ padding: p, duration: 200 });
-	else map.setPadding(p);
+	map.setPadding(p);
 }
 
 function ctlButton(name, label, onClick) {
@@ -1271,6 +1351,36 @@ export function flyTo(lat, lon, z) {
 export function focus(lat, lon, z) {
 	if (!map || !Number.isFinite(lat) || !Number.isFinite(lon) || (lat === 0 && lon === 0)) return;
 	flyTo(lat, lon, Math.max(map.getZoom(), z));
+}
+
+let touchedAt = 0;
+
+export function movedSince(at) {
+	return touchedAt > at;
+}
+
+export function getCamera() {
+	if (!map) return null;
+	const c = map.getCenter();
+	return { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch() };
+}
+
+export function restoreCamera(c) {
+	if (map && c) map.easeTo({ ...c, duration: reducedMotion() ? 0 : 500 });
+}
+
+// Keeps (lat, lon) in the middle of the visible map and zooms so that the given points fit around it.
+export function frame(lat, lon, points = [], min = 15, max = 17) {
+	if (!map || !located({ Lat: lat, Lon: lon })) return;
+	const { W, H } = viewSize();
+	const y = (la) => Math.log(Math.tan(Math.PI / 4 + (la * Math.PI) / 360)) / (2 * Math.PI);
+	let zoom = max;
+	for (const [la, lo] of points.filter(realPoint)) {
+		const dx = Math.abs(lo - lon) / 360, dy = Math.abs(y(la) - y(lat));
+		if (dx > 0) zoom = Math.min(zoom, Math.log2(Math.max(40, W / 2 - 50) / (dx * 512)));
+		if (dy > 0) zoom = Math.min(zoom, Math.log2(Math.max(40, H / 2 - 50) / (dy * 512)));
+	}
+	map.easeTo({ center: [lon, lat], zoom: Math.max(min, zoom), duration: reducedMotion() ? 0 : 600 });
 }
 
 export function fit(points, maxZoom = 15) {
@@ -1507,8 +1617,14 @@ export function setVehicles(list) {
 	}
 	data.vehicles = next;
 	push();
+	let drawn = 0;
 	const step = (now) => {
 		const k = Math.min(1, (now - start) / 1200);
+		if (k < 1 && now - drawn < 15) {
+			anim = requestAnimationFrame(step);
+			return;
+		}
+		drawn = now;
 		const e = 1 - (1 - k) ** 3;
 		for (const v of next) {
 			const f = from.get(v.Key);

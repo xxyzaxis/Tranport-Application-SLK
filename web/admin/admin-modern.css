@@ -1,5 +1,5 @@
 :root{--page:#fff;--card:#fff;--ink:#171b24;--ink2:#687080;--line:#e5e7eb;--acc:#1769e8;--fill:#f0f2f5;--good:#16834a;--bad:#c83245;--warn:#b86b08;--shadow-pop:0 4px 16px rgba(16,24,40,.12)}
-@media (prefers-color-scheme:dark){:root{--page:#14171c;--card:#14171c;--ink:#f2f4f7;--ink2:#a5adba;--line:#303741;--acc:#4a9bff;--fill:#232932;--good:#3ccf7a;--bad:#ff5b6e;--warn:#ffb340;--shadow-pop:0 6px 20px rgba(0,0,0,.5)}}
+@media (prefers-color-scheme:dark){:root{--page:#000;--card:#000;--ink:#f5f5f5;--ink2:#a8a8a8;--line:#262626;--acc:#4a9bff;--fill:#1c1c1c;--good:#3ccf7a;--bad:#ff5b6e;--warn:#ffb340;--shadow-pop:0 6px 20px rgba(0,0,0,.5)}}
 :host{--page:var(--bg);--card:var(--bg);--fill:var(--bg2)}
 :root,:host{--t2:200ms;--ease:cubic-bezier(.2,0,0,1)}
 body,:host{font:14px/1.45 Geist,-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Roboto,Arial,sans-serif;font-variant-numeric:tabular-nums}

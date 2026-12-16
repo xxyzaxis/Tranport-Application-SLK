@@ -179,7 +179,7 @@ export function mount(el, args, ctx) {
 			case 'theme':
 				return themeSwitch(v ?? 'system', (x) => set(x));
 			case 'accent':
-				return h('div', { class: 'accents', role: 'radiogroup', 'aria-label': t('Accent') }, ['blue', 'green', 'orange', 'red', 'pink', 'purple', 'teal'].map((a) => h('button', { type: 'button', role: 'radio', class: `acc-dot a-${a}`, 'aria-checked': (v ?? 'blue') === a ? 'true' : 'false', 'aria-label': t(`Accent_${a}`), title: t(`Accent_${a}`), onclick: () => set(a) })));
+				return h('div', { class: 'accents', role: 'radiogroup', 'aria-label': t('Accent') }, ['blue', 'sky', 'teal', 'green', 'lime', 'amber', 'orange', 'brown', 'red', 'pink', 'purple', 'indigo', 'graphite'].map((a) => h('button', { type: 'button', role: 'radio', class: `acc-dot a-${a}`, 'aria-checked': (v ?? 'blue') === a ? 'true' : 'false', 'aria-label': t(`Accent_${a}`), title: t(`Accent_${a}`), onclick: () => set(a) })));
 			case 'range': {
 				const out = h('span', { class: 't2 rv' }, it.Unit ? it.Unit(v) : String(v));
 				const input = h('input', { type: 'range', min: String(it.Min), max: String(it.Max), step: String(it.Step), value: String(v), 'aria-label': t(it.Label), oninput: (e) => { out.textContent = it.Unit ? it.Unit(+e.target.value) : e.target.value; }, onchange: (e) => set(Number(e.target.value)) });

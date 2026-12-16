@@ -299,7 +299,7 @@ function buildShell() {
 		links.set(p.id, b);
 		return b;
 	}));
-	side.append(h('div', { class: 'brand' }, h('img', { src: '/icons/icon.svg', alt: '' }), h('b', null, 'Spoje admin')), now, nav, h('div', { class: 'who' }, h('span', null, key ? 'Signed in with the admin key' : stats.Me.Email), key ? h('button', { class: 'link', type: 'button', onclick: () => {
+	side.append(h('div', { class: 'brand' }, h('img', { src: '/icons/icon.svg?v=4', alt: '' }), h('b', null, 'Spoje admin')), now, nav, h('div', { class: 'who' }, h('span', null, key ? 'Signed in with the admin key' : stats.Me.Email), key ? h('button', { class: 'link', type: 'button', onclick: () => {
 		localStorage.removeItem(KEY);
 		key = '';
 		login();
