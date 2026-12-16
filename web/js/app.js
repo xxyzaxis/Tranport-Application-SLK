@@ -46,6 +46,7 @@ const loaders = {
 let current = null;
 let currentTab = sessionStorage.getItem('sp.tab') || (pref('StartMode') === 'last' && localStorage.getItem('sp.lastTab')) || store.Get('settings').StartTab || 'city';
 let depth = 0;
+let reach = 0;
 let mountId = 0;
 // How the next screen change animates: 'fwd' (opened something), 'back', 'tab', 'fade' or 'none'.
 let navDir = 'none';
@@ -134,20 +135,20 @@ function renderTabs() {
 export function go(hash, { root = false, replace = false } = {}) {
 	const target = '#' + hash.replace(/^#/, '');
 	if (root) depth = 0;
-	else if (!replace) depth++;
+	else if (!replace && location.hash !== target) depth++;
+	if (!replace) reach = depth;
 	if (location.hash === target) {
 		navDir = 'none';
 		return route();
 	}
 	navDir = root ? 'tab' : replace ? 'fade' : 'fwd';
-	if (replace || root) history.replaceState(null, '', target);
-	else history.pushState(null, '', target);
+	if (replace || root) history.replaceState({ I: depth }, '', target);
+	else history.pushState({ I: depth }, '', target);
 	route();
 }
 
 export function back() {
 	if (depth > 0) {
-		depth--;
 		history.back();
 	} else {
 		go(currentTab, { root: true });
@@ -161,6 +162,7 @@ function parse() {
 }
 
 async function route() {
+	dispatchEvent(new CustomEvent('depth', { detail: { Back: depth > 0, Forward: depth < reach } }));
 	dispatchEvent(new CustomEvent('navigated'));
 	const { Name, Args } = parse();
 	if (tabs.some((tb) => tb.Id === Name)) {
@@ -233,6 +235,7 @@ async function boot() {
 	if (modern) document.getElementById('dock').prepend(h('button', { class: 'brand', type: 'button', 'aria-label': `Spoje · ${t('StartScreen')}`, title: t('StartScreen'), onclick: openStart }, logo(), h('b', null, 'Spoje')));
 	initSheet();
 	renderTabs();
+	import('./ui/titlebar.js').then((m) => m.startTitleBar({ go, reload: () => location.reload() })).catch(() => {});
 	let catalog;
 	for (let attempt = 0; !catalog; attempt++) {
 		try {
@@ -290,8 +293,9 @@ async function boot() {
 	initMap(document.getElementById('map'), { center, zoom: cam?.Zoom ?? 13, styles: catalog.Map }).then(reapply);
 	import('./ui/map.js').then((m) => m.onCamera((c2) => localStorage.setItem('sp.camera', JSON.stringify({ Lat: c2.Lat, Lon: c2.Lon, Zoom: Math.round(c2.Zoom * 10) / 10 })))).catch(() => {});
 	window.addEventListener('popstate', () => {
-		if (depth > 0) depth--;
-		navDir = 'back';
+		const to = history.state?.I ?? Math.max(0, depth - 1);
+		navDir = to > depth ? 'fwd' : 'back';
+		depth = to;
 		route();
 	});
 	store.On('settings', (v) => {

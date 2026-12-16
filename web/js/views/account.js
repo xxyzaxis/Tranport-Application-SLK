@@ -173,7 +173,7 @@ export function mountLink(el, args, ctx) {
 	const box = h('div');
 	patch(el, topBar({ title: t(kind === 'verify' ? 'A_Verify' : 'A_SetPw'), back: ctx.back }), box);
 	const done = () => ctx.go('sync', { replace: true });
-	history.replaceState(null, '', '#sync/');
+	history.replaceState(history.state, '', '#sync/');
 	if (kind === 'verify') {
 		acc.verify(ticket).then(() => {
 			toast(t('A_Verified'));

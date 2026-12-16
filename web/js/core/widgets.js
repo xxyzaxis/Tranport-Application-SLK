@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { THEMES, paletteOf } from './design.js';
 import { store } from './store.js';
 import { t } from './i18n.js';
 import { nowSec, hm, duration, dist } from './format.js';
@@ -38,7 +39,7 @@ export function widgetName(type) {
 
 export function widgetDefaults() {
 	const d = store.Get('settings').Widget ?? {};
-	return { Style: d.Style ?? 'standard', Theme: d.Theme ?? 'auto', Opacity: d.Opacity ?? 100, Time: d.Time ?? 'both', MaxRows: d.MaxRows ?? 0, ShowInfo: d.ShowInfo !== false, ShowDelay: d.ShowDelay !== false };
+	return { Style: d.Style ?? 'standard', Theme: d.Theme ?? 'app', Opacity: d.Opacity ?? 100, Time: d.Time ?? 'both', MaxRows: d.MaxRows ?? 0, ShowInfo: d.ShowInfo !== false, ShowDelay: d.ShowDelay !== false };
 }
 
 export function dayKey(offset = 0) {
@@ -173,6 +174,13 @@ function notesFor(lines, alerts) {
 	return alerts.filter((a) => a.Kind === 'alert' && (a.Lines ?? []).some((l) => lines.has(String(l)))).slice(0, 3).map((a) => ({ ...alertText(a), R: 'disruptions' }));
 }
 
+// Widgets get ready colors. Following the system they get a light and a dark set and choose by themselves.
+function lookOf(theme, s) {
+	const want = theme === 'app' ? s.Theme || 'system' : theme;
+	const pair = !THEMES.some((x) => x.Id === want);
+	return { Light: paletteOf(pair ? 'light' : want, s.Accent), Dark: paletteOf(pair ? 'dark' : want, s.Accent) };
+}
+
 const last = new Map();
 // How often the app rebuilds each widget's data (s). Widgets count down and fetch Žilina live times
 // on their own, so the app only needs to refresh the list now and then.
@@ -186,6 +194,10 @@ async function build(w, force) {
 	const cfg = { ...widgetDefaults(), ...(w.Config || {}), Type: type, Clock: s.Clock ?? '24' };
 	// The "Departure board" widget from the widget list starts in the board style.
 	if (w.Kind === 'board' && !w.Config?.Style) cfg.Style = 'board';
+	// Widgets made before they could follow the app's theme start following it.
+	if (w.Config && !w.Config.V && cfg.Theme === 'auto') cfg.Theme = 'app';
+	cfg.V = 2;
+	cfg.Look = lookOf(cfg.Theme, s);
 	const small = w.Kind === 'next';
 	const every = (EVERY[type] ?? 60) * ({ saver: 2.5, fast: 0.6 }[s.Widget?.Refresh] ?? 1);
 	if (!force && nowSec() - (last.get(w.Id) ?? 0) < every) return null;
@@ -322,6 +334,14 @@ export function startWidgets(go) {
 	if (!widgetsSupported()) return;
 	pending(go);
 	syncWidgets();
+	const colors = (v) => `${v.Theme}|${v.Accent}|${v.Widget?.Theme}`;
+	let shown = colors(store.Get('settings'));
+	store.On('settings', (v) => {
+		if (colors(v) === shown) return;
+		shown = colors(v);
+		last.clear();
+		setTimeout(() => syncWidgets(), 400);
+	});
 	setInterval(() => document.visibilityState === 'visible' && syncWidgets(), 60000);
 	addEventListener('visibilitychange', () => {
 		if (document.visibilityState === 'visible') pending(go);

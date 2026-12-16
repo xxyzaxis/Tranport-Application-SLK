@@ -14,6 +14,47 @@ const RETIRE_SW: &str = "self.addEventListener('install', () => self.skipWaiting
 
 const FIRST_RUN: &str = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Spoje</title><style>html,body{height:100%;margin:0;font:15px system-ui,sans-serif;background:#f4f5f7;color:#14161b}@media(prefers-color-scheme:dark){html,body{background:#000;color:#f2f2f5}}body{display:grid;place-items:center}main{display:grid;gap:14px;justify-items:center;width:220px}h1{margin:0;font-size:22px}.bar{width:100%;height:6px;border-radius:3px;background:rgba(127,127,127,.25);overflow:hidden}.bar i{display:block;height:100%;width:0;background:#1769e8;transition:width .2s}button{display:none;font:inherit;padding:8px 18px;border-radius:10px;border:0;background:#1769e8;color:#fff;cursor:pointer}</style></head><body><main><h1>Spoje</h1><div class="bar"><i id="f"></i></div><span id="p"></span><button id="r" type="button">&#x21bb;</button></main><script>const core=window.__TAURI__.core;async function go(){document.getElementById('r').style.display='none';const ch=new core.Channel();ch.onmessage=(m)=>{const p=m.Total?Math.round(m.Done/m.Total*100):0;document.getElementById('f').style.width=p+'%';document.getElementById('p').textContent=p+' %';};try{await core.invoke('update_web',{on:ch});location.reload();}catch(e){document.getElementById('p').textContent=String(e);document.getElementById('r').style.display='block';}}document.getElementById('r').onclick=go;go();</script></body></html>"#;
 
+#[cfg(windows)]
+static BAR_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// The page draws the title bar on Windows. Until it says so the system's own one is used, and it
+// comes back when a page never does, so the window can always be moved and closed.
+#[tauri::command]
+fn win_bar(window: tauri::WebviewWindow, action: String) -> bool {
+	#[cfg(windows)]
+	match action.as_str() {
+		"on" => {
+			BAR_READY.store(true, std::sync::atomic::Ordering::Relaxed);
+			if window.is_decorated().unwrap_or(false) {
+				let _ = window.set_decorations(false);
+			}
+			if let Ok(dir) = window.app_handle().path().app_data_dir() {
+				let _ = std::fs::write(dir.join("titlebar"), "1");
+			}
+		}
+		"drag" => {
+			let _ = window.start_dragging();
+		}
+		"min" => {
+			let _ = window.minimize();
+		}
+		"max" => {
+			let _ = if window.is_maximized().unwrap_or(false) { window.unmaximize() } else { window.maximize() };
+		}
+		"close" => {
+			let _ = window.close();
+		}
+		_ => {}
+	}
+	#[cfg(windows)]
+	return window.is_maximized().unwrap_or(false);
+	#[cfg(not(windows))]
+	{
+		let _ = (window, action);
+		false
+	}
+}
+
 #[tauri::command]
 fn app_icon(window: tauri::WebviewWindow, png: Vec<u8>, save: bool) -> Result<(), String> {
 	#[cfg(desktop)]
@@ -150,7 +191,7 @@ pub fn run() {
 	}
 	tauri::Builder::default()
 		.plugin(tauri_plugin_opener::init())
-		.invoke_handler(tauri::generate_handler![update::update_check, update::update_web, update::update_activate, update::update_engine, update::update_restart, widgets::widget_list, widgets::widget_save, widgets::widget_pending, widgets::widget_refresh, app_icon])
+		.invoke_handler(tauri::generate_handler![update::update_check, update::update_web, update::update_activate, update::update_engine, update::update_restart, widgets::widget_list, widgets::widget_save, widgets::widget_pending, widgets::widget_refresh, app_icon, win_bar])
 		.register_asynchronous_uri_scheme_protocol("spoje", move |_ctx, request, responder| {
 			tauri::async_runtime::spawn(async move {
 				responder.respond(handle(request).await);
@@ -172,7 +213,21 @@ pub fn run() {
 				Some(img) => builder.icon(img)?,
 				None => builder,
 			};
+			#[cfg(windows)]
+			let own_bar = data_dir.join("titlebar").exists();
+			#[cfg(windows)]
+			let builder = builder.decorations(!own_bar).shadow(true).initialization_script("window.__SPOJE_BAR__ = true;");
 			let _window = builder.build()?;
+			#[cfg(windows)]
+			if own_bar {
+				let w = _window.clone();
+				std::thread::spawn(move || {
+					std::thread::sleep(std::time::Duration::from_secs(15));
+					if !BAR_READY.load(std::sync::atomic::Ordering::Relaxed) {
+						let _ = w.set_decorations(true);
+					}
+				});
+			}
 			#[cfg(desktop)]
 			fit_to_screen(&_window);
 			Ok(())

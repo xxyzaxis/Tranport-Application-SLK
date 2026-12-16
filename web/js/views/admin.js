@@ -12,7 +12,7 @@ export function mount(el, args) {
 	let stop = null;
 	let left = false;
 	import('/admin/admin.js').then((m) => {
-		if (!left) stop = m.openAdmin(root, pane, { page: args[0], onPage: (id) => history.replaceState(null, '', `#admin/${id}`) });
+		if (!left) stop = m.openAdmin(root, pane, { page: args[0], onPage: (id) => history.replaceState(history.state, '', `#admin/${id}`) });
 	}).catch(() => patch(root, h('p', null, t('E_network'))));
 	return () => {
 		left = true;

@@ -1,9 +1,12 @@
 import { cfg } from '../core/remote.js';
+import { THEMES } from '../core/design.js';
 import { store } from '../core/store.js';
 import { t, LANGUAGES } from '../core/i18n.js';
 import { enabled } from '../core/catalog.js';
 import { pref, setPref } from '../core/prefs.js';
 import { MAP_STYLES } from '../ui/map.js';
+
+export const widgetThemes = () => [['app', t('WidgetAsApp')], ['auto', t('System')], ...THEMES.map((x) => [x.Id, t(x.Label)])];
 
 export const CATEGORIES = [
 	{ Id: 'general', Icon: 'sliders', Label: 'S_General', Sub: 'S_General_Sub' },
@@ -53,6 +56,7 @@ export const ITEMS = [
 	{ Id: 'StopSize', Cat: 'map', Label: 'S_StopSize', Kind: 'seg', Path: 'Map.StopSize', Options: opts(['normal', 'TextNormal'], ['large', 'TextLarge']), Adv: true },
 	{ Id: 'FavStars', Cat: 'map', Label: 'S_FavStars', Desc: 'S_FavStarsDesc', Kind: 'toggle', Path: 'Map.FavStars', Adv: true },
 	{ Id: 'Platforms', Cat: 'map', Label: 'S_Platforms', Desc: 'S_PlatformsDesc', Kind: 'toggle', Path: 'Map.Platforms', Adv: true },
+	{ Id: 'Follow', Cat: 'map', Label: 'FollowBus', Desc: 'S_FollowDesc', Group: 'G_Vehicles', Kind: 'toggle', Path: 'Map.Follow' },
 	{ Id: 'Routes', Cat: 'map', Label: 'S_Routes', Desc: 'S_RoutesDesc', Kind: 'toggle', Path: 'Map.Routes', Adv: true },
 
 	{ Id: 'Refresh', Cat: 'transport', Label: 'Refresh', Group: 'G_Live', Desc: 'S_RefreshDesc', Kind: 'seg', Path: 'Refresh', Options: opts(['saver', 'RefreshSaver'], ['auto', 'RefreshAuto'], ['fast', 'RefreshFast']), Quick: true },
@@ -89,7 +93,7 @@ export const ITEMS = [
 
 	{ Id: 'WidgetList', Cat: 'widgets', Label: 'S_WidgetList', Kind: 'custom', Render: 'widgets' },
 	{ Id: 'WStyle', Cat: 'widgets', Label: 'WidgetStyle', Group: 'S_WDefaults', Kind: 'select', Path: 'Widget.Style', Options: opts(['standard', 'WStyle_standard'], ['board', 'WStyle_board'], ['bold', 'WStyle_bold'], ['compact', 'WStyle_compact']) },
-	{ Id: 'WTheme', Cat: 'widgets', Label: 'Theme', Group: 'S_WDefaults', Kind: 'seg', Path: 'Widget.Theme', Options: opts(['auto', 'System'], ['light', 'Light'], ['dark', 'Dark']) },
+	{ Id: 'WTheme', Cat: 'widgets', Label: 'Theme', Group: 'S_WDefaults', Kind: 'select', Path: 'Widget.Theme', Options: () => widgetThemes() },
 	{ Id: 'WOpacity', Cat: 'widgets', Label: 'WidgetOpacity', Group: 'S_WDefaults', Kind: 'range', Path: 'Widget.Opacity', Min: 20, Max: 100, Step: 5, Unit: (v) => `${v} %` },
 	{ Id: 'WTime', Cat: 'widgets', Label: 'WidgetTime', Group: 'S_WDefaults', Kind: 'select', Path: 'Widget.Time', Options: opts(['both', 'WidgetTimeBoth'], ['clock', 'WidgetTimeClock'], ['countdown', 'WidgetTimeCountdown']) },
 	{ Id: 'WRows', Cat: 'widgets', Label: 'S_WRows', Group: 'S_WDefaults', Kind: 'select', Path: 'Widget.MaxRows', Num: true, Options: () => [[0, t('S_Auto')], ...[3, 5, 8, 10].map((n) => [n, String(n)])] },

@@ -66,8 +66,20 @@ function vehicleImage(id) {
 		tg.fillRect(0, 0, 72, 72);
 		g.drawImage(tint, 0, 0);
 	}
-	return g.getImageData(0, 0, 72, 72);
+	// Drawn large and reduced once, smoothly, to about the size it is shown at: the map itself would
+	// shrink it by skipping pixels, which leaves rough edges.
+	const size = vehiclePx();
+	if (size >= 72) return g.getImageData(0, 0, 72, 72);
+	const out = document.createElement('canvas');
+	out.width = out.height = size;
+	const og = out.getContext('2d');
+	og.imageSmoothingQuality = 'high';
+	og.drawImage(c, 0, 0, size, size);
+	return og.getImageData(0, 0, size, size);
 }
+
+const density = () => Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+const vehiclePx = () => Math.min(72, Math.round(28 * density()));
 
 function arrowImage(k = 1) {
 	const size = Math.ceil(50 + 18 * (k - 1) + 6) * 2;
@@ -84,7 +96,53 @@ function arrowImage(k = 1) {
 	g.closePath();
 	g.fillStyle = '#000';
 	g.fill();
-	return g.getImageData(0, 0, size, size);
+	return distanceField(g.getImageData(0, 0, size, size));
+}
+
+// MapLibre draws the outline of a recolored icon from the distance to its edge, so the image has to
+// hold that distance (three quarters at the edge, over 8 px), not just the shape.
+function distanceField(img) {
+	const { width: w, height: h, data: px } = img;
+	const far = 1e9;
+	const outer = new Float64Array(w * h), inner = new Float64Array(w * h);
+	for (let i = 0; i < w * h; i++) {
+		const a = px[i * 4 + 3] / 255;
+		outer[i] = a === 1 ? 0 : a === 0 ? far : Math.max(0, .5 - a) ** 2;
+		inner[i] = a === 1 ? far : a === 0 ? 0 : Math.max(0, a - .5) ** 2;
+	}
+	const n = Math.max(w, h);
+	const f = new Float64Array(n), v = new Uint16Array(n), z = new Float64Array(n + 1);
+	const line = (grid, start, step, len) => {
+		v[0] = 0;
+		z[0] = -far;
+		z[1] = far;
+		f[0] = grid[start];
+		for (let q = 1, k = 0; q < len; q++) {
+			f[q] = grid[start + q * step];
+			let at;
+			do {
+				const p = v[k];
+				at = (f[q] - f[p] + q * q - p * p) / (q - p) / 2;
+			} while (at <= z[k] && --k > -1);
+			k++;
+			v[k] = q;
+			z[k] = at;
+			z[k + 1] = far;
+		}
+		for (let q = 0, k = 0; q < len; q++) {
+			while (z[k + 1] < q) k++;
+			grid[start + q * step] = f[v[k]] + (q - v[k]) ** 2;
+		}
+	};
+	for (const grid of [outer, inner]) {
+		for (let x = 0; x < w; x++) line(grid, x, w, h);
+		for (let y = 0; y < h; y++) line(grid, y * w, 1, w);
+	}
+	for (let i = 0; i < w * h; i++) {
+		const d = Math.sqrt(outer[i]) - Math.sqrt(inner[i]);
+		px[i * 4 + 3] = Math.max(0, Math.min(255, Math.round(255 - 255 * (d / 8 + .25))));
+	}
+	return img;
 }
 
 const PALETTE = { bus: '#0a84ff', trolleybus: '#00a99d', tram: '#e5332a', train: '#ff8a00', metro: '#af52de', ferry: '#30b0c7', cable: '#a2845e' };
@@ -143,17 +201,35 @@ const BUS = '<path fill-rule="evenodd" d="M10.3 5h3.4v1.1h1.5a1.8 1.8 0 0 1 1.8 
 
 // Main stations: a round red badge with a shaded side and a bus on a white disc.
 function stationSign(w) {
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${w * 2}" viewBox="0 0 24 24"><defs><clipPath id="c"><circle cx="12" cy="12" r="10.6"/></clipPath></defs><circle cx="12" cy="12" r="10.6" fill="#f5484b"/><path clip-path="url(#c)" d="M3 22C13 22 21 15 23 4V24H3Z" fill="#cf2a30"/><circle cx="12" cy="12" r="10.9" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="12" cy="12" r="8" fill="#fff"/><g fill="#a4161a" transform="translate(12 12) scale(.94) translate(-12 -11.4)">${BUS}</g></svg>`, w * 2);
+	const px = Math.round(w * density());
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24"><defs><clipPath id="c"><circle cx="12" cy="12" r="10.6"/></clipPath></defs><circle cx="12" cy="12" r="10.6" fill="#f5484b"/><path clip-path="url(#c)" d="M3 22C13 22 21 15 23 4V24H3Z" fill="#cf2a30"/><circle cx="12" cy="12" r="10.9" fill="none" stroke="#fff" stroke-width="1.4"/><circle cx="12" cy="12" r="8" fill="#fff"/><g fill="#a4161a" transform="translate(12 12) scale(.94) translate(-12 -11.4)">${BUS}</g></svg>`, px);
 }
 
 // Ordinary stops: a small bus stop sign on a pole, standing on the place.
 function poleSign(w, face, ink, edge) {
-	const h = Math.round(w * 4 / 3);
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${h * 2}" viewBox="0 0 24 32"><path d="M12 17v13.4M8.6 30.4h6.8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><rect x="1" y="1" width="22" height="18" rx="4.6" fill="#fff"/><path d="M12 17v13.2M8.8 30.2h6.4" stroke="${edge}" stroke-width="2.5" stroke-linecap="round"/><rect x="2.2" y="2.2" width="19.6" height="15.6" rx="3.4" fill="${face}" stroke="${edge}" stroke-width="1.6"/><g fill="${ink}" transform="translate(12 10.1) scale(.93) translate(-12 -11.6)">${BUS}</g></svg>`, w * 2, h * 2);
+	const px = Math.round(w * density());
+	const py = Math.round(px * 4 / 3);
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${py}" viewBox="0 0 24 32"><path d="M12 17v13.4M8.6 30.4h6.8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><rect x="1" y="1" width="22" height="18" rx="4.6" fill="#fff"/><path d="M12 17v13.2M8.8 30.2h6.4" stroke="${edge}" stroke-width="2.5" stroke-linecap="round"/><rect x="2.2" y="2.2" width="19.6" height="15.6" rx="3.4" fill="${face}" stroke="${edge}" stroke-width="1.6"/><g fill="${ink}" transform="translate(12 10.1) scale(.93) translate(-12 -11.6)">${BUS}</g></svg>`, px, py);
 }
 
 const RED = '#e5383b';
-const stopSign = (kind) => (kind === 'stop-sel' ? poleSign(31, '#1f1f1f', '#fff', '#000000') : kind === 'stop-main' ? poleSign(25, RED, '#fff', '#a4161a') : poleSign(21, '#ffffff', '#2d3138', '#2d3138'));
+const stopSign = (kind, k) => (kind === 'stop-sel' ? poleSign(37 * k, '#1f1f1f', '#fff', '#000000') : kind === 'stop-main' ? poleSign(26 * k, RED, '#fff', '#a4161a') : poleSign(22 * k, '#ffffff', '#2d3138', '#2d3138'));
+
+// Signs are drawn at the size they are shown and swapped at these zooms, never stretched.
+const STOP_STEPS = [[0, .88], [14.5, 1], [16, 1.15], [17.5, 1.35], [18.6, 1.6]];
+const MAJOR_STEPS = [[0, .5], [11, .6], [12.8, .78], [14, .92]];
+const bySteps = (steps, pick) => ['step', ['zoom'], pick(0), ...steps.slice(1).flatMap(([z], i) => [z, pick(i + 1)])];
+
+async function addSigns(dark) {
+	const put = async (id, made) => {
+		const img = await made;
+		if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: density() });
+	};
+	await Promise.all([
+		...STOP_STEPS.flatMap(([, k], i) => ['stop', 'stop-sel', 'stop-main'].map((id) => put(`${id}@${i}`, stopSign(id, k)))),
+		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, stationSign(35 * k)), put(`major-fav@${i}`, majorImage(true, dark, 32 * k))]),
+	]);
+}
 
 function stopImage(sel, dark) {
 	const acc = token('--acc', '#0a63d1');
@@ -243,16 +319,16 @@ function alertImage() {
 	});
 }
 
-function majorImage(fav, dark) {
-	if (modern && !fav) return stationSign(35);
+function majorImage(fav, dark, w = 0) {
 	const face = fav ? '#ffcc00' : dark ? '#0a84ff' : '#0a60d6';
 	const ink = fav ? '#1c1c1e' : '#fff';
 	const glyph = fav
 		? '<path d="M12 4.5l2.3 4.7 5.2.8-3.8 3.7.9 5.2L12 16.4l-4.6 2.5.9-5.2-3.8-3.7 5.2-.8z" fill="#1c1c1e"/>'
 		: `<g fill="none" stroke="${ink}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5h7M12 4.5v3"/><rect x="7" y="7.5" width="10" height="8" rx="2"/><path d="M9 18.5l1-3M15 18.5l-1-3M9 11.5h6"/></g>`;
-	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><rect x="1.5" y="1.5" width="21" height="21" rx="6.5" fill="${face}" stroke="${dark ? '#000' : '#fff'}" stroke-width="2"/>${glyph}</svg>`;
+	const px = w ? Math.round(w * density()) : 64;
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24"><rect x="1.5" y="1.5" width="21" height="21" rx="6.5" fill="${face}" stroke="${dark ? '#000' : '#fff'}" stroke-width="2"/>${glyph}</svg>`;
 	return new Promise((resolve) => {
-		const img = new Image(64, 64);
+		const img = new Image(px, px);
 		img.onload = () => resolve(img);
 		img.onerror = () => resolve(null);
 		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
@@ -261,13 +337,14 @@ function majorImage(fav, dark) {
 
 async function addModeImages(dark) {
 	await Promise.all([
-		...['stop', 'stop-sel', 'stop-main'].map((id) => (modern ? stopSign(id) : stopImage(id === 'stop-sel', dark)).then((img) => {
+		modern ? addSigns(dark) : null,
+		...(modern ? [] : ['stop', 'stop-sel']).map((id) => stopImage(id === 'stop-sel', dark).then((img) => {
 			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
 		})),
 		alertImage().then((img) => {
 			if (img && map && !map.hasImage('alert-pin')) map.addImage('alert-pin', img, { pixelRatio: 2 });
 		}),
-		...[true, false].map((fav) => majorImage(fav, dark).then((img) => {
+		...(modern ? [] : [true, false]).map((fav) => majorImage(fav, dark).then((img) => {
 			const id = fav ? 'major-fav' : 'major';
 			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
 		})),
@@ -338,6 +415,7 @@ export function reducedMotion() {
 
 function stopSize() {
 	const k = (prefs.StopSize === 'large' ? 1.35 : 1) * cfg('StopScale');
+	if (modern) return k;
 	return ['interpolate', ['linear'], ['zoom'], ...STOP_SCALE.flatMap(([z, s]) => [z, ['case', ['==', ['get', 'sel'], 1], s * 1.25 * k, s * k]])];
 }
 
@@ -357,7 +435,7 @@ function scaled(stops, key) {
 	return ['interpolate', ['linear'], ['zoom'], ...stops.flatMap(([z, v]) => [z, v * cfg(key)])];
 }
 
-const majorSize = () => scaled([[9, .45], [12.5, .6], [13.5, .85], [15, .95]], 'MajorScale');
+const majorSize = () => (modern ? cfg('MajorScale') : scaled([[9, .45], [12.5, .6], [13.5, .85], [15, .95]], 'MajorScale'));
 
 function applyRemoteLayers() {
 	LATE_CYCLE = cfg('RingCycle') * 1000;
@@ -659,7 +737,7 @@ function addLayers() {
 	const under = ['case', ['all', ['==', ['get', 'main'], 1], ['==', ['get', 'sel'], 0]], 0, 1];
 	const signFade = modern ? ['interpolate', ['linear'], ['zoom'], 14.4, under, 15.1, 1] : 1;
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
-		'icon-image': ['case', ['==', ['get', 'sel'], 1], 'stop-sel', ['==', ['get', 'main'], 1], 'stop-main', 'stop'],
+		'icon-image': modern ? bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], `stop-sel@${i}`, ['==', ['get', 'main'], 1], `stop-main@${i}`, `stop@${i}`]) : ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
 		'icon-anchor': modern ? 'bottom' : 'center',
 		'icon-size': stopSize(),
 		'icon-allow-overlap': true,
@@ -697,8 +775,8 @@ function addLayers() {
 	} });
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
 	map.addLayer({ id: 'major', type: 'symbol', source: 'major', maxzoom: 15.6, layout: {
-		'icon-image': ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.45, 12.5, 0.6, 13.5, 0.85, 15, 0.95],
+		'icon-image': modern ? bySteps(MAJOR_STEPS, (i) => ['case', ['==', ['get', 'fav'], 1], `major-fav@${i}`, `major@${i}`]) : ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
+		'icon-size': majorSize(),
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['-', 0, ['get', 'rank']],
 		'text-field': ['step', ['zoom'], ['case', ['==', ['get', 'fav'], 1], ['get', 'name'], ''], 11.5, ['get', 'name']],
@@ -856,9 +934,49 @@ function renderCard(card, c) {
 	card.append(meta);
 }
 
+// Following: the map stays locked on the selected vehicle until someone drags it away.
+let follow = 'off';
+let followButton = null;
+let settling = false;
+
+function drawFollow() {
+	if (!followButton) return;
+	followButton.parentNode.hidden = follow === 'off';
+	followButton.setAttribute('aria-pressed', follow === 'on' ? 'true' : 'false');
+}
+
+function holdVehicle() {
+	const v = data.selected;
+	if (follow !== 'on' || !v || settling || map.isZooming() || map.isRotating() || document.hidden) return;
+	const c = map.getCenter();
+	const px = metersPerPixel();
+	if (Math.abs(c.lat - v.Lat) * 110540 < px * .3 && Math.abs(c.lng - v.Lon) * 73000 < px * .3) return;
+	map.jumpTo({ center: [v.Lon, v.Lat] });
+}
+
+// 'on' locks the map, 'free' keeps the button that locks it again, 'off' ends following.
+export function setFollow(mode) {
+	follow = mode;
+	drawFollow();
+	const v = data.selected;
+	if (mode !== 'on' || !map || !v) return;
+	settling = true;
+	const done = () => {
+		settling = false;
+		holdVehicle();
+	};
+	map.once('moveend', done);
+	map.easeTo({ center: [v.Lon, v.Lat], zoom: Math.max(map.getZoom(), 15.8), duration: reducedMotion() ? 0 : 700 });
+}
+
+export function followMode() {
+	return follow;
+}
+
 function syncMarker() {
 	const v = data.selected;
 	if (!map || !lib) return;
+	holdVehicle();
 	if (!v) {
 		marker?.remove();
 		marker = null;
@@ -1105,7 +1223,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			map.on('styleimagemissing', (e) => {
 				if (!e.id?.startsWith('v|') || map.hasImage(e.id)) return;
 				const img = vehicleImage(e.id);
-				if (img) map.addImage(e.id, img, { pixelRatio: 2 });
+				if (img) map.addImage(e.id, img, { pixelRatio: img.width / 36 });
 			});
 			loadGlyphs().then(() => push());
 			map.on('error', (e) => {
@@ -1207,7 +1325,11 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			}
 			map.on('touchend', () => hideTip(900));
 			map.on('touchcancel', () => hideTip(0));
-			map.on('dragstart', () => hideTip(0));
+			map.on('dragstart', (e) => {
+				hideTip(0);
+				if (follow === 'on' && e.originalEvent) setFollow('free');
+			});
+			map.on('zoomend', holdVehicle);
 			await new Promise((r) => map.once('load', r));
 			return map;
 		} catch (e) {
@@ -1320,7 +1442,12 @@ function controls() {
 	map.on('pitchend', () => tilt.setAttribute('aria-pressed', map.getPitch() >= 5 ? 'true' : 'false'));
 	const layers = ctlButton('layers', t('MapStyle'), () => openStyleMenu(layers));
 	tools.append(ctlButton('locate', t('MyLocation'), () => dispatchEvent(new CustomEvent('maplocate'))), tilt, layers);
-	wrap.append(zoom, tools);
+	const hold = document.createElement('div');
+	hold.className = 'grp';
+	followButton = ctlButton('live', t('FollowBus'), () => setFollow(follow === 'on' ? 'free' : 'on'));
+	hold.append(followButton);
+	wrap.append(zoom, tools, hold);
+	drawFollow();
 	return wrap;
 }
 

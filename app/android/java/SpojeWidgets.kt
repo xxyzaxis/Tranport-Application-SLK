@@ -58,7 +58,7 @@ object SpojeWidgets {
 
 	private fun styleOf(config: JSONObject?, kind: String): String = config?.optString("Style")?.ifEmpty { null } ?: if (kind == "board") "board" else "standard"
 
-	private class Palette(val bg: Int, val ink: Int, val ink2: Int, val line: Int)
+	private class Palette(val bg: Int, val ink: Int, val ink2: Int, val line: Int, val sep: Int, val ok: Int, val bad: Int)
 
 	private class Item(
 		val line: String,
@@ -342,19 +342,32 @@ object SpojeWidgets {
 	}
 
 	private fun palette(c: Context, config: JSONObject?, style: String = "standard"): Palette {
-		val opacity0 = (config?.optInt("Opacity", 100) ?: 100).coerceIn(0, 100)
-		// The departure board is always dark with amber text, like the boards at stations.
-		if (style == "board") return Palette(Color.argb((opacity0 * 255) / 100, 12, 12, 12), Color.rgb(255, 176, 0), Color.rgb(196, 132, 0), Color.rgb(255, 176, 0))
-		val mode = config?.optString("Theme", "auto") ?: "auto"
-		val night = when (mode) {
-			"dark" -> true
-			"light" -> false
-			else -> (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-		}
 		val opacity = (config?.optInt("Opacity", 100) ?: 100).coerceIn(0, 100)
 		val alpha = (opacity * 255) / 100
-		return if (night) Palette(Color.argb(alpha, 28, 29, 34), Color.rgb(242, 242, 245), Color.rgb(160, 163, 173), Color.rgb(74, 155, 255))
-		else Palette(Color.argb(alpha, 255, 255, 255), Color.rgb(20, 22, 27), Color.rgb(91, 96, 107), Color.rgb(10, 99, 209))
+		// The departure board is always dark with amber text, like the boards at stations.
+		if (style == "board") {
+			val amber = Color.rgb(255, 176, 0)
+			return Palette(Color.argb(alpha, 12, 12, 12), amber, Color.rgb(196, 132, 0), amber, Color.rgb(58, 46, 16), Color.rgb(60, 207, 122), Color.rgb(255, 90, 60))
+		}
+		val system = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+		val night = when (config?.optString("Theme", "auto")) {
+			"dark" -> true
+			"light" -> false
+			else -> system
+		}
+		// The app sends the colors of its theme; without them the widget uses the app's own light or dark colors.
+		val look = config?.optJSONObject("Look")?.optJSONObject(if (night) "Dark" else "Light")
+		fun of(key: String, dark: String, light: String) = color(look?.optString(key), Color.parseColor(if (night) dark else light))
+		val bg = of("Bg", "#000000", "#FFFFFF")
+		return Palette(
+			Color.argb(alpha, Color.red(bg), Color.green(bg), Color.blue(bg)),
+			of("Ink", "#F5F5F5", "#171B24"),
+			of("Ink2", "#A8A8A8", "#687080"),
+			of("Acc", "#4A9BFF", "#1769E8"),
+			of("Line", "#262626", "#E5E7EB"),
+			of("Ok", "#3CCF7A", "#127040"),
+			of("Bad", "#FF6B7C", "#C83245"),
+		)
 	}
 
 	private fun color(s: String?, fallback: Int): Int = try {
@@ -450,13 +463,13 @@ object SpojeWidgets {
 	}
 
 	private fun statusColor(it: Item, p: Palette): Int = when {
-		it.cancelled || it.warn -> Color.rgb(200, 36, 58)
-		it.live && it.delay >= 3 -> Color.rgb(200, 36, 58)
-		it.live -> Color.rgb(22, 163, 74)
+		it.cancelled || it.warn -> p.bad
+		it.live && it.delay >= 3 -> p.bad
+		it.live -> p.ok
 		else -> p.ink2
 	}
 
-	private fun row(c: Context, it: Item, p: Palette, fmt: SimpleDateFormat, mode: String, now: Long, compact: Boolean, showInfo: Boolean, showDelay: Boolean, style: String = "standard"): RemoteViews {
+	private fun row(c: Context, it: Item, p: Palette, fmt: SimpleDateFormat, mode: String, now: Long, compact: Boolean, showInfo: Boolean, showDelay: Boolean, style: String = "standard", first: Boolean = false): RemoteViews {
 		val board = style == "board"
 		val r = RemoteViews(c.packageName, rowLayout(style))
 		r.setTextViewText(R.id.badge, it.line)
@@ -472,14 +485,17 @@ object SpojeWidgets {
 		r.setTextColor(R.id.info, statusColor(it, p))
 		r.setViewVisibility(R.id.info, if (info.isEmpty()) View.GONE else View.VISIBLE)
 		r.setViewVisibility(R.id.dot, if (it.live && !it.cancelled) View.VISIBLE else View.GONE)
+		r.setInt(R.id.dot, "setColorFilter", p.ok)
+		r.setInt(R.id.sep, "setColorFilter", p.sep)
+		r.setViewVisibility(R.id.sep, if (first) View.INVISIBLE else View.VISIBLE)
 		r.setTextViewText(R.id.clock, fmt.format(Date(it.time * 1000)))
 		r.setTextColor(R.id.clock, if (it.cancelled) p.ink2 else p.ink)
 		r.setTextViewText(R.id.cd, if (it.cancelled) "—" else countdown(c, it.time, now))
 		r.setTextColor(R.id.cd, when {
 			it.cancelled -> p.ink2
-			board -> if (it.live && it.delay >= 3) Color.rgb(255, 90, 60) else p.ink
-			style == "bold" -> if (it.live && it.delay >= 3) Color.rgb(200, 36, 58) else if (it.live) Color.rgb(22, 163, 74) else p.ink
-			it.live -> Color.rgb(22, 163, 74)
+			board -> if (it.live && it.delay >= 3) p.bad else p.ink
+			style == "bold" -> if (it.live && it.delay >= 3) p.bad else if (it.live) p.ok else p.ink
+			it.live -> p.ok
 			else -> p.ink2
 		})
 		r.setViewVisibility(R.id.clock, if (mode == "countdown") View.GONE else View.VISIBLE)
@@ -529,6 +545,7 @@ object SpojeWidgets {
 			v.setInt(R.id.bg, "setColorFilter", p.bg or -0x1000000)
 			v.setInt(R.id.bg, "setImageAlpha", Color.alpha(p.bg))
 			v.setInt(R.id.edit, "setColorFilter", p.ink2)
+			v.setInt(R.id.logo, "setColorFilter", p.line)
 			v.setOnClickPendingIntent(R.id.edit, edit(c, id))
 			val (arr, groupTitle) = firstItems(data)
 			val list = items(arr, fresh, now, skew, p.line)
@@ -553,15 +570,16 @@ object SpojeWidgets {
 				v.setTextViewText(R.id.head, if (it.fav) "★ ${it.head}" else it.head)
 				v.setTextColor(R.id.head, p.ink)
 				v.setTextViewText(R.id.cd, if (it.cancelled) "—" else countdown(c, it.time, now))
-				v.setTextColor(R.id.cd, if (it.cancelled || (it.live && it.delay >= 3)) Color.rgb(200, 36, 58) else if (it.live) Color.rgb(22, 163, 74) else p.ink)
+				v.setTextColor(R.id.cd, if (it.cancelled || (it.live && it.delay >= 3)) p.bad else if (it.live) p.ok else p.ink)
 				v.setViewVisibility(R.id.dot, if (it.live && !it.cancelled) View.VISIBLE else View.GONE)
+				v.setInt(R.id.dot, "setColorFilter", p.ok)
 				val sub = ArrayList<String>()
 				sub.add(fmt.format(Date(it.time * 1000)))
 				statusText(c, it, showDelay).takeIf { s -> s.isNotEmpty() }?.let { s -> sub.add(s) }
 				val later = list.drop(1).take(3)
 				if (later.isNotEmpty() && width >= 150) sub.add(c.getString(R.string.w_then, later.joinToString(", ") { x -> fmt.format(Date(x.time * 1000)) }))
 				v.setTextViewText(R.id.sub, sub.joinToString(" · "))
-				v.setTextColor(R.id.sub, if (it.warn || it.cancelled) Color.rgb(200, 36, 58) else p.ink2)
+				v.setTextColor(R.id.sub, if (it.warn || it.cancelled) p.bad else p.ink2)
 				v.setOnClickPendingIntent(R.id.root, open(c, id * 1000, it.route.ifEmpty { data?.optString("Route") ?: "" }))
 				if (it.lineRoute.isNotEmpty()) v.setOnClickPendingIntent(R.id.badge_box, open(c, id * 1000 + 990, it.lineRoute))
 			}
@@ -574,6 +592,7 @@ object SpojeWidgets {
 		v.setInt(R.id.bg, "setImageAlpha", Color.alpha(p.bg))
 		v.setInt(R.id.edit, "setColorFilter", p.ink2)
 		v.setInt(R.id.refresh, "setColorFilter", p.ink2)
+		v.setInt(R.id.logo, "setColorFilter", p.line)
 		v.setOnClickPendingIntent(R.id.edit, edit(c, id))
 		v.setOnClickPendingIntent(R.id.refresh, liveRefresh(c, id))
 		v.removeAllViews(R.id.rows)
@@ -594,7 +613,7 @@ object SpojeWidgets {
 		var code = id * 1000
 		fun addRow(it: Item) {
 			next = minOf(next, nextChange(it, now))
-			val r = row(c, it, p, fmt, mode, now, compact, showInfo, showDelay, style)
+			val r = row(c, it, p, fmt, mode, now, compact, showInfo, showDelay, style, used == 0)
 			r.setOnClickPendingIntent(R.id.row, open(c, ++code, it.route))
 			if (it.lineRoute.isNotEmpty()) r.setOnClickPendingIntent(R.id.badge_box, open(c, code + 400, it.lineRoute))
 			v.addView(R.id.rows, r)
@@ -627,6 +646,8 @@ object SpojeWidgets {
 					val t = RemoteViews(c.packageName, R.layout.widget_tt_row)
 					t.setTextViewText(R.id.tt_hour, h)
 					t.setTextColor(R.id.tt_hour, if (o.optInt("D") == 0 && h == nowHour) p.line else p.ink)
+					t.setInt(R.id.sep, "setColorFilter", p.sep)
+					t.setViewVisibility(R.id.sep, if (used == 0) View.INVISIBLE else View.VISIBLE)
 					t.setTextViewText(R.id.tt_mins, o.optString("M"))
 					t.setTextColor(R.id.tt_mins, if (o.optInt("D") == 1) p.ink2 else p.ink)
 					t.setOnClickPendingIntent(R.id.tt_row, open(c, ++code, data?.optString("Route") ?: ""))

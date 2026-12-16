@@ -1,4 +1,5 @@
 import { h, icon, patch, toast } from '../core/dom.js';
+import { widgetThemes } from './settings-items.js';
 import { t } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
@@ -197,7 +198,7 @@ export function mount(el, args, ctx) {
 		patch(displayBox, section(t('Display'), h('div', null,
 			['departures', 'route', 'nearby', 'favorites'].includes(type) ? h('div', { class: 'sw-row col' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetStyle'))), h('div', { class: 'seg sm', role: 'radiogroup', 'aria-label': t('WidgetStyle') }, STYLES.map((k) => h('button', { type: 'button', role: 'radio', 'aria-checked': (cfg.Style ?? 'standard') === k ? 'true' : 'false', onclick: (e) => { cfg.Style = k; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-checked', b === e.currentTarget ? 'true' : 'false'); } }, t(`WStyle_${k}`))))) : null,
 			!['alerts', 'timetable'].includes(type) ? h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetTime'))), dropdown({ label: t('WidgetTime'), value: cfg.Time, options: [['both', t('WidgetTimeBoth')], ['clock', t('WidgetTimeClock')], ['countdown', t('WidgetTimeCountdown')]], onChange: (v) => { cfg.Time = v; } })) : null,
-			h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Theme'))), dropdown({ label: t('Theme'), value: cfg.Theme, options: [['auto', t('System')], ['light', t('Light')], ['dark', t('Dark')]], onChange: (v) => { cfg.Theme = v; } })),
+			h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Theme'))), dropdown({ label: t('Theme'), value: cfg.Theme, options: widgetThemes(), onChange: (v) => { cfg.Theme = v; } })),
 			h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetOpacity')), pct), opacity),
 			h('div', { class: 'sw-row col' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('WidgetTitle'))), title),
 		)));

@@ -61,7 +61,7 @@ export function mount(el, args, ctx) {
 	const code = args[0] === 'join' && /^[a-z0-9]{6}$/i.test(args[1] ?? '') ? args[1] : '';
 	if (syncState()?.Token) return args[0] === 'add' ? mountPair(el, ctx) : mountAccount(el, ctx);
 	if (args[0] === 'join' || args[0] === 'add') {
-		history.replaceState(null, '', '#sync');
+		history.replaceState(history.state, '', '#sync');
 		sessionStorage.setItem('sp.syncway', 'account');
 		args = [];
 	}

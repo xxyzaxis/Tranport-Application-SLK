@@ -78,7 +78,7 @@ export function mount(el, args, ctx) {
 	function go(c, id = '') {
 		const path = ['settings', c, id].filter(Boolean).join('/');
 		if (!wide) return ctx.go(path);
-		history.replaceState(null, '', `#${path}`);
+		history.replaceState(history.state, '', `#${path}`);
 		const same = c === cat;
 		cat = c;
 		focusId = id;

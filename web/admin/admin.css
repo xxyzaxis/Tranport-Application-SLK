@@ -234,7 +234,7 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.15)}
 .frame iframe{height:min(30vh,260px)}.prev-in{gap:8px}.tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tools .chips{flex-wrap:nowrap;flex:none}}
 @media (max-width:900px){.shell{grid-template-columns:minmax(0,1fr)}.menu{display:grid}
 .side{position:fixed;left:0;top:0;bottom:0;width:min(290px,84vw);height:auto;align-self:stretch;transform:translateX(-102%);visibility:hidden;transition:transform var(--t2) var(--ease),visibility var(--t2);z-index:12}
-:host .side{position:fixed;bottom:var(--dock,var(--tab));padding-top:calc(16px + var(--safe-t))}
+:host .side{height:auto;position:fixed;bottom:var(--dock,var(--tab));padding-top:calc(16px + var(--safe-t))}
 .side.open{transform:none;visibility:visible}.side nav button{min-height:46px}
 .shade{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity var(--t2);z-index:11}.shade.on{opacity:1;pointer-events:auto}
 header{padding:14px 16px 12px}h1{font-size:20px}.body{padding:0 16px 24px}.bar{margin:0 8px}}
@@ -242,3 +242,5 @@ header{padding:14px 16px 12px}h1{font-size:20px}.body{padding:0 16px 24px}.bar{m
 @media (max-width:560px){.tiles{grid-template-columns:1fr 1fr}.tile{padding:13px 15px}.tile strong{font-size:25px}.tile:nth-child(odd){border-left:0}.tile:nth-child(4){border-left:1px solid var(--line)}.tile:nth-child(n+3){border-top:1px solid var(--line)}
 .panel,.edit{padding:15px}.seg{display:flex}.seg button{flex:1 0 auto;padding:0 10px;font-size:13px;text-align:center}.give{flex-direction:column}.person{flex-wrap:wrap}.person>.btn{width:100%}.alarm{flex-wrap:wrap}.bar .btn{padding:0 12px}.bars>div{grid-template-columns:88px minmax(0,1fr) auto 36px}.vers .meter,.vers th:nth-child(2){display:none}.diff li{flex-direction:column;gap:0}.diff li>span:last-child{text-align:left}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after,*::backdrop{animation-duration:1ms!important;transition-duration:1ms!important}}
+
+@media (min-width:901px){:host .side{height:calc(100vh - var(--bar,0px))}}

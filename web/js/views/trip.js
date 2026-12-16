@@ -6,7 +6,8 @@ import { store } from '../core/store.js';
 import { LiveTask } from '../core/live.js';
 import { hm, nowSec, delayText, ago, dayLabel, until } from '../core/format.js';
 import { badge, skeleton, empty, iconButton, note, since, tip, lineTip } from '../ui/components.js';
-import { setRoute, setSelected, fit, focus, on, whenMap, vehicleColor } from '../ui/map.js';
+import { setRoute, setSelected, fit, focus, on, whenMap, vehicleColor, setFollow } from '../ui/map.js';
+import { pref } from '../core/prefs.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { stopHash, mapFeed, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { usableIds, provider } from '../core/catalog.js';
@@ -83,6 +84,7 @@ export function mount(el, args, ctx) {
 	const seq = seqArg !== undefined ? +seqArg : null;
 	let fitted = false;
 	let showPast = !modern;
+	let wasTracked = false;
 	let data = null;
 	let lastTs = null;
 	const head = h('div');
@@ -138,6 +140,7 @@ export function mount(el, args, ctx) {
 				modern && !tr.Cancelled && !pos.Done ? iconButton('track', tracked ? t('StopTracking') : t('Track'), () => {
 					store.Set('tracked', tracked ? null : { Label: `${tr.Line.Name} → ${tr.Headsign}`, Legs: [{ Provider: prov, Trip: ref, FromSeq: from?.Seq ?? null, ToSeq: null, Line: tr.Line, Headsign: tr.Headsign }] });
 					toast(tracked ? t('StopTracking') : t('Tracking'));
+					if (!tracked && pref('Map.Follow')) ctx.setSnap?.('half');
 					render();
 				}, tracked) : null,
 				canNotify ? iconButton('bell', t('NotifyBefore', { n: 5 }), async (e) => {
@@ -234,6 +237,16 @@ export function mount(el, args, ctx) {
 		lastTs = v?.Kind === 'live' ? v.Ts ?? data.Time : null;
 		if (v?.Kind === 'live') seedTrip(prov, ref, tr);
 		setSelected(v ? { Key: `${prov}|${ref}`, Provider: prov, Trip: ref, Lat: v.Lat, Lon: v.Lon, Kind: v.Kind, Mode: tr.Line.Mode, Label: tr.Line.Name, Ts: v.Ts ?? data.Time, Delay: v.Delay, StopSeq: v.StopSeq, Heading: heading, Card: card } : null);
+		// The map locks on the vehicle when tracking starts, or when a tracked trip is opened again.
+		const lock = tracked && !!v && pref('Map.Follow');
+		if (lock && !wasTracked) {
+			wasTracked = true;
+			fitted = true;
+			whenMap().then(() => setFollow('on'));
+		} else if (!tracked && wasTracked) {
+			wasTracked = false;
+			setFollow('off');
+		}
 		if (!fitted) {
 			fitted = true;
 			whenMap().then(() => (v ? focus(v.Lat, v.Lon, 14) : fit(tr.Shape?.length ? tr.Shape : tr.Stops.map((s) => [s.Lat, s.Lon]), 15)));
@@ -276,6 +289,7 @@ export function mount(el, args, ctx) {
 		on('routeStop', null);
 		on('empty', null);
 		setRoute(null, []);
+		setFollow('off');
 		setSelected(null);
 	};
 }

@@ -755,3 +755,35 @@ svg.i.att{color:var(--warn)}
 :root[data-theme=contrast] .a-blue{background:#ffd60a}
 :root[data-theme=dim] .a-blue{background:#5aa5ff}
 :root[data-theme=dark] .a-blue{background:#4a9bff}
+
+#winbar{display:none}
+html.winbar{--bar:34px;--safe-t:34px}
+html.winbar #winbar{display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;align-items:center;position:fixed;inset:0 0 auto 0;height:34px;z-index:70;background:var(--bg);color:var(--ink2);border-bottom:1px solid var(--line);font-size:13px;user-select:none;-webkit-user-select:none}
+#winbar .wl,#winbar .wr{display:flex;align-items:center;height:100%}
+#winbar .wl{padding-left:8px;gap:2px}
+#winbar .wr{justify-content:flex-end}
+#winbar .wt{display:flex;align-items:center;gap:8px;min-width:0;color:var(--ink);font-weight:600;pointer-events:none}
+#winbar .wt span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#winbar .wt svg.i{width:16px;height:16px;color:var(--ink2)}
+#winbar .wt .badge,#winbar .wt .badge.big{height:20px;min-width:20px;font-size:12px;padding:0 4px;border-radius:3px}
+#winbar button{display:grid;place-items:center;color:var(--ink2);transition:background var(--t-fast),color var(--t-fast)}
+#winbar button:disabled{opacity:.35;cursor:default}
+#winbar .wb{width:30px;height:26px;border-radius:5px}
+#winbar .wb svg.i{width:16px;height:16px}
+#winbar .flip svg{transform:scaleX(-1)}
+#winbar .wb:not(:disabled):hover{background:var(--bg3);color:var(--ink)}
+#winbar .wd{width:1px;height:16px;margin:0 4px 0 8px;background:var(--line2,var(--line))}
+#winbar .wc{width:46px;height:100%}
+#winbar .wc svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1}
+#winbar .wc:hover{background:var(--bg3);color:var(--ink)}
+#winbar .wc.x:hover{background:#e81123;color:#fff}
+html.winbar #map{top:var(--bar)}
+html.winbar .mapctl{top:var(--s3)}
+html.winbar .updbar{top:calc(var(--bar) + 10px)}
+html.winbar .modal{top:var(--bar)}
+html.winbar .adminpane{top:var(--bar);padding-top:0;--safe-t:0px}
+@media (min-width:900px){
+html.winbar .dock,html.winbar .sheet{top:calc(var(--bar) + var(--s3))}
+html.winbar.modern .dock,html.winbar.modern .sheet{top:var(--bar)}
+html.winbar #splitter{top:var(--bar)}
+}
