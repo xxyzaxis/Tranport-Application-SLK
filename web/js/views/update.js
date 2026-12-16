@@ -20,7 +20,7 @@ function notesView(text) {
 	return box;
 }
 
-function openExternal(url) {
+export function openExternal(url) {
 	const opener = window.__TAURI__?.opener;
 	if (opener?.openUrl) return opener.openUrl(url);
 	window.open(url, '_blank', 'noopener');

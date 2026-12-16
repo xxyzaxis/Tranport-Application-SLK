@@ -1,8 +1,12 @@
 import { SCHEMA, clean } from '/js/core/remote.js';
 import { RELEASE_REPO } from '/js/core/version.js';
 
-const app = document.getElementById('app');
+const BASE = window.__TAURI_INTERNALS__ ? 'https://slovaktransit.xyz' : '';
 const KEY = 'sp.admin';
+let app = null;
+let root = null;
+let pane = null;
+let admins = null;
 const FILES = { 'Spoje-Android.apk': 'Android', 'Spoje-Windows.exe': 'Windows' };
 const NAMES = { web: 'Website', windows: 'Windows app', android: 'Android app', '??': 'Unknown', '?': 'Other' };
 const ALL = SCHEMA.flatMap((g) => g.items);
@@ -16,14 +20,17 @@ let tab = 'overview';
 let metric = 'devices';
 let span = 30;
 let saved = { Rev: 0, Values: {} };
-let draft = {};
+let draft = null;
 let frame = null;
 let started = false;
 let failed = false;
 
-if (location.hash.startsWith('#key=')) {
-	key = decodeURIComponent(location.hash.slice(5));
-	history.replaceState(null, '', location.pathname);
+function token() {
+	try {
+		return JSON.parse(localStorage.getItem('sp.sync'))?.Token ?? '';
+	} catch {
+		return '';
+	}
 }
 
 function h(tag, props, ...kids) {
@@ -40,50 +47,97 @@ function h(tag, props, ...kids) {
 }
 
 async function call(path, init = {}) {
-	const r = await fetch(`/hub/admin/${path}`, { ...init, headers: { 'x-admin': key } });
-	if (r.status === 403) throw new Error('key');
-	if (!r.ok && r.status !== 409) throw new Error(`HTTP ${r.status}`);
-	return { status: r.status, body: await r.json() };
+	const r = await fetch(`${BASE}/hub/admin/${path}`, { ...init, headers: key ? { 'x-admin': key } : { authorization: `Bearer ${token()}` } });
+	const body = await r.json().catch(() => ({}));
+	if (r.status === 403) throw new Error(body.Error ?? 'key');
+	if (!r.ok && !body.Error) throw new Error(`HTTP ${r.status}`);
+	return { status: r.status, body };
 }
 
-function login(wrong) {
+const put = (path, body) => call(path, { method: 'PUT', body: JSON.stringify(body) });
+const WHY = { key: 'That key is not right.', 'bad-login': 'Wrong email or password.', 'bad-code': 'That code is not right. Wait for the next one.', 'slow-down': 'Too many attempts. Wait a few minutes.', 'not-admin': 'This account has no admin rights.', network: 'Cannot connect. Try again.' };
+const LOST = ['key', 'signed-out', 'not-admin', '2fa'];
+
+function card(...kids) {
 	started = false;
-	const input = h('input', { type: 'password', autocomplete: 'current-password', 'aria-label': 'Admin key', placeholder: 'Admin key' });
-	app.replaceChildren(h('form', { class: 'login card', onsubmit: (e) => {
+	root.querySelector('.save')?.remove();
+	app.replaceChildren(h('div', { class: 'login card' }, kids));
+}
+
+function login(why = '', byKey = false) {
+	if (why === '2fa') return card(h('h1', null, 'Turn on two-factor sign-in'), h('p', { class: 'muted' }, 'Admin accounts need it, because this panel changes the site for everyone. It takes a minute.'), h('a', { class: 'btn p', href: '/#sync' }, 'Open my account'), h('button', { class: 'btn', onclick: start }, 'I turned it on'));
+	const error = h('div', { class: 'no', role: 'alert', hidden: !WHY[why] }, WHY[why] ?? '');
+	const mail = h('input', { type: 'email', name: 'email', autocomplete: 'username', 'aria-label': 'Email', placeholder: 'Email' });
+	const pass = h('input', { type: 'password', name: 'password', autocomplete: byKey ? 'off' : 'current-password', 'aria-label': byKey ? 'Admin key' : 'Password', placeholder: byKey ? 'Admin key' : 'Password' });
+	const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', 'aria-label': '6-digit code', placeholder: '6-digit code', hidden: true });
+	const button = h('button', { class: 'btn p' }, 'Sign in');
+	card(h('h1', null, 'Spoje admin'), h('form', { class: 'login-f', onsubmit: async (e) => {
 		e.preventDefault();
-		key = input.value.trim();
-		start();
-	} }, h('h1', null, 'Spoje admin'), input, wrong ? h('div', { class: 'no', role: 'alert' }, 'That key is not right.') : null, h('button', { class: 'btn p' }, 'Sign in')));
-	input.focus();
+		if (byKey) {
+			key = pass.value.trim();
+			return start();
+		}
+		button.disabled = true;
+		try {
+			const { signIn } = await import('/js/core/account.js');
+			await signIn(mail.value, pass.value, code.value);
+			key = '';
+			return start();
+		} catch (x) {
+			if (x.message === 'code') {
+				code.hidden = false;
+				code.focus();
+			} else {
+				error.textContent = WHY[x.message] ?? WHY.network;
+				error.hidden = false;
+			}
+		}
+		button.disabled = false;
+	} }, byKey ? null : mail, pass, byKey ? null : code, error, button), h('button', { class: 'link', onclick: () => login('', !byKey) }, byKey ? 'Use my email account' : 'Use the admin key'));
 }
 
 async function start() {
-	if (!key) return login(false);
+	if (!key && !token()) return login();
 	try {
 		stats = (await call('stats')).body;
 	} catch (e) {
-		if (e.message === 'key') return login(true);
-		return app.replaceChildren(h('div', { class: 'login card' }, h('h1', null, 'Cannot reach the server'), h('button', { class: 'btn p', onclick: start }, 'Try again')));
+		if (!LOST.includes(e.message) && e.message !== 'slow-down') return card(h('h1', null, 'Cannot reach the server'), h('button', { class: 'btn p', onclick: start }, 'Try again'));
+		const byKey = !!key;
+		if (byKey) localStorage.removeItem(KEY);
+		key = '';
+		return login(e.message, byKey);
 	}
-	localStorage.setItem(KEY, key);
-	saved = stats.Config;
-	draft = { ...clean(saved.Values) };
+	if (!root) return;
+	if (key) localStorage.setItem(KEY, key);
+	if (!draft || stats.Config.Rev !== saved.Rev) {
+		saved = stats.Config;
+		draft = { ...clean(saved.Values) };
+	}
 	started = true;
 	render();
 	loadReleases();
 	loadSources();
+	loadAdmins();
+}
+
+async function loadAdmins() {
+	if (stats.Me.Role !== 'owner') return;
+	admins = (await call('admins').catch(() => ({ body: null }))).body;
+	if (tab === 'admins' && root) render();
 }
 
 async function refresh() {
-	if (!started || document.visibilityState !== 'visible') return;
+	if (!started || !root || document.visibilityState !== 'visible') return;
 	try {
 		stats = (await call('stats')).body;
 		failed = false;
 	} catch (e) {
-		if (e.message === 'key') return login(true);
+		if (!root) return;
+		if (LOST.includes(e.message)) return login(e.message, !!key);
 		failed = true;
 	}
-	if (tab === 'overview' && !document.querySelector('.tip') && !document.querySelector('details[open]')) render();
+	if (!root) return;
+	if (tab === 'overview' && !root.querySelector('.tip') && !root.querySelector('details[open]')) render();
 	else status();
 }
 
@@ -95,7 +149,7 @@ async function loadReleases() {
 	} catch {
 		releases = 'failed';
 	}
-	if (tab === 'overview') render();
+	if (tab === 'overview' && root && started) render();
 }
 
 async function loadSources() {
@@ -103,13 +157,13 @@ async function loadSources() {
 	sources = await Promise.all(list.map(async ([name, url]) => {
 		const t = performance.now();
 		try {
-			const r = await fetch(url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+			const r = await fetch(BASE + url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
 			return { name, ok: r.ok, note: r.ok ? `${Math.round(performance.now() - t)} ms` : `HTTP ${r.status}` };
 		} catch {
 			return { name, ok: false, note: 'no answer' };
 		}
 	}));
-	if (tab === 'overview') render();
+	if (tab === 'overview' && root && started) render();
 }
 
 const total = (f) => (Array.isArray(releases) ? releases.flatMap((r) => r.Files).filter((x) => f.test(x.Name)).reduce((a, x) => a + x.N, 0) : null);
@@ -249,16 +303,49 @@ function configure() {
 	return h('div', { class: 'conf' },
 		h('div', { class: 'groups' }, SCHEMA.map((g) => h('section', { class: 'card' }, h('h2', null, g.label), g.items.map(control))),
 			h('section', { class: 'card' }, h('div', { class: 'row' }, h('h2', null, 'Earlier versions'), h('button', { class: 'link', onclick: () => { draft = {}; render(); changed(); } }, 'Set everything to default')),
-				list.length ? h('div', { class: 'hist' }, list.map((x) => h('div', null, h('span', null, `${new Date(x.At).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${Object.keys(clean(x.Values)).length} changed values`), h('button', { class: 'link', onclick: () => { draft = { ...clean(x.Values) }; render(); changed(); } }, 'Load')))) : h('div', { class: 'muted' }, 'Every time you save, the previous version appears here.'))),
+				list.length ? h('div', { class: 'hist' }, list.map((x) => h('div', null, h('span', null, `${new Date(x.At).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${Object.keys(clean(x.Values)).length} changed values${x.By ? ` · ${x.By}` : ''}`), h('button', { class: 'link', onclick: () => { draft = { ...clean(x.Values) }; render(); changed(); } }, 'Load')))) : h('div', { class: 'muted' }, 'Every time you save, the previous version appears here.'))),
 		h('div', { class: 'pre' }, h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Live preview. Only you see it until you save.'), frame));
+}
+
+let note = '';
+
+function people() {
+	const ERR = { 'no-account': 'Nobody has an account with this email yet. Ask them to create one in Settings, Sync across devices.', already: 'This account is already an admin.', 'bad-email': 'Check the email address.' };
+	const input = h('input', { type: 'email', 'aria-label': 'Email of the account', placeholder: 'Email of the account', autocomplete: 'off' });
+	const grant = async (email, Sure) => {
+		const r = await put('grant', { Email: email, Sure }).catch(() => ({ body: { Error: 'network' } }));
+		if (r.body.Error === 'unverified') {
+			if (confirm(`${email} was never confirmed, so someone else could have registered it. The account was created on ${new Date(r.body.At).toLocaleString('en-GB')}.\n\nContinue only if the person told you they created it.`)) return grant(email, true);
+			return;
+		}
+		note = r.body.Error ? ERR[r.body.Error] ?? 'That did not work. Try again.' : `${email} is now an admin.${r.body.Sent ? ' We emailed them.' : ' Tell them yourself, we cannot email this address.'}`;
+		await loadAdmins();
+		render();
+	};
+	const remove = async (a) => {
+		if (!confirm(`Remove admin rights from ${a.Email}?`)) return;
+		const r = await put('revoke', { Uid: a.Uid }).catch(() => ({ body: { Error: 'network' } }));
+		note = r.body.Error ? 'That did not work. Try again.' : `${a.Email} is no longer an admin.`;
+		await loadAdmins();
+		render();
+	};
+	return [
+		h('div', { class: 'card' }, h('h2', null, 'Give admin rights'), h('p', { class: 'muted' }, 'Admins see the statistics and change the site. Only you can add or remove them. They need two-factor sign-in.'),
+			h('form', { class: 'give', onsubmit: (e) => {
+				e.preventDefault();
+				grant(input.value.trim(), false);
+			} }, input, h('button', { class: 'btn p' }, 'Make admin')), note ? h('p', { role: 'status' }, note) : null),
+		h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', null, 'Who has access'),
+			admins ? h('div', { class: 'wide' }, h('table', null, h('thead', null, h('tr', null, ['Account', 'Role', 'Email', 'Two-factor', ''].map((x) => h('th', null, x)))), h('tbody', null, admins.map((a) => h('tr', null, h('td', null, a.Email), h('td', null, a.Role === 'owner' ? 'Owner' : 'Admin'), h('td', { class: a.Verified ? 'ok' : 'no' }, a.Verified ? '✓ Confirmed' : '✕ Not confirmed'), h('td', { class: a.Totp ? 'ok' : 'no' }, a.Totp ? '✓ On' : '✕ Off, no access yet'), h('td', null, a.Role === 'owner' ? '' : h('button', { class: 'link', onclick: () => remove(a) }, 'Remove'))))))) : h('div', { class: 'muted' }, 'Loading…')),
+	];
 }
 
 let message = '';
 
 function savebar() {
-	document.querySelector('.save')?.remove();
-	if (!started || (!dirty() && !message)) return;
-	document.body.append(h('div', { class: 'save', role: 'status' }, h('span', null, dirty() ? message || 'You have changes nobody else sees yet.' : message),
+	root?.querySelector('.save')?.remove();
+	if (!root || !started || (!dirty() && !message)) return;
+	root.append(h('div', { class: 'save', role: 'status' }, h('span', null, dirty() ? message || 'You have changes nobody else sees yet.' : message),
 		dirty() ? h('button', { class: 'btn', onclick: () => { draft = { ...clean(saved.Values) }; message = ''; render(); changed(); } }, 'Discard') : null,
 		dirty() ? h('button', { class: 'btn p', onclick: store }, 'Save for everyone') : null));
 }
@@ -266,11 +353,11 @@ function savebar() {
 async function store(e) {
 	e.target.disabled = true;
 	try {
-		const r = await call('config', { method: 'PUT', body: JSON.stringify({ Rev: saved.Rev, Values: clean(draft) }) });
+		const r = await put('config', { Rev: saved.Rev, Values: clean(draft) });
 		saved = { Rev: r.body.Rev, Values: r.body.Values };
 		message = r.status === 409 ? 'Someone saved other changes in the meantime. Save again to replace them.' : `Saved. ${stats.Online.Total} open right now got it immediately.`;
 	} catch (x) {
-		message = x.message === 'key' ? 'The admin key no longer works.' : 'Saving failed. Nothing was changed. Try again.';
+		message = LOST.includes(x.message) ? 'You no longer have access.' : 'Saving failed. Nothing was changed. Try again.';
 	}
 	savebar();
 	setTimeout(() => {
@@ -281,30 +368,54 @@ async function store(e) {
 }
 
 function status() {
-	const el = document.getElementById('now');
+	const el = root.querySelector('#now');
 	if (el) el.textContent = failed ? 'Connection lost, retrying…' : `${n0.format(stats.Online.Total)} online now`;
 }
 
 function render() {
 	frame = null;
-	const at = scrollY;
+	const at = pane.scrollTop;
 	app.replaceChildren(
-		h('header', null, h('img', { src: '/icons/icon.svg', alt: '' }), h('h1', null, 'Spoje admin'), h('b', { id: 'now' }), seg([['overview', 'Statistics'], ['config', 'Configure']], tab, (x) => { tab = x; render(); }), h('button', { class: 'link', onclick: () => { localStorage.removeItem(KEY); key = ''; document.querySelector('.save')?.remove(); login(false); } }, 'Sign out')),
-		...[tab === 'overview' ? overview() : configure()].flat());
+		h('header', null, h('img', { src: '/icons/icon.svg', alt: '' }), h('h1', null, 'Spoje admin'), h('b', { id: 'now' }), seg([['overview', 'Statistics'], ['config', 'Configure'], ...(stats.Me.Role === 'owner' ? [['admins', 'Admins']] : [])], tab, (x) => { tab = x; render(); }), key ? h('button', { class: 'link', onclick: () => { localStorage.removeItem(KEY); key = ''; login(); } }, 'Forget key') : null),
+		...[tab === 'overview' ? overview() : tab === 'admins' ? people() : configure()].flat());
 	status();
 	savebar();
-	scrollTo(0, at);
+	pane.scrollTop = at;
 }
 
-addEventListener('message', (e) => {
-	if (e.origin === location.origin && e.source === frame?.contentWindow && e.data?.spojeReady) sendPreview();
-});
-addEventListener('beforeunload', (e) => started && dirty() && e.preventDefault());
 let resizing = 0;
-addEventListener('resize', () => {
-	clearTimeout(resizing);
-	resizing = setTimeout(() => started && tab === 'overview' && render(), 200);
-});
-setInterval(refresh, 10000);
-document.addEventListener('visibilitychange', refresh);
-start();
+
+export function openAdmin(shadow, scroller) {
+	root = shadow;
+	pane = scroller;
+	app = h('main', { id: 'app' });
+	root.append(app);
+	const onMessage = (e) => {
+		if (e.origin === location.origin && frame && e.source === frame.contentWindow && e.data?.spojeReady) sendPreview();
+	};
+	const onResize = () => {
+		clearTimeout(resizing);
+		resizing = setTimeout(() => root && started && tab === 'overview' && render(), 200);
+	};
+	const onLeave = (e) => started && dirty() && e.preventDefault();
+	addEventListener('message', onMessage);
+	addEventListener('resize', onResize);
+	addEventListener('beforeunload', onLeave);
+	document.addEventListener('visibilitychange', refresh);
+	const timer = setInterval(refresh, 10000);
+	start();
+	return () => {
+		clearInterval(timer);
+		removeEventListener('message', onMessage);
+		removeEventListener('resize', onResize);
+		removeEventListener('beforeunload', onLeave);
+		document.removeEventListener('visibilitychange', refresh);
+		started = false;
+		root = null;
+		frame = null;
+	};
+}
+
+export function setKey(v) {
+	key = v;
+}

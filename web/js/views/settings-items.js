@@ -14,6 +14,7 @@ export const CATEGORIES = [
 	{ Id: 'widgets', Icon: 'grid', Label: 'S_Widgets', Sub: 'S_Widgets_Sub', Only: 'widgets' },
 	{ Id: 'favorites', Icon: 'star', Label: 'S_Favorites', Sub: 'S_Favorites_Sub' },
 	{ Id: 'privacy', Icon: 'shield', Label: 'S_Privacy', Sub: 'S_Privacy_Sub' },
+	{ Id: 'lab', Icon: 'zap', Label: 'S_Lab', Sub: 'S_Lab_Sub', Only: 'lab' },
 	{ Id: 'advanced', Icon: 'code', Label: 'S_Advanced', Sub: 'S_Advanced_Sub' },
 ];
 
@@ -43,8 +44,9 @@ export const ITEMS = [
 	{ Id: 'MapStart', Cat: 'map', Label: 'S_MapStart', Kind: 'select', Path: 'Map.Start', Options: opts(['auto', 'S_MapStartAuto'], ['city', 'S_MapStartCity'], ['last', 'S_MapStartLast']) },
 	{ Id: 'VehicleColors', Cat: 'map', Label: 'VehicleColors', Kind: 'select', Path: 'Map.Colors', Options: opts(['line', 'ColorsLine'], ['mode', 'ColorsMode'], ['mono', 'ColorsMono']) },
 	{ Id: 'VehicleLabels', Cat: 'map', Label: 'VehicleLabels', Kind: 'toggle', Path: 'Map.Labels', Quick: true },
-	{ Id: 'ShowEstimated', Cat: 'map', Label: 'ShowEstimated', Desc: 'LegendEst', Kind: 'toggle', Path: 'ShowEstimated', Quick: true },
-	{ Id: 'Predict', Cat: 'map', Label: 'S_Predict', Desc: 'S_PredictDesc', Kind: 'toggle', Path: 'Map.Predict' },
+	{ Id: 'LabNote', Cat: 'lab', Label: 'S_LabNote', Kind: 'note' },
+	{ Id: 'ShowEstimated', Cat: 'lab', Label: 'ShowEstimated', Desc: 'LegendEst', Kind: 'toggle', Path: 'ShowEstimated', Quick: true },
+	{ Id: 'Predict', Cat: 'lab', Label: 'S_Predict', Desc: 'S_PredictDesc', Kind: 'toggle', Path: 'Map.Predict' },
 	{ Id: 'LateHighlight', Cat: 'map', Label: 'LateHighlight', Kind: 'select', Path: 'Map.LateMin', Num: true, Options: () => [[0, t('Off')], ...[3, 5, 10, 15].map((n) => [n, t('FromMin', { n })])] },
 	{ Id: 'StopSize', Cat: 'map', Label: 'S_StopSize', Kind: 'seg', Path: 'Map.StopSize', Options: opts(['normal', 'TextNormal'], ['large', 'TextLarge']), Adv: true },
 	{ Id: 'FavStars', Cat: 'map', Label: 'S_FavStars', Desc: 'S_FavStarsDesc', Kind: 'toggle', Path: 'Map.FavStars', Adv: true },
@@ -102,8 +104,10 @@ export const ITEMS = [
 	{ Id: 'UseLocation', Cat: 'privacy', Label: 'S_UseLocation', Desc: 'EnableLocationSub', Kind: 'toggle', Path: 'UseLocation' },
 	{ Id: 'Battery', Cat: 'privacy', Label: 'S_BatterySaver', Desc: 'S_BatteryDesc', Kind: 'toggle', Get: (s) => s.Refresh === 'saver', Set: (v) => setPref('Refresh', v ? 'saver' : 'auto'), Quick: true },
 	{ Id: 'Sync', Cat: 'privacy', Label: 'Sync', Desc: 'SyncSub', Kind: 'custom', Render: 'sync' },
-	{ Id: 'Mirror', Cat: 'privacy', Label: 'Mirror', Desc: 'MirrorAll', Kind: 'toggle', Path: 'Mirror', Disabled: () => !store.Get('sync')?.Code, Quick: true },
+	{ Id: 'Mirror', Cat: 'privacy', Label: 'Mirror', Desc: 'MirrorAll', Kind: 'toggle', Path: 'Mirror', Disabled: () => !(store.Get('sync')?.Code || store.Get('sync')?.Token), Quick: true },
 	{ Id: 'Storage', Cat: 'privacy', Label: 'S_Storage', Desc: 'S_ClearCacheDesc', Kind: 'custom', Render: 'storage', Keys: 'S_ClearCache' },
+	{ Id: 'Stats', Cat: 'privacy', Label: 'S_Stats', Desc: 'S_StatsDesc', Kind: 'toggle', Path: 'Stats' },
+	{ Id: 'Policy', Cat: 'privacy', Label: 'A_Policy', Kind: 'custom', Render: 'policy' },
 	{ Id: 'Privacy', Cat: 'privacy', Label: 'YourData', Desc: 'DataPrivacy', Kind: 'note' },
 	{ Id: 'Delete', Cat: 'privacy', Label: 'DeleteData', Desc: 'DeleteDataSub', Kind: 'custom', Render: 'delete' },
 

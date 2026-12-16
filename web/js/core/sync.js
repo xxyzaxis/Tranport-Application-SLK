@@ -4,7 +4,7 @@ import { WORDS } from './words.js';
 import { LOCAL_ONLY } from './prefs.js';
 
 export const SITE = 'https://slovaktransit.xyz';
-const BASE = inBrowser && !window.__TAURI_INTERNALS__ ? '' : SITE;
+export const BASE = inBrowser && !window.__TAURI_INTERNALS__ ? '' : SITE;
 
 let applying = false;
 let timer = 0;
@@ -56,6 +56,11 @@ export function syncState() {
 	return store.Get('sync') ?? null;
 }
 
+export function syncing() {
+	const st = syncState();
+	return !!(st?.Code || st?.Token);
+}
+
 function snapshot() {
 	const s = { ...store.Get('settings') };
 	for (const k of LOCAL_ONLY) delete s[k];
@@ -64,13 +69,17 @@ function snapshot() {
 
 async function call(code, method, body, extra = {}) {
 	const started = performance.now();
-	const url = `${BASE}/sync/${encodeURIComponent(code)}`;
+	const st = syncState();
+	const mine = !code && !!st?.Token;
+	const url = mine ? `${BASE}/account/data` : `${BASE}/sync/${encodeURIComponent(code)}`;
 	const headers = { ...extra };
+	if (mine) headers.authorization = `Bearer ${st.Token}`;
 	if (body) headers['content-type'] = 'application/json';
-	const key = syncState()?.Key;
-	if (key && !('x-key' in headers)) headers['x-key'] = key;
+	const key = st?.Key;
+	if (!mine && key && !('x-key' in headers)) headers['x-key'] = key;
 	const res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout?.(15000) });
-	logDebug({ Kind: 'sync', Url: `${BASE}/sync/${code.slice(0, 4)}…`, Status: res.status, Ms: Math.round(performance.now() - started), Note: method });
+	if (mine && res.status === 401) store.Set('sync', null);
+	logDebug({ Kind: 'sync', Url: mine ? url : `${BASE}/sync/${code.slice(0, 4)}…`, Status: res.status, Ms: Math.round(performance.now() - started), Note: method });
 	return res;
 }
 
@@ -93,9 +102,9 @@ function apply(remote) {
 
 async function push(create = false, claim = '') {
 	const st = syncState();
-	if (!st?.Code) return;
+	if (!syncing()) return;
 	const At = Date.now();
-	const res = await call(st.Code, 'PUT', { At, Data: snapshot(), Create: create }, claim ? { 'x-claim': claim } : {});
+	const res = await call(st.Code ?? '', 'PUT', { At, Data: snapshot(), Create: create }, claim ? { 'x-claim': claim } : {});
 	if (res.status === 409 && !create) return apply(await res.json());
 	if (!res.ok) throw new Error(res.status === 404 ? 'not-found' : res.status === 403 ? 'protected' : res.status === 409 ? 'taken' : `HTTP ${res.status}`);
 	const saved = await res.json().catch(() => ({}));
@@ -105,15 +114,15 @@ async function push(create = false, claim = '') {
 
 export async function pull() {
 	const st = syncState();
-	if (!st?.Code || !navigator.onLine) return;
-	const res = await call(st.Code, 'GET').catch(() => null);
+	if (!syncing() || !navigator.onLine) return;
+	const res = await call(st.Code ?? '', 'GET').catch(() => null);
 	if (!res?.ok) return;
 	const remote = await res.json();
 	if ((remote.At ?? 0) > (st.At ?? 0)) apply(remote);
 }
 
 function changed() {
-	if (applying || !syncState()?.Code) return;
+	if (applying || !syncing()) return;
 	clearTimeout(timer);
 	timer = setTimeout(() => push().catch(() => {}), 400);
 }
@@ -123,9 +132,31 @@ export function startSync() {
 	started = true;
 	for (const k of ['settings', 'favorites', 'recent']) store.On(k, changed);
 	pull();
+	if (syncState()?.Token) import('./account.js').then((m) => m.refresh()).catch(() => {});
 	setInterval(() => document.visibilityState === 'visible' && pull(), 60000);
 	addEventListener('visibilitychange', () => document.visibilityState === 'visible' && pull());
 	addEventListener('online', () => pull());
+}
+
+function union(a = [], b = []) {
+	const id = (x) => (x?.Ids ? `s|${[...x.Ids].sort()}` : x?.Provider && x?.Id ? `l|${x.Provider}|${x.Id}` : JSON.stringify(x));
+	const seen = new Set(a.map(id));
+	return [...a, ...b.filter((x) => !seen.has(id(x)))];
+}
+
+export const pushNow = () => push();
+
+export async function adopt(state) {
+	const mine = structuredClone(store.Get('favorites'));
+	store.Set('sync', { ...state, At: 0 });
+	const res = await call('', 'GET');
+	if (res.ok) {
+		const remote = await res.json();
+		const both = { ...mine, ...remote.Data?.favorites };
+		for (const k of ['Stops', 'Lines', 'Journeys', 'Trips']) both[k] = union(remote.Data?.favorites?.[k], mine[k]);
+		apply({ ...remote, Data: { ...remote.Data, favorites: both } });
+	}
+	await push().catch(() => {});
 }
 
 export async function createSync() {

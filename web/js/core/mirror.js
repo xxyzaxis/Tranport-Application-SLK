@@ -1,14 +1,11 @@
 import { store } from './store.js';
 import { inBrowser } from './api.js';
-import { SITE, receive } from './sync.js';
+import { SITE, receive, pull } from './sync.js';
 import { onCamera, setCamera } from '../ui/map.js';
 
-const SKIP = /^#(settings|sync|widget|debug)?(\/|$)/;
-const device = localStorage.getItem('sp.device') || (() => {
-	const id = crypto.getRandomValues(new Uint32Array(2)).join('-');
-	localStorage.setItem('sp.device', id);
-	return id;
-})();
+const SKIP = /^#(settings|sync|widget|debug|admin)?(\/|$)/;
+const device = crypto.getRandomValues(new Uint32Array(2)).join('-');
+localStorage.removeItem('sp.device');
 
 let ws = null;
 let code = '';
@@ -21,6 +18,7 @@ let camTimer = 0;
 function url(c) {
 	const base = inBrowser && location.protocol.startsWith('http') && !window.__TAURI_INTERNALS__ ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}` : SITE.replace(/^http/, 'ws');
 	const key = store.Get('sync')?.Key;
+	if (store.Get('sync')?.Token) return `${base}/account/live`;
 	return `${base}/live/${encodeURIComponent(c)}${key ? `?key=${encodeURIComponent(key)}` : ''}`;
 }
 
@@ -59,12 +57,13 @@ function handle(m) {
 }
 
 function connect() {
-	const c = store.Get('sync')?.Code ?? '';
+	const token = store.Get('sync')?.Token ?? '';
+	const c = token || (store.Get('sync')?.Code ?? '');
 	if (c === code && ws) return;
 	close();
 	if (!c) return;
 	code = c;
-	const sock = new WebSocket(url(c));
+	const sock = token ? new WebSocket(url(c), ['spoje', token]) : new WebSocket(url(c));
 	ws = sock;
 	sock.onopen = () => {
 		retry = 0;
@@ -74,10 +73,11 @@ function connect() {
 			handle(JSON.parse(e.data));
 		} catch {}
 	};
-	sock.onclose = () => {
+	sock.onclose = (e) => {
 		if (ws !== sock) return;
 		ws = null;
 		code = '';
+		if (token && e.code === 4001) pull();
 		retry = Math.min(retry + 1, 3);
 		timer = setTimeout(connect, 1000 * 2 ** retry);
 	};

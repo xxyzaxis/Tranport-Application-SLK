@@ -20,9 +20,11 @@ const ALL_TABS = [
 	{ Id: 'sad', Icon: 'coach', Label: 'SAD' },
 	{ Id: 'planner', Icon: 'route', Label: 'Planner' },
 	{ Id: 'settings', Icon: 'gear', Label: 'Settings' },
+	{ Id: 'admin', Icon: 'shield', Label: 'A_Admin' },
 ];
+const mayAdmin = () => !preview && !!store.Get('sync')?.Role;
 const HIDES = { trains: 'TabTrains', sad: 'TabSad', planner: 'TabPlanner' };
-let tabs = ALL_TABS;
+let tabs = ALL_TABS.filter((tb) => tb.Id !== 'admin');
 const loaders = {
 	city: () => import('./views/home.js'),
 	sad: () => import('./views/home.js'),
@@ -37,6 +39,7 @@ const loaders = {
 	settings: () => import('./views/settings.js'),
 	sync: () => import('./views/sync.js'),
 	widget: () => import('./views/widget.js'),
+	admin: () => import('./views/admin.js'),
 };
 
 let current = null;
@@ -62,7 +65,7 @@ function applyTheme() {
 }
 
 function applyRemoteConfig() {
-	tabs = ALL_TABS.filter((tb) => !HIDES[tb.Id] || cfg(HIDES[tb.Id]));
+	tabs = ALL_TABS.filter((tb) => (tb.Id === 'admin' ? mayAdmin() : !HIDES[tb.Id] || cfg(HIDES[tb.Id])));
 	document.documentElement.style.setProperty('--t-page', `${cfg('PageMs')}ms`);
 	if (!tabs.some((tb) => tb.Id === currentTab)) currentTab = 'city';
 	applyTheme();
@@ -99,7 +102,7 @@ export function back() {
 function parse() {
 	const raw = location.hash.replace(/^#/, '') || currentTab;
 	const [name, ...rest] = raw.split('/');
-	return { Name: loaders[name] && (!HIDES[name] || cfg(HIDES[name])) ? name : 'city', Args: rest.map(decodeURIComponent) };
+	return { Name: loaders[name] && (name !== 'admin' || mayAdmin()) && (!HIDES[name] || cfg(HIDES[name])) ? name : 'city', Args: rest.map(decodeURIComponent) };
 }
 
 async function route() {
@@ -108,7 +111,7 @@ async function route() {
 	if (tabs.some((tb) => tb.Id === Name)) {
 		currentTab = Name;
 		sessionStorage.setItem('sp.tab', Name);
-		localStorage.setItem('sp.lastTab', Name);
+		if (Name !== 'admin') localStorage.setItem('sp.lastTab', Name);
 	}
 	renderTabs();
 	const id = ++mountId;
@@ -152,6 +155,13 @@ async function boot() {
 	startClock();
 	if (!store.Get('settings').EstOff) store.Update('settings', (x) => { x.ShowEstimated = false; x.EstOff = true; });
 	onRemote(applyRemoteConfig);
+	let role = store.Get('sync')?.Role ?? '';
+	store.On('sync', (v) => {
+		if ((v?.Role ?? '') === role) return;
+		role = v?.Role ?? '';
+		applyRemoteConfig();
+		if (!role && location.hash === '#admin') go('city', { root: true });
+	});
 	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 	store.On('settings', applyTheme);
 	const { applyDebug } = await import('./views/debug.js');

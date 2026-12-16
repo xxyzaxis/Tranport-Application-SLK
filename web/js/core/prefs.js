@@ -7,6 +7,7 @@ export const DEFAULTS = {
 	Motion: 'system',
 	UseLocation: true,
 	Vibrate: true,
+	Stats: true,
 	Map: { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, Start: 'auto', StopSize: 'normal', FavStars: true, Platforms: true, Routes: true, Predict: false },
 	Notify: { Enabled: false, Delays: true, Disruptions: true, Threshold: 5, Lead: 5, Sound: true, Quiet: false, QuietFrom: '22:00', QuietTo: '07:00', Priority: 'normal' },
 	Dep: { Sort: 'time', ShowPlatform: true, ShowVia: true, ShowDelay: true, ShowCancelled: true, HighlightFav: true },
@@ -20,7 +21,7 @@ onRemote(() => {
 	DEFAULTS.Map.Predict = cfg('DefPredict');
 });
 
-export const LOCAL_ONLY = ['Debug', 'LocationAsked', 'Density', 'Motion', 'StartMode', 'UseLocation', 'Widget'];
+export const LOCAL_ONLY = ['Debug', 'LocationAsked', 'Density', 'Motion', 'StartMode', 'UseLocation', 'Widget', 'Stats'];
 
 export function pref(path, s = store.Get('settings')) {
 	const parts = path.split('.');

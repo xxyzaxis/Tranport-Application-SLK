@@ -1,6 +1,7 @@
 import { h, icon, patch, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { topBar, section, note } from '../ui/components.js';
+import { mountAccount, mountLink, accountForm } from './account.js';
 import { createSync, joinSync, stopSync, syncState, formatCode, syncLink, parseCode, setPassword } from '../core/sync.js';
 
 let qrLib = null;
@@ -16,7 +17,7 @@ function loadQr() {
 	return qrLib;
 }
 
-async function qrInto(el, text) {
+export async function qrInto(el, text) {
 	const qrcode = await loadQr().catch(() => null);
 	if (!qrcode) return;
 	const q = qrcode(0, 'M');
@@ -26,6 +27,10 @@ async function qrInto(el, text) {
 }
 
 export function mount(el, args, ctx) {
+	if (args[0] === 'reset' || args[0] === 'verify') return mountLink(el, args, ctx);
+	if (syncState()?.Token) return mountAccount(el, ctx);
+	let way = args[0] ? 'code' : sessionStorage.getItem('sp.syncway') ?? 'account';
+	let form = null;
 	let busy = false;
 	let stream = null;
 	let scanTimer = 0;
@@ -101,12 +106,23 @@ export function mount(el, args, ctx) {
 			);
 			return;
 		}
+		const pick = (w) => {
+			way = w;
+			sessionStorage.setItem('sp.syncway', w);
+			draw();
+		};
+		const choice = h('div', { class: 'seg', role: 'group', style: { marginBottom: '12px' } }, [['account', 'A_Account'], ['code', 'A_Code']].map(([id, label]) => h('button', { type: 'button', 'aria-pressed': way === id ? 'true' : 'false', onclick: () => pick(id) }, t(label))));
+		if (way === 'account') {
+			form ??= accountForm(ctx, (on) => { choice.hidden = on; });
+			return patch(el, topBar({ title: t('Sync'), back: ctx.back }), h('p', { class: 'muted', style: { margin: '0 0 12px' } }, t('A_Choose')), choice, form);
+		}
 		const input = h('input', { class: 'sync-input', type: 'text', inputmode: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('SyncExample', { code: 'modry-vlak-tichy-kos-27' }), 'aria-label': t('SyncEnter'), value: typed, oninput: (e) => { typed = e.target.value; } });
 		const pass = h('input', { class: 'sync-input', type: 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: t('SyncPasswordHint'), 'aria-label': t('SyncPassword'), value: typedPw, oninput: (e) => { typedPw = e.target.value; } });
 		const camBox = h('div');
 		patch(el,
 			topBar({ title: t('Sync'), back: ctx.back }),
 			h('p', { class: 'muted', style: { margin: '0 0 12px' } }, t('SyncSub')),
+			choice,
 			section(t('SyncUse'), h('div', { class: 'sync-box' },
 				input,
 				pass,

@@ -1,3 +1,8 @@
+import { cors, json, same, limited, random, mac } from './shared.js';
+import { Account, accountRoute, accountByEmail, identify, normEmail } from './accounts.js';
+
+export { Account };
+
 const HOSTS = {
 	jbb: 'https://jbb.ghsq.de',
 	mybus: 'https://www.mybus.dpmz.sk',
@@ -16,28 +21,10 @@ const RULES = [
 	[/^\/up\/zilina\/api\/datasets\/v1\/public-transport\/stops\/list$/, 5, { stopId: /^\d{1,6}$/, extras: /^\{"departures":true\}$/ }],
 ];
 
-// Requests a client may make per minute (Workers rate limiting; skipped where not configured).
-async function limited(env, binding, req, what) {
-	const lim = env[binding];
-	if (!lim?.limit) return false;
-	const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
-	const { success } = await lim.limit({ key: `${what}:${ip}` });
-	return !success;
-}
-
 const REPO = 'xxyzaxis/Tranport-Application-SLK';
 const ASSET = /^(Spoje-Windows\.exe|Spoje-Android\.apk)$/;
 const MAX = 64 * 1024;
 const memory = new Map();
-
-const cors = {
-	'access-control-allow-origin': '*',
-	'access-control-allow-methods': 'GET, PUT, DELETE, OPTIONS',
-	'access-control-allow-headers': 'content-type, x-key, x-claim',
-	'cache-control': 'no-store',
-};
-
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } });
 
 async function download(req, file, env, ctx) {
 	if (!ASSET.test(file)) return new Response('unknown file', { status: 404 });
@@ -115,13 +102,7 @@ function randomKey() {
 	return [...crypto.getRandomValues(new Uint8Array(24))].map((x) => a[x % a.length]).join('');
 }
 
-function same(a, b) {
-	if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
-	let d = 0;
-	for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	return d === 0;
-}
-
+const KEEP = 63072000;
 const pub = (v) => ({ At: v.At, Data: v.Data });
 
 async function sync(req, u, env) {
@@ -133,7 +114,10 @@ async function sync(req, u, env) {
 	const key = req.headers.get('x-key') ?? '';
 	const current = await store.get(code, 'json');
 	if (current?.Key && !same(key, current.Key)) return json({ Error: 'protected' }, 403);
-	if (req.method === 'GET') return current ? json(pub(current)) : json({ Error: 'not-found' }, 404);
+	if (req.method === 'GET') {
+		if (current && Date.now() - (current.Kept ?? 0) > 30 * 86400000) await store.put(code, JSON.stringify({ ...current, Kept: Date.now() }), { expirationTtl: KEEP });
+		return current ? json(pub(current)) : json({ Error: 'not-found' }, 404);
+	}
 	if (req.method === 'PUT') {
 		const text = await req.text();
 		if (text.length > MAX) return json({ Error: 'too-large' }, 413);
@@ -153,8 +137,8 @@ async function sync(req, u, env) {
 			newKey = randomKey();
 		}
 		if (current && current.At > body.At) return json(pub(current), 409);
-		const saved = { At: body.At, Data: body.Data, ...(newKey ? { Key: newKey } : {}) };
-		await store.put(code, JSON.stringify(saved));
+		const saved = { At: body.At, Data: body.Data, Kept: Date.now(), ...(newKey ? { Key: newKey } : {}) };
+		await store.put(code, JSON.stringify(saved), { expirationTtl: KEEP });
 		return json((body.Create || body.NewKey) && newKey ? { ...pub(saved), Key: newKey } : pub(saved));
 	}
 	if (req.method === 'DELETE') {
@@ -215,7 +199,24 @@ export class Hub {
 		this.sql.exec('CREATE TABLE IF NOT EXISTS counts (day TEXT, name TEXT, n INTEGER, PRIMARY KEY (day, name))');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS hours (hour INTEGER PRIMARY KEY, peak INTEGER)');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS config (rev INTEGER PRIMARY KEY, at INTEGER, body TEXT)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS today (day TEXT, salt TEXT)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS seen (hash TEXT PRIMARY KEY)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, id TEXT, email TEXT, role TEXT, at INTEGER)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS authors (rev INTEGER PRIMARY KEY, uid TEXT, email TEXT)');
 		state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+	}
+
+	async firstToday(who) {
+		const day = DAY.format(new Date());
+		let row = this.sql.exec('SELECT day, salt FROM today').toArray()[0];
+		if (row?.day !== day) {
+			row = { day, salt: random(32) };
+			this.sql.exec('DELETE FROM seen');
+			this.sql.exec('DELETE FROM today');
+			this.sql.exec('INSERT INTO today VALUES (?, ?)', row.day, row.salt);
+		}
+		const hash = await mac(row.salt, who);
+		return this.sql.exec('INSERT OR IGNORE INTO seen VALUES (?)', hash).rowsWritten > 0;
 	}
 
 	bump(name) {
@@ -228,7 +229,7 @@ export class Hub {
 		for (const ws of this.state.getWebSockets()) {
 			const a = ws.deserializeAttachment() ?? {};
 			const seen = Math.max(a.At ?? 0, this.state.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0);
-			if (now - seen < STALE) out.push(a);
+			if (now - seen < STALE) !a.q && out.push(a);
 			else {
 				try {
 					ws.close(1001, 'idle');
@@ -255,22 +256,37 @@ export class Hub {
 			this.bump(u.searchParams.get('name'));
 			return new Response('ok');
 		}
-		if (u.pathname === '/hub/ws') return this.join(u, req.headers.get('x-country') ?? '');
+		if (u.pathname === '/hub/ws') return this.join(u, req);
+		if (u.pathname === '/admins/forget') {
+			this.sql.exec('DELETE FROM admins WHERE uid = ?', u.searchParams.get('uid'));
+			this.sql.exec('DELETE FROM authors WHERE uid = ?', u.searchParams.get('uid'));
+			return new Response('ok');
+		}
+		if (u.pathname === '/admins/role') return Response.json(this.sql.exec('SELECT role FROM admins WHERE uid = ?', u.searchParams.get('uid')).toArray()[0] ?? {});
+		if (u.pathname === '/admins/list') return Response.json(this.sql.exec('SELECT uid, id, email, role, at FROM admins ORDER BY at').toArray());
+		if (u.pathname === '/admins/grant') {
+			const b = await req.json();
+			this.sql.exec('INSERT INTO admins VALUES (?, ?, ?, ?, ?) ON CONFLICT (uid) DO UPDATE SET role = excluded.role', b.Uid, b.Id, b.Email, b.Role, Date.now());
+			return new Response('ok');
+		}
 		if (u.pathname === '/hub/config') return Response.json(this.current());
 		if (u.pathname === '/hub/admin/config' && req.method === 'PUT') return this.save(await req.json());
 		return Response.json(this.stats());
 	}
 
-	join(u, country) {
+	async join(u, req) {
+		const country = req.headers.get('x-country') ?? '';
 		const [client, server] = Object.values(new WebSocketPair());
 		const p = ['web', 'windows', 'android'].includes(u.searchParams.get('p')) ? u.searchParams.get('p') : 'web';
 		const v = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(u.searchParams.get('v') ?? '') ? u.searchParams.get('v') : '?';
 		const c = /^[A-Z]{2}$/.test(country) ? country : '??';
 		this.state.acceptWebSocket(server);
-		server.serializeAttachment({ p, v, c, At: Date.now() });
+		const quiet = u.searchParams.get('o') === '1' || u.searchParams.has('n');
+		server.serializeAttachment(quiet ? { q: 1, At: Date.now() } : { p, v, c, At: Date.now() });
 		server.send(JSON.stringify({ T: 'config', ...this.current() }));
+		if (quiet) return new Response(null, { status: 101, webSocket: client });
 		if (u.searchParams.get('s') === '1') this.bump('visits');
-		if (u.searchParams.get('n') === '1') {
+		if (await this.firstToday(`${p}|${req.headers.get('cf-connecting-ip') ?? ''}|${req.headers.get('user-agent') ?? ''}`)) {
 			this.bump('devices');
 			this.bump(`platform:${p}`);
 			this.bump(`country:${c}`);
@@ -298,6 +314,8 @@ export class Hub {
 		if (body.Rev !== now.Rev) return Response.json({ Error: 'changed', ...now }, { status: 409 });
 		const next = { Rev: now.Rev + 1, At: Date.now(), Values: body.Values };
 		this.sql.exec('INSERT INTO config VALUES (?, ?, ?)', next.Rev, next.At, JSON.stringify(next.Values));
+		if (body.By) this.sql.exec('INSERT OR REPLACE INTO authors VALUES (?, ?, ?)', next.Rev, body.By.Uid, body.By.Email);
+		this.sql.exec('DELETE FROM authors WHERE rev <= ?', next.Rev - 30);
 		this.sql.exec('DELETE FROM config WHERE rev <= ?', next.Rev - 30);
 		const msg = JSON.stringify({ T: 'config', ...next });
 		for (const ws of this.state.getWebSockets()) {
@@ -323,7 +341,7 @@ export class Hub {
 			Hours: this.sql.exec('SELECT hour, peak FROM hours ORDER BY hour').toArray(),
 			Totals: Object.fromEntries(this.sql.exec("SELECT name, SUM(n) AS n FROM counts WHERE name IN ('visits', 'devices') OR name LIKE 'file:%' GROUP BY name").toArray().map((r) => [r.name, r.n])),
 			Config: this.current(),
-			History: this.sql.exec('SELECT rev, at, body FROM config ORDER BY rev DESC LIMIT 15').toArray().map((r) => ({ Rev: r.rev, At: r.at, Values: JSON.parse(r.body) })),
+			History: this.sql.exec('SELECT c.rev, c.at, c.body, a.email FROM config c LEFT JOIN authors a ON a.rev = c.rev ORDER BY c.rev DESC LIMIT 15').toArray().map((r) => ({ Rev: r.rev, At: r.at, By: r.email ?? '', Values: JSON.parse(r.body) })),
 		};
 	}
 
@@ -336,7 +354,7 @@ export class Hub {
 	}
 }
 
-const secure = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const secure = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } });
 
 function validConfig(values) {
 	if (!values || typeof values !== 'object' || Array.isArray(values)) return false;
@@ -344,20 +362,72 @@ function validConfig(values) {
 	return list.length <= 120 && list.every(([k, v]) => /^[A-Za-z]{2,30}$/.test(k) && (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 300)));
 }
 
-async function hubRoute(req, u, env) {
-	if (u.pathname.startsWith('/hub/admin/')) {
-		if (!env.ADMIN_KEY || !same(req.headers.get('x-admin') ?? '', env.ADMIN_KEY)) return secure({ Error: await limited(env, 'ADMIN_LIMIT', req, 'admin') ? 'slow-down' : 'key' }, 403);
-		if (u.pathname === '/hub/admin/stats' && req.method === 'GET') return secure(await (await hub(env).fetch('https://hub/hub/admin/stats')).json());
-		if (u.pathname !== '/hub/admin/config' || req.method !== 'PUT') return secure({ Error: 'not-found' }, 404);
-		const raw = await req.text();
-		let body = null;
-		try {
-			body = raw.length <= 16384 ? JSON.parse(raw) : null;
-		} catch {}
-		if (!Number.isInteger(body?.Rev) || !validConfig(body.Values)) return secure({ Error: 'bad-body' }, 400);
-		const r = await hub(env).fetch('https://hub/hub/admin/config', { method: 'PUT', body: JSON.stringify({ Rev: body.Rev, Values: body.Values }) });
+const ask = async (env, path, body) => (await hub(env).fetch(`https://hub/${path}`, body ? { method: 'PUT', body: JSON.stringify(body) } : undefined)).json().catch(() => null);
+
+async function adminRole(req, env) {
+	const key = req.headers.get('x-admin');
+	if (key) return env.ADMIN_KEY && same(key, env.ADMIN_KEY) ? { Role: 'owner', Key: true } : { Error: 'key' };
+	const a = await identify(req, env);
+	if (!a) return { Error: 'signed-out' };
+	const role = (await ask(env, `admins/role?uid=${a.Uid}`))?.role;
+	if (!role) return { Error: 'not-admin' };
+	return a.Totp ? { Role: role, Uid: a.Uid, Email: a.Email } : { Error: '2fa' };
+}
+
+async function admin(req, op, env) {
+	if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+	const me = await adminRole(req, env);
+	if (me.Error) return secure({ Error: await limited(env, 'ADMIN_LIMIT', req, 'admin') ? 'slow-down' : me.Error }, 403);
+	if (op === 'stats' && req.method === 'GET') return secure({ ...await ask(env, 'hub/admin/stats'), Me: { Role: me.Role, Email: me.Email ?? '' } });
+	if (op === 'admins' && req.method === 'GET') {
+		if (me.Role !== 'owner') return secure({ Error: 'owner-only' }, 403);
+		const list = await ask(env, 'admins/list');
+		return secure(await Promise.all(list.map(async (x) => {
+			const a = await env.ACCOUNTS.getByName(x.id).peek();
+			return { Uid: x.uid, Email: x.email, Role: x.role, At: x.at, Verified: !!a?.Verified, Totp: !!a?.Totp, Ready: !!a?.Ready };
+		})));
+	}
+	if (req.method !== 'PUT') return secure({ Error: 'not-found' }, 404);
+	const raw = await req.text();
+	let b = null;
+	try {
+		b = raw.length <= 16384 ? JSON.parse(raw) : null;
+	} catch {}
+	if (!b || typeof b !== 'object') return secure({ Error: 'bad-body' }, 400);
+	if (op === 'config') {
+		if (!Number.isInteger(b.Rev) || !validConfig(b.Values)) return secure({ Error: 'bad-body' }, 400);
+		const r = await hub(env).fetch('https://hub/hub/admin/config', { method: 'PUT', body: JSON.stringify({ Rev: b.Rev, Values: b.Values, By: me.Uid ? { Uid: me.Uid, Email: me.Email } : null }) });
 		return secure(await r.json(), r.status);
 	}
+	if (me.Role !== 'owner') return secure({ Error: 'owner-only' }, 403);
+	if (op === 'revoke') {
+		if (b.Uid === me.Uid) return secure({ Error: 'self' }, 400);
+		await hub(env).fetch(`https://hub/admins/forget?uid=${encodeURIComponent(String(b.Uid))}`);
+		return secure({ Ok: true });
+	}
+	const email = normEmail(b.Email);
+	if (!email || !env.AUTH_SECRET) return secure({ Error: 'bad-email' }, 400);
+	const stub = await accountByEmail(env, email);
+	if (op === 'owner') {
+		if (!me.Key) return secure({ Error: 'key-only' }, 403);
+		const made = await stub.invite(email, 'sk');
+		const a = await stub.peek();
+		await hub(env).fetch('https://hub/admins/grant', { method: 'PUT', body: JSON.stringify({ ...a, Role: 'owner' }) });
+		return secure({ Link: made.Link ?? '', Sent: !!made.Sent });
+	}
+	if (op === 'grant') {
+		const a = await stub.peek();
+		if (!a?.Ready) return secure({ Error: 'no-account' }, 404);
+		if (!a.Verified && !b.Sure) return secure({ Error: 'unverified', At: a.At }, 409);
+		if ((await ask(env, `admins/role?uid=${a.Uid}`))?.role) return secure({ Error: 'already' }, 409);
+		await hub(env).fetch('https://hub/admins/grant', { method: 'PUT', body: JSON.stringify({ ...a, Role: 'admin' }) });
+		return secure({ Ok: true, Sent: await stub.notifyAdmin() });
+	}
+	return secure({ Error: 'not-found' }, 404);
+}
+
+async function hubRoute(req, u, env) {
+	if (u.pathname.startsWith('/hub/admin/')) return admin(req, u.pathname.slice(11), env);
 	if (await limited(env, 'HUB_LIMIT', req, 'hub')) return new Response('slow down', { status: 429 });
 	if (u.pathname === '/hub/config' && req.method === 'GET') {
 		const r = await hub(env).fetch('https://hub/hub/config');
@@ -376,6 +446,7 @@ export default {
 	async fetch(req, env, ctx) {
 		const u = new URL(req.url);
 		if (u.pathname.startsWith('/live/')) return live(req, u, env);
+		if (u.pathname.startsWith('/account/')) return accountRoute(req, u, env, async (uid) => (await ask(env, `admins/role?uid=${uid}`))?.role ?? '');
 		if (u.pathname.startsWith('/sync/')) return sync(req, u, env);
 		if (u.pathname.startsWith('/download/')) return download(req, u.pathname.slice(10), env, ctx);
 		if (u.pathname.startsWith('/hub/')) return hubRoute(req, u, env);

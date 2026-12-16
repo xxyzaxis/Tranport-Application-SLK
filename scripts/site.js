@@ -48,7 +48,7 @@ writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', '<head>\n\t<m
 
 mkdirSync(join(pub, 'app'), { recursive: true });
 const files = {};
-for (const [rel, p] of walk(pub, '', [], (r) => !r.startsWith('app/') && !r.startsWith('data/') && !r.startsWith('install/') && !r.startsWith('admin/'))) files[rel] = createHash('sha256').update(readFileSync(p)).digest('hex');
+for (const [rel, p] of walk(pub, '', [], (r) => !r.startsWith('app/') && !r.startsWith('data/') && !r.startsWith('install/') && !r.startsWith('privacy/'))) files[rel] = createHash('sha256').update(readFileSync(p)).digest('hex');
 writeFileSync(join(pub, 'app', 'files.json'), JSON.stringify({ Version: version, Shell: shell, Notes: notes, Files: files }));
 writeFileSync(join(pub, 'app', 'manifest.json'), JSON.stringify({ Version: shell, Engine: `shell-${shell}`, Notes: notes, Files: {}, Sources: {} }));
 
@@ -64,7 +64,7 @@ if (process.argv.includes('--app')) {
 	console.log(`[site] app bundle: ${Object.keys(files).length} files`);
 }
 
-cpSync(join(root, 'site', 'cloudflare', 'worker.js'), join(out, 'worker.js'));
+for (const f of ['worker.js', 'accounts.js', 'shared.js']) cpSync(join(root, 'site', 'cloudflare', f), join(out, f));
 cpSync(join(root, 'site', 'cloudflare', 'wrangler.jsonc'), join(out, 'wrangler.jsonc'));
 cpSync(join(root, 'site', 'cloudflare', '_headers'), join(pub, '_headers'));
 

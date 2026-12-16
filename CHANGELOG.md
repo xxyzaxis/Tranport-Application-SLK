@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.3.0
+
+- Sync: choose between an email account and a sync code. Codes work as before. Signing in joins the favorites of both devices.
+- Accounts: your own password, optional two-factor sign-in, a recovery code for a forgotten password or lost phone, a list of signed-in devices, email alerts where email is available.
+- Privacy: new privacy policy, download of all your data, and account deletion that takes effect at once. Accounts and sync codes unused for 2 years are deleted.
+- Visits are counted without storing anything on the device, with a switch to opt out in Settings. Do Not Track and Global Privacy Control are respected.
+- Settings: new Experiments section with smooth vehicle motion and estimated positions.
+- Admins get an Admin button in the navigation, also in the apps. The owner can give admin rights to any account by email.
+
 ## v3.2.0
 
 - Map: buses are a bit bigger again and stops grew with them, so a bus is always slightly smaller than a stop at every zoom.

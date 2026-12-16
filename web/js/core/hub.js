@@ -1,9 +1,13 @@
 import { inBrowser } from './api.js';
 import { SITE } from './sync.js';
+import { pref } from './prefs.js';
+import { store } from './store.js';
 import { APP_VERSION } from './version.js';
 import { applyRemote, preview } from './remote.js';
 
 const native = !!window.__TAURI_INTERNALS__;
+const refused = () => !pref('Stats') || !!navigator.globalPrivacyControl || navigator.doNotTrack === '1';
+let counted = false;
 const LEAVE = 60000;
 const PING = 60000;
 let ws = null;
@@ -12,18 +16,14 @@ let timer = 0;
 let leaving = 0;
 let beat = 0;
 
-function today() {
-	return new Date().toLocaleDateString('sv-SE');
-}
-
 function base() {
 	return native ? SITE : location.origin;
 }
 
 function query() {
 	const q = new URLSearchParams({ p: native ? (/android/i.test(navigator.userAgent) ? 'android' : 'windows') : 'web', v: APP_VERSION });
-	if (!sessionStorage.getItem('sp.visit')) q.set('s', '1');
-	if (localStorage.getItem('sp.seen') !== today()) q.set('n', '1');
+	if (refused()) q.set('o', '1');
+	else if (!counted) q.set('s', '1');
 	return q;
 }
 
@@ -44,8 +44,7 @@ function connect() {
 	ws = sock;
 	sock.onopen = () => {
 		fails = 0;
-		sessionStorage.setItem('sp.visit', '1');
-		localStorage.setItem('sp.seen', today());
+		counted = true;
 		clearInterval(beat);
 		beat = setInterval(() => sock.readyState === WebSocket.OPEN && sock.send('ping'), PING);
 	};
@@ -67,7 +66,16 @@ function connect() {
 
 export function startHub() {
 	if (preview || navigator.webdriver && !localStorage.getItem('sp.hubtest') || !(native || inBrowser)) return;
+	sessionStorage.removeItem('sp.visit');
+	localStorage.removeItem('sp.seen');
 	connect();
+	let was = refused();
+	store.On('settings', () => {
+		if (refused() === was) return;
+		was = refused();
+		drop();
+		connect();
+	});
 	addEventListener('online', connect);
 	addEventListener('pagehide', drop);
 	addEventListener('pageshow', connect);

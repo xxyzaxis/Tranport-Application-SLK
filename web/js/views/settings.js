@@ -1,3 +1,6 @@
+import { cfg } from '../core/remote.js';
+import { openExternal } from './update.js';
+import { POLICY } from './account.js';
 import { h, icon, patch, patchSmooth, toast } from '../core/dom.js';
 import { t, lang } from '../core/i18n.js';
 import { store } from '../core/store.js';
@@ -20,7 +23,7 @@ const MAX_QUICK = 7;
 const pushAvailable = () => !inBrowser && notificationsSupported();
 
 function categories() {
-	return CATEGORIES.filter((c) => c.Only !== 'widgets' || widgetsSupported());
+	return CATEGORIES.filter((c) => (c.Only !== 'widgets' || widgetsSupported()) && (c.Only !== 'lab' || cfg('ShowLab')));
 }
 
 function visible(it, s) {
@@ -206,7 +209,9 @@ export function mount(el, args, ctx) {
 						? h('div', { class: 'sw-row dis' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('LocationDenied'))))
 						: h('button', { class: 'row', onclick: async () => { try { await requestPosition(); } catch {} perm = await permissionState(); drawBody(); } }, icon('locate'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('LocationAllow'))));
 			case 'sync':
-				return h('a', { class: 'row', href: '#sync', style: { textDecoration: 'none', color: 'inherit' } }, icon('sync'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('Sync')), h('span', { class: 't2' }, store.Get('sync')?.Code ? `${t('SyncOn')} · ${store.Get('sync').Code.slice(0, 4)}-…` : t('SyncSub'))), icon('chev', 's'));
+				return h('a', { class: 'row', href: '#sync', style: { textDecoration: 'none', color: 'inherit' } }, icon('sync'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('Sync')), h('span', { class: 't2' }, store.Get('sync')?.Token ? `${t('SyncOn')} · ${store.Get('sync').Email}` : store.Get('sync')?.Code ? `${t('SyncOn')} · ${store.Get('sync').Code.slice(0, 4)}-…` : t('A_Choose'))), icon('chev', 's'));
+			case 'policy':
+				return h('button', { class: 'row', onclick: () => openExternal(POLICY) }, icon('shield'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('A_Policy'))), icon('chev', 's'));
 			case 'storage':
 				return h('div', null,
 					h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('S_Storage')), h('span', { class: 't2' }, storage == null ? '…' : t('S_StorageUsed', { size: storage }))),

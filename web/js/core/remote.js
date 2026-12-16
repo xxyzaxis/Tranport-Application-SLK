@@ -24,7 +24,7 @@ export const SCHEMA = [
 		num('RingCycle', 'Time between rings', 2, .5, 8, .1, 's'),
 		num('RingReach', 'How far the ring travels', .6, 0, 3, .05, '×'),
 	] },
-	{ id: 'motion', label: 'Smooth vehicle motion', items: [
+	{ id: 'motion', label: 'Experiment: smooth vehicle motion', items: [
 		flag('DefPredict', 'On for people who never changed the setting', false),
 		num('MotionMax', 'Top speed in town', 43, 15, 100, 1, 'km/h'),
 		num('MotionDwell', 'Wait at each stop', 17, 0, 90, 1, 's'),
@@ -36,9 +36,14 @@ export const SCHEMA = [
 	] },
 	{ id: 'app', label: 'App', items: [
 		num('PollScale', 'Time between live updates', 1, 1, 6, .25, '×', 'Higher means fewer requests and slower updates.'),
+		flag('ShowLab', 'Show Experiments in Settings', true),
 		flag('TabTrains', 'Show the Trains tab', true),
 		flag('TabSad', 'Show the SAD tab', true),
 		flag('TabPlanner', 'Show the Planner tab', true),
+	] },
+	{ id: 'legal', label: 'Privacy policy', items: [
+		text('LegalName', 'Who runs this site (name)', 'GDPR requires this. It appears in the privacy policy.'),
+		text('LegalContact', 'Contact email or address for privacy requests', 'Visible to everyone.'),
 	] },
 	{ id: 'notice', label: 'Announcement', items: [
 		flag('NoticeOn', 'Show the announcement', false),
