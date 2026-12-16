@@ -141,20 +141,26 @@ const loadSvg = (svg, w, h = w) => new Promise((resolve) => {
 });
 const BUS = '<path fill-rule="evenodd" d="M10.3 5h3.4v1.1h1.5a1.8 1.8 0 0 1 1.8 1.8v.5h1v1.9h-1v5.1a.8.8 0 0 1-.8.8h-.3v1.5h-2.1v-1.5h-3.6v1.5H8.1v-1.5h-.3a.8.8 0 0 1-.8-.8v-5.1H6V8.4h1v-.5a1.8 1.8 0 0 1 1.8-1.8h1.5ZM8.2 8.1v3.7h7.6V8.1ZM8.9 13.1a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Zm6.2 0a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8Z"/>';
 
-// A map pin whose tip marks the exact place: a colored drop with a light disc and a bus (or a star) in it.
-function pinSign(w, body, ink, disc, glyph) {
+const STAR = '<path d="M12 5.4l1.95 3.95 4.35.63-3.15 3.07.74 4.34L12 15.34l-3.89 2.05.74-4.34L5.7 9.98l4.35-.63z"/>';
+
+// Main stations: a large map pin whose tip marks the place, with a shaded side and a bus (or a star) on a white disc.
+function pinSign(w, body, shade, ink, glyph) {
 	const h = Math.round(w * 4 / 3);
-	const drop = 'M12 31C9.5 26.4 1.4 19.3 1.4 11.8a10.6 10.6 0 0 1 21.2 0C22.6 19.3 14.5 26.4 12 31Z';
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${h * 2}" viewBox="0 0 24 32"><path d="${drop}" fill="${body}" stroke="#fff" stroke-width="1.3"/><circle cx="12" cy="11.6" r="8.1" fill="${disc}"/><g fill="${ink}">${glyph}</g></svg>`, w * 2, h * 2);
+	const drop = 'M12 31C9.5 26.4 1.3 19.3 1.3 11.8a10.7 10.7 0 0 1 21.4 0C22.7 19.3 14.5 26.4 12 31Z';
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${h * 2}" viewBox="0 0 24 32"><defs><clipPath id="c"><path d="${drop}"/></clipPath></defs><path d="${drop}" fill="${body}"/><path clip-path="url(#c)" d="M4 24.5C13 23 20 18 24 11V32H4Z" fill="${shade}"/><path d="${drop}" fill="none" stroke="#fff" stroke-width="1.2"/><circle cx="12" cy="11.6" r="8.7" fill="#fff"/><g fill="${ink}" transform="translate(12 11.6) scale(1.02) translate(-12 -11.35)">${glyph}</g></svg>`, w * 2, h * 2);
 }
 
-const stopSign = (sel) => (sel ? pinSign(32, '#1b1b1b', '#fff', '#e5383b', BUS) : pinSign(22, '#e5383b', '#a4161a', '#fff', BUS));
-const stationSign = (fav) => (fav
-	? pinSign(34, '#f5b301', '#7a5200', '#fff', '<path d="M12 6.4l1.65 3.35 3.7.54-2.68 2.6.64 3.68L12 14.83l-3.31 1.74.64-3.68-2.68-2.6 3.7-.54z"/>')
-	: pinSign(34, '#e5383b', '#a4161a', '#fff', BUS));
+// Ordinary stops: a small bus stop sign on a pole, standing on the place.
+function poleSign(w, face, ink, edge) {
+	const h = Math.round(w * 4 / 3);
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="${h * 2}" viewBox="0 0 24 32"><path d="M12 17v13.4M8.6 30.4h6.8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><rect x="1" y="1" width="22" height="18" rx="4.6" fill="#fff"/><path d="M12 17v13.2M8.8 30.2h6.4" stroke="${edge}" stroke-width="2.5" stroke-linecap="round"/><rect x="2.2" y="2.2" width="19.6" height="15.6" rx="3.4" fill="${face}" stroke="${edge}" stroke-width="1.6"/><g fill="${ink}" transform="translate(12 10.1) scale(.93) translate(-12 -11.6)">${BUS}</g></svg>`, w * 2, h * 2);
+}
+
+const RED = '#e5383b';
+const stopSign = (kind) => (kind === 'stop-sel' ? pinSign(38, '#1f1f1f', '#000000', '#1f1f1f', BUS) : kind === 'stop-main' ? poleSign(25, RED, '#fff', '#a4161a') : poleSign(21, '#ffffff', '#2d3138', '#2d3138'));
+const stationSign = (fav) => (fav ? pinSign(42, '#ffc61a', '#eea200', '#b36b00', STAR) : pinSign(42, '#f5484b', '#cf2a30', '#a4161a', BUS));
 
 function stopImage(sel, dark) {
-	if (modern) return stopSign(sel, dark);
 	const acc = token('--acc', '#0a63d1');
 	const face = sel ? acc : dark ? '#2c2c2e' : '#ffffff';
 	const ink = sel ? '#ffffff' : dark ? '#d1d1d6' : '#3a3a3c';
@@ -243,7 +249,7 @@ function alertImage() {
 }
 
 function majorImage(fav, dark) {
-	if (modern) return stationSign(fav, dark);
+	if (modern) return stationSign(fav);
 	const face = fav ? '#ffcc00' : dark ? '#0a84ff' : '#0a60d6';
 	const ink = fav ? '#1c1c1e' : '#fff';
 	const glyph = fav
@@ -260,8 +266,7 @@ function majorImage(fav, dark) {
 
 async function addModeImages(dark) {
 	await Promise.all([
-		...[true, false].map((sel) => stopImage(sel, dark).then((img) => {
-			const id = sel ? 'stop-sel' : 'stop';
+		...['stop', 'stop-sel', 'stop-main'].map((id) => (modern ? stopSign(id) : stopImage(id === 'stop-sel', dark)).then((img) => {
 			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
 		})),
 		alertImage().then((img) => {
@@ -654,14 +659,17 @@ function addLayers() {
 		'circle-stroke-width': 1.5,
 	} });
 	map.addLayer({ id: 'stop-cluster-count', type: 'symbol', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': FONTS[family()].Bold, 'text-size': 11, 'text-allow-overlap': true }, paint: { 'text-color': modern ? '#ffffff' : dark ? '#f2f2f5' : '#14161b' } });
+	// The signs of a main station appear as its large pin fades out, so a station is never drawn twice.
+	const under = ['case', ['all', ['==', ['get', 'main'], 1], ['==', ['get', 'sel'], 0]], 0, 1];
+	const signFade = modern ? ['interpolate', ['linear'], ['zoom'], 14.4, under, 15.1, 1] : 1;
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
-		'icon-image': ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
+		'icon-image': ['case', ['==', ['get', 'sel'], 1], 'stop-sel', ['==', ['get', 'main'], 1], 'stop-main', 'stop'],
 		'icon-anchor': modern ? 'bottom' : 'center',
 		'icon-size': stopSize(),
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
-		'symbol-sort-key': ['get', 'sel'],
-	} });
+		'symbol-sort-key': ['+', ['*', 2, ['get', 'sel']], ['get', 'main']],
+	}, paint: { 'icon-opacity': signFade } });
 	map.addLayer({ id: 'stop-labels', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
 		'text-field': ['case', ['==', ['get', 'sel'], 1], ['get', 'name'], poiShown ? ['==', ['get', 'osm'], 1] : false, '', ['step', ['zoom'], '', 16.5, ['get', 'name']]],
 		'text-font': FONTS[family()].Regular,
@@ -679,7 +687,7 @@ function addLayers() {
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.8, 17, ['case', ['==', ['get', 'sel'], 1], 1.35, 1]],
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
-	}, paint: { 'icon-color': ['case', ['==', ['get', 'sel'], 1], modern ? '#1b1b1b' : acc, modern ? '#e5383b' : muted], 'icon-halo-color': modern ? '#fff' : halo, 'icon-halo-width': 1.4, 'icon-translate': modern ? ['interpolate', ['linear'], ['zoom'], 14, ['literal', [0, -16]], 17, ['literal', [0, -22]], 19, ['literal', [0, -28]]] : [0, 0], 'icon-translate-anchor': 'viewport' } });
+	}, paint: { 'icon-color': ['case', ['==', ['get', 'sel'], 1], modern ? '#1b1b1b' : acc, modern ? ['case', ['==', ['get', 'main'], 1], RED, '#2d3138'] : muted], 'icon-halo-color': modern ? '#fff' : halo, 'icon-halo-width': 1.4, 'icon-translate': modern ? ['interpolate', ['linear'], ['zoom'], 14, ['literal', [0, -16]], 17, ['literal', [0, -22]], 19, ['literal', [0, -28]]] : [0, 0], 'icon-translate-anchor': 'viewport', 'icon-opacity': signFade } });
 	addBuildings(dark);
 	if (map.getLayer('buildings-3d') && !prefs.Buildings) map.setLayoutProperty('buildings-3d', 'visibility', 'none');
 	const bg = dark ? '#000' : '#fff';
@@ -968,6 +976,7 @@ function ping() {
 }
 
 let snapped = [];
+let mainStops = new Set();
 let shifts = new Map();
 let dodgeFrame = 0;
 let dodgeDrawn = 0;
@@ -977,7 +986,7 @@ function drawStops() {
 	put('stops', fc(snapped.map((s) => {
 		const d = shifts.get(s.Id);
 		const at = d ? [s.Lon + d.x * m / (111320 * Math.cos(s.Lat * Math.PI / 180)), s.Lat - d.y * m / 110540] : [s.Lon, s.Lat];
-		return { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } };
+		return { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, main: mainStops.has(s.Id) || mainStops.has(s.Name) ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } };
 	})));
 }
 
@@ -1410,6 +1419,7 @@ export function setAlerts(list) {
 
 export function setMajor(list) {
 	data.major = list.filter(located);
+	if (data.major.length) mainStops = new Set(data.major.flatMap((m) => [...m.Ids, m.Name]));
 	push();
 }
 

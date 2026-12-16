@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.1.1
+
+- Main stations and ordinary stops now look different: main stations are large red pins, ordinary stops are small bus stop signs on a pole. Zoomed in, the signs of a main station are red.
+
 ## v4.1.0
 
 - Much smoother. Buses glide instead of jumping, the map no longer redraws when nothing changed, and it uses less than half the processing power with buses on screen.
