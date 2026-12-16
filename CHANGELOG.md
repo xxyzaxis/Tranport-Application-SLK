@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.0.0
+
+- New design. On a computer the navigation is on the far left, the content next to it, and the map fills the rest of the window. On a phone the map and the sliding panel stay, with a lighter tab bar.
+- Departures: the destination, delay and times line up in one compact list, and sorting moved next to the filter.
+- Planner: clear start and destination, shortcuts before you search, and easier to read journeys.
+- Settings and the admin panel follow the same design.
+- Live, estimated and timetable data each have their own mark.
+- New logo, icons and typeface.
+- Prefer the old look? Settings → Appearance → Design → Legacy. It applies to that device only.
+
 ## v3.4.1
 
 - Admin panel: the motion preview follows one real bus instead of a made-up one, draws it once, and shows how far off it was at each real report. A button shows the positions the bus reports.

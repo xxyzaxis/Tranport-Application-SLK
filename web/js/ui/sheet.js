@@ -1,4 +1,5 @@
 import { setPadding } from './map.js';
+import { modern } from '../core/design.js';
 
 const sheet = document.getElementById('sheet');
 const grab = document.getElementById('grab');
@@ -15,6 +16,12 @@ const view = () => document.getElementById('view');
 
 function apply() {
 	document.documentElement.style.setProperty('--dock', `${dock.offsetHeight}px`);
+	if (desktop.matches && modern) {
+		const css = getComputedStyle(document.documentElement);
+		const extra = Math.max(0, parseInt(css.getPropertyValue('--panel'), 10) - parseInt(css.getPropertyValue('--panel-map') || css.getPropertyValue('--panel'), 10)) || 0;
+		setPadding({ left: 20 + extra, top: 20, right: 60, bottom: 20 }, true);
+		return;
+	}
 	if (desktop.matches) {
 		setPadding({ left: Math.round(sheet.getBoundingClientRect().right) + 16, top: 20, right: 64, bottom: 20 });
 		return;

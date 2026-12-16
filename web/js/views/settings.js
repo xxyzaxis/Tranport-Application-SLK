@@ -1,4 +1,5 @@
 import { confirmDialog } from '../ui/dialog.js';
+import { reapply } from '../ui/sheet.js';
 import { signOut } from '../core/account.js';
 import { cfg } from '../core/remote.js';
 import { openExternal } from './update.js';
@@ -59,6 +60,7 @@ export function mount(el, args, ctx) {
 	let storage = null;
 	const root = document.documentElement;
 	root.classList.add('wide-settings');
+	reapply();
 
 	const search = searchField({ placeholder: t('S_SearchPh'), label: t('S_SearchPh'), onInput: (v) => {
 		query = v;
@@ -236,7 +238,7 @@ export function mount(el, args, ctx) {
 					h('div', { class: 'sub-h' }, t('S_DataStates')),
 					h('div', { class: 'sw-row' }, h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendLive')))),
 					h('div', { class: 'sw-row' }, h('span', { class: 'pill est' }, t('Estimated')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendEst')))),
-					h('div', { class: 'sw-row' }, h('span', { class: 'pill' }, t('Scheduled')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendSched')))),
+					h('div', { class: 'sw-row' }, h('span', { class: 'pill sched' }, t('Scheduled')), h('div', { class: 'main' }, h('span', { class: 't2' }, t('LegendSched')))),
 				);
 			case 'notify':
 				if (!pushAvailable()) return note(t('Notifications'), inBrowser && notificationsSupported() ? t('S_NotifyServerOnly') : t('NotifyUnsupported'));
@@ -516,5 +518,6 @@ export function mount(el, args, ctx) {
 		removeEventListener('online', net);
 		removeEventListener('offline', net);
 		root.classList.remove('wide-settings');
+		reapply();
 	};
 }

@@ -102,12 +102,12 @@ export function mount(el, args, ctx) {
 		const watchKey = { Type: 'departure', Provider: prov, Trip: ref, Seq: from?.Seq ?? tr.Stops[0].Seq };
 		const v = tr.Vehicle;
 		const pills = [];
-		if (offline) pills.push(h('span', { class: 'pill' }, icon('offline', 's'), t('Offline')), h('span', { class: 'pill' }, t('Scheduled')));
+		if (offline) pills.push(h('span', { class: 'pill' }, icon('offline', 's'), t('Offline')), h('span', { class: 'pill sched' }, t('Scheduled')));
 		else if (tr.Cancelled) pills.push(h('span', { class: 'pill bad' }, t('Cancelled')));
 		else if (v?.Kind === 'live') pills.push(h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('LivePosition'), v.Ts ? [' · ', since(v.Ts)] : null));
 		else if (v?.Kind === 'estimated') pills.push(h('span', { class: 'pill est' }, v.Basis === 'realtime-delay' ? t('EstimatedDelay') : t('Estimated')));
 		else if (tr.Realtime?.HasTrip) pills.push(h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live')));
-		else pills.push(h('span', { class: 'pill' }, t('Scheduled')));
+		else pills.push(h('span', { class: 'pill sched' }, t('Scheduled')));
 		const cur = tr.Stops[pos.Next];
 		if (cur?.Delay !== null && cur?.Delay !== undefined && !tr.Cancelled) pills.push(h('span', { class: `pill ${cur.Delay >= 300 ? 'bad' : cur.Delay >= 60 ? 'warn' : 'live'}` }, cur.Delay >= 60 ? icon('timer', 's') : null, delayText(cur.Delay)));
 		const op = provider(prov)?.Short;

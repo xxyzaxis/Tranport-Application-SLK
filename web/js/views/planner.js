@@ -1,4 +1,5 @@
 import { h, icon, patch, toast } from '../core/dom.js';
+import { modern } from '../core/design.js';
 import { t, locale } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
@@ -90,7 +91,8 @@ export function mount(el, args, ctx) {
 		drawPins();
 		run();
 	} }, icon('swap'));
-	const box = h('div', { class: 'pl' }, h('span', { class: 'mk' }), fromIn, swap, h('span', { class: 'dv' }), h('span', { class: 'mk to' }), toIn);
+	const sign = (to) => (modern ? h('span', { class: `sym ${to ? 'to' : ''}`.trim() }, icon(to ? 'flag' : 'pin')) : h('span', { class: `mk ${to ? 'to' : ''}`.trim() }));
+	const box = h('div', { class: 'pl' }, sign(false), fromIn, swap, h('span', { class: 'dv' }), sign(true), toIn);
 	const results = h('div');
 	patch(el, topBar({ title: t('Planner') }), box, h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), sug, results);
 
@@ -253,7 +255,18 @@ export function mount(el, args, ctx) {
 				toIn.value = j.To.Label;
 				run();
 			} }, icon(ic), h('div', { class: 'main' }, h('span', { class: 't1' }, `${j.From.Label} → ${j.To.Label}`)), icon('chev', 's'));
+			const stops = modern ? store.Get('favorites').Stops.slice(0, 5) : [];
+			const places = modern ? store.Get('recent').Places.filter((p) => !stops.some((f) => f.Name === p.Name)).slice(0, 4) : [];
+			const pick = (ic, label, o) => h('button', { class: 'row', onclick: () => {
+				active = state.From ? 'To' : 'From';
+				choose({ Label: label, ...o });
+			} }, icon(ic), h('div', { class: 'main' }, h('span', { class: 't1' }, label)), icon('chev', 's'));
 			return patch(results,
+				modern ? h('p', { class: 'plhint' }, t('PlanHint')) : null,
+				modern ? h('section', { class: 'sec' }, h('h2', null, t(state.From ? 'To' : 'From')),
+					h('div', null, state.From ? null : pick('locate', t('CurrentLocation'), { Current: true }), pick('map', t('PickOnMap'), { Pick: true }),
+						stops.map((f) => pick('star', f.Name, { Spec: f.Ids[0], Lat: f.Lat, Lon: f.Lon })),
+						places.map((p) => pick('history', p.Name, { Spec: p.Stops[0], Lat: p.Lat, Lon: p.Lon })))) : null,
 				favs.length ? section(t('Favorites'), h('div', null, favs.map((j) => row(j, 'star')))) : null,
 				recent.length ? section(t('Recent'), h('div', null, recent.map((j) => row(j, 'clock')))) : null,
 			);

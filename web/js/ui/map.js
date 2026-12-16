@@ -1,6 +1,7 @@
 import { t } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
 import { iconPath } from '../core/dom.js';
+import { modern } from '../core/design.js';
 import { cfg, onRemote } from '../core/remote.js';
 import { observe, place as predictPlace, predicted as isPredicted } from '../core/predict.js';
 
@@ -858,12 +859,13 @@ function sizeMarker() {
 
 function fitCard(card) {
 	const area = map.getContainer().getBoundingClientRect();
-	const pad = matchMedia('(min-width: 900px)').matches ? { left: 470, top: 12 } : { left: 8, top: 8 };
+	const pad = matchMedia('(min-width: 900px)').matches && !modern ? { left: 470, top: 12 } : { left: 8, top: 8 };
 	card.classList.remove('below');
 	card.style.setProperty('--shift', '0px');
 	const r = card.getBoundingClientRect();
 	let shift = 0;
-	if (r.right > area.right - 8) shift = r.right - (area.right - 8);
+	const edge = area.right - (modern ? 60 : 8);
+	if (r.right > edge) shift = r.right - edge;
 	if (r.left - shift < area.left + pad.left) shift = r.left - (area.left + pad.left);
 	card.style.setProperty('--shift', `${Math.round(shift)}px`);
 	if (r.top < area.top + pad.top + 56) card.classList.add('below');
@@ -1154,8 +1156,12 @@ export function on(kind, fn) {
 	handlers[kind] = fn;
 }
 
-export function setPadding(p) {
-	map?.setPadding(p);
+export function setPadding(p, smooth = false) {
+	if (!map) return;
+	const old = map.getPadding();
+	if (Object.keys(p).every((k) => p[k] === old[k])) return;
+	if (smooth && !map.isMoving() && !reducedMotion()) map.easeTo({ padding: p, duration: 200 });
+	else map.setPadding(p);
 }
 
 function ctlButton(name, label, onClick) {

@@ -3,6 +3,7 @@ import { onRemote, cfg } from './remote.js';
 
 export const DEFAULTS = {
 	StartMode: 'screen',
+	Design: 'modern',
 	Density: 'comfortable',
 	Motion: 'system',
 	UseLocation: true,
@@ -21,7 +22,7 @@ onRemote(() => {
 	DEFAULTS.Map.Predict = cfg('DefPredict');
 });
 
-export const LOCAL_ONLY = ['Debug', 'LocationAsked', 'Density', 'Motion', 'StartMode', 'UseLocation', 'Widget', 'Stats'];
+export const LOCAL_ONLY = ['Debug', 'LocationAsked', 'Design', 'Density', 'Motion', 'StartMode', 'UseLocation', 'Widget', 'Stats'];
 
 export function pref(path, s = store.Get('settings')) {
 	const parts = path.split('.');

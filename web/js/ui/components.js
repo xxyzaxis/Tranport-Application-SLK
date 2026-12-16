@@ -225,9 +225,9 @@ export function alertCard(count, lines, onClick) {
 	);
 }
 
-export function placeRow(p, onClick, { departures = true, query = '' } = {}) {
-	return h('button', { class: 'row', onclick: onClick },
-		placeIcon(p.Modes),
+export function placeRow(p, onClick, { departures = true, query = '', fav = false } = {}) {
+	return h('button', { class: `row ${fav ? 'favrow' : ''}`.trim(), onclick: onClick },
+		fav ? h('span', { class: 'ico' }, icon('star')) : placeIcon(p.Modes),
 		h('div', { class: 'main' },
 			h('span', { class: 't1' }, highlight(p.Name, query)),
 			h('span', { class: 't2' },

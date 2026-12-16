@@ -1,4 +1,5 @@
-import { h, icon, patch, toast, motionOk } from './core/dom.js';
+import { h, icon, logo, patch, toast, motionOk } from './core/dom.js';
+import { modern } from './core/design.js';
 import { t, lang } from './core/i18n.js';
 import { store } from './core/store.js';
 import { loadCatalog, city, getCatalog } from './core/catalog.js';
@@ -72,8 +73,16 @@ function applyRemoteConfig() {
 	renderTabs();
 }
 
+let drawnTabs = '';
+
 function renderTabs() {
-	patch(tabsEl, tabs.map((tb) => h('button', { role: 'tab', 'aria-selected': tb.Id === currentTab ? 'true' : 'false', 'aria-label': t(tb.Label), onclick: () => go(tb.Id, { root: true }) }, h('span', { class: 'ti' }, icon(tb.Icon, 'nav')), h('span', null, t(tb.Label)))));
+	const key = `${tabs.map((tb) => tb.Id)}|${lang()}`;
+	if (key === drawnTabs) {
+		for (const b of tabsEl.children) b.setAttribute('aria-selected', b.dataset.tab === currentTab ? 'true' : 'false');
+		return;
+	}
+	drawnTabs = key;
+	patch(tabsEl, tabs.map((tb) => h('button', { role: 'tab', 'data-tab': tb.Id, 'aria-selected': tb.Id === currentTab ? 'true' : 'false', 'aria-label': t(tb.Label), onclick: () => go(tb.Id, { root: true }) }, h('span', { class: 'ti' }, icon(tb.Icon, 'nav')), h('span', null, t(tb.Label)))));
 }
 
 export function go(hash, { root = false, replace = false } = {}) {
@@ -167,6 +176,7 @@ async function boot() {
 	const { applyDebug } = await import('./views/debug.js');
 	applyDebug();
 	store.On('settings', applyDebug);
+	if (modern) document.getElementById('dock').prepend(h('div', { class: 'brand' }, logo(), h('b', null, 'Spoje')));
 	initSheet();
 	renderTabs();
 	let catalog;

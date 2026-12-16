@@ -1,4 +1,5 @@
 import { h, icon, patch, toast } from '../core/dom.js';
+import { modern } from '../core/design.js';
 import { t } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
@@ -6,7 +7,7 @@ import { usableIds, provider, usable } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { lastPosition, requestPosition, permissionState } from '../core/location.js';
 import { hm, delayText } from '../core/format.js';
-import { placeRow, section, skeleton, empty, staleNote, topBar, iconButton, badge, note, searchField } from '../ui/components.js';
+import { placeRow, alertCard, section, skeleton, empty, staleNote, topBar, iconButton, badge, note, searchField } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { stopHash, mapStopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
 import { statusNotes } from './home.js';
@@ -71,7 +72,7 @@ export function mount(el, args, ctx) {
 		const delayed = r.Items.filter((x) => x.Kind === 'delayed').flatMap((x) => x.Items.map((i) => ({ ...i, Line: x.Lines[0] }))).sort((a, b) => b.Delay - a.Delay);
 		const other = r.Items.filter((x) => x.Kind !== 'delayed');
 		patch(parts.dis,
-			other.length ? h('button', { class: 'note warn', style: { width: '100%', textAlign: 'left' }, onclick: () => ctx.go('disruptions/rail') }, icon('alert'), h('div', { style: { flex: 1 } }, h('b', null, `${t('Disruptions')} · ${other.length}`)), icon('chev', 's')) : null,
+			other.length ? modern ? alertCard(other.length, other.slice(0, 3).map((x) => x.Header || x.Lines.join(', ')).join(' · '), () => ctx.go('disruptions/rail')) : h('button', { class: 'note warn', style: { width: '100%', textAlign: 'left' }, onclick: () => ctx.go('disruptions/rail') }, icon('alert'), h('div', { style: { flex: 1 } }, h('b', null, `${t('Disruptions')} · ${other.length}`)), icon('chev', 's')) : null,
 			delayed.length ? section(t('DelayedServices'), h('div', null, delayed.slice(0, 4).map((d) => h('button', { class: 'row', onclick: () => ctx.go(`trip/${providers[0]}/${encodeURIComponent(d.Trip)}`) }, h('span', { class: 'badge train' }, d.Line), h('div', { class: 'main' }, h('span', { class: 't1' }, d.Headsign)), h('span', { class: 'dl bad' }, delayText(d.Delay))))), delayed.length > 4 ? { Label: `${delayed.length}`, onClick: () => ctx.go('disruptions/rail') } : null) : null,
 		);
 		return r.Refresh ?? 120;
@@ -82,7 +83,7 @@ export function mount(el, args, ctx) {
 	if (favs.length || favTrains.length) {
 		tasks.push(new LiveTask(async (signal) => {
 			const rows = await Promise.all(favs.map(async (f) => ({ ...f, Stops: f.Ids, Departures: (await api('/api/departures', { signal, params: { stops: f.Ids, limit: 3, window: 4 * 3600 } }).catch(() => ({ Items: [] }))).Items })));
-			patch(parts.favs, section(t('Favorites'), h('div', null, favoriteTripRows(favTrains, ctx.go), rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)))))));
+			patch(parts.favs, section(t('Favorites'), h('div', null, favoriteTripRows(favTrains, ctx.go), rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)), { fav: modern })))));
 			return 60;
 		}, { interval: 60 }));
 	}

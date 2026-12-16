@@ -15,7 +15,7 @@ const PAGES = [
 	{ id: 'overview', label: 'Overview', icon: 'grid', sub: 'How the site and apps are doing right now.', build: overviewPage },
 	{ id: 'analytics', label: 'Analytics', icon: 'chart', sub: 'Anonymous totals. Nobody can be identified from them.', build: analyticsPage },
 	{ id: 'map', label: 'Map configuration', icon: 'map', sub: 'Sizes and behavior of everything on the map.', build: mapPage },
-	{ id: 'behavior', label: 'Behavior & animations', icon: 'zap', sub: 'How buses move between position updates.', build: behaviorPage },
+	{ id: 'behavior', label: 'Behavior & animations', icon: 'track', sub: 'How buses move between position updates.', build: behaviorPage },
 	{ id: 'experiments', label: 'Experiments', icon: 'flask', sub: 'Decide which unfinished features people can use.', build: experimentsPage },
 	{ id: 'app', label: 'Application', icon: 'sliders', sub: 'Switches that apply to the whole app.', build: appPage },
 	{ id: 'announcements', label: 'Announcements', icon: 'horn', sub: 'A message at the top of the map for everyone.', build: noticePage },

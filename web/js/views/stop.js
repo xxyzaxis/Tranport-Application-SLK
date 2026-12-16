@@ -1,5 +1,6 @@
 import { cfg } from '../core/remote.js';
 import { h, icon, patch, toast } from '../core/dom.js';
+import { modern } from '../core/design.js';
 import { t } from '../core/i18n.js';
 import { api } from '../core/api.js';
 import { store } from '../core/store.js';
@@ -7,7 +8,7 @@ import { provider } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { normalize } from '../core/text.js';
 import { hm, nowSec } from '../core/format.js';
-import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor } from '../ui/components.js';
+import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown } from '../ui/components.js';
 import { focus, fit, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
 import { favoriteStop, toggleFavoriteStop, stopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
@@ -139,9 +140,15 @@ export function mount(el, args, ctx) {
 	const notes = h('div');
 	// The operator's timetable has ended or not started yet: say so instead of only "no departures".
 	const statusBox = h('div', null, statusNotes(providerIds.map((id) => provider(id)).filter(Boolean)));
-	const sortBar = h('div', { class: 'seg sm sortbar' });
-	const list = h('div', null, skeleton(6));
-	patch(el, top, sub, chips, seg, filterBar, statusBox, notes, sortBar, list, ttButton);
+	const sortBar = h('div', { class: modern ? '' : 'seg sm sortbar' });
+	const sorts = [['time', 'S_SortTime'], ['fav', 'S_SortFav'], ['line', 'S_SortLine']];
+	if (modern) sortBar.append(dropdown({ label: t('S_Sort'), value: pref('Dep.Sort'), options: sorts.map(([k, label]) => [k, t(label)]), onChange: (v) => {
+		setPref('Dep.Sort', v);
+		draw();
+	} }));
+	const list = h('div', { class: modern ? 'rows' : null }, skeleton(6));
+	if (modern) patch(el, top, sub, chips, seg, statusBox, notes, h('div', { class: 'depbar' }, filterBar, h('h2', null, rail ? '' : t('Departures')), sortBar), list, ttButton);
+	else patch(el, top, sub, chips, seg, filterBar, statusBox, notes, sortBar, list, ttButton);
 
 	const favLine = (d) => store.Get('favorites').Lines.find((l) => l.Provider === d.Provider && l.Id === d.Line?.Id) ?? null;
 	const isFav = (d) => !!(favLine(d) || favoriteTrip(d.Provider, d.Trip));
@@ -189,7 +196,7 @@ export function mount(el, args, ctx) {
 		platforms = stopIds.map((id) => platformInfo(items, id, center));
 		drawPlatforms();
 		if (stopIds.length < 2) return patch(chips);
-		patch(chips, h('div', { class: 'chips dirs', style: { margin: '0 -16px 6px' } },
+		patch(chips, h('div', { class: 'chips dirs tabsrow', style: modern ? null : { margin: '0 -16px 6px' } },
 			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => { only = ''; draw(); } }, t('AllDirections')),
 			platforms.map((p) => h('button', { class: `chip dir ${only === p.Id ? 'on' : ''}`, onclick: () => pick(p.Id), title: p.Name },
 				p.Heading !== null ? arrowIcon(p.Heading) : null,
@@ -198,13 +205,13 @@ export function mount(el, args, ctx) {
 	}
 
 	function drawSort(show) {
+		sortBar.hidden = !show;
+		if (modern) return;
 		const cur = pref('Dep.Sort');
-		const opts = [['time', 'S_SortTime'], ['fav', 'S_SortFav'], ['line', 'S_SortLine']];
-		patch(sortBar, show ? opts.map(([k, label]) => h('button', { 'aria-pressed': cur === k ? 'true' : 'false', onclick: () => {
+		patch(sortBar, show ? sorts.map(([k, label]) => h('button', { 'aria-pressed': cur === k ? 'true' : 'false', onclick: () => {
 			setPref('Dep.Sort', k);
 			draw();
 		} }, t(label))) : null);
-		sortBar.hidden = !show;
 	}
 
 	function draw() {
@@ -222,7 +229,7 @@ export function mount(el, args, ctx) {
 		place = { Name: s.Name, Stops: ids, Modes: [...new Set(r.Stops.flatMap((x) => x.Modes ?? []))], Lat: s.Lat, Lon: s.Lon };
 		title.textContent = s.Name;
 		const fetched = Math.max(0, ...(r.Realtime ?? []).map((x) => x.FetchedAt ?? 0));
-		const status = offline ? h('span', { class: 'pill' }, icon('offline', 's'), t('Offline')) : r.Realtime?.length ? h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live'), fetched ? [' · ', since(fetched)] : null) : h('span', { class: 'pill' }, t('Scheduled'));
+		const status = offline ? h('span', { class: 'pill' }, icon('offline', 's'), t('Offline')) : r.Realtime?.length ? h('span', { class: 'pill live' }, h('span', { class: 'livedot' }), t('Live'), fetched ? [' · ', since(fetched)] : null) : h('span', { class: 'pill sched' }, t('Scheduled'));
 		const lost = r.Stops.every((x) => !x.Lat && !x.Lon);
 		patch(sub, ...modeIcons(place.Modes), status, lost ? h('span', { class: 'pill', title: t('NoLocationSub') }, icon('pin', 's'), t('NoLocation')) : null);
 	}

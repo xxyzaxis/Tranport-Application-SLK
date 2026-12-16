@@ -1,4 +1,5 @@
 import { h, icon, patch, toast } from '../core/dom.js';
+import { modern } from '../core/design.js';
 import { t } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
@@ -58,7 +59,7 @@ export function mount(el, args, ctx) {
 	if (category === 'regional') {
 		const ops = usable('regional');
 		if (ops.length > 1) {
-			const draw = () => patch(live.ops, h('div', { class: 'chips', style: { margin: '6px -16px 0' } },
+			const draw = () => patch(live.ops, h('div', { class: 'chips tabsrow', style: modern ? null : { margin: '6px -16px 0' } },
 				h('button', { class: `chip ${operator ? '' : 'on'}`, onclick: () => { operator = ''; sessionStorage.setItem('sp.op', ''); draw(); refreshAll(); } }, t('All')),
 				ops.map((p) => h('button', { class: `chip ${operator === p.Id ? 'on' : ''}`, onclick: () => { operator = p.Id; sessionStorage.setItem('sp.op', p.Id); draw(); refreshAll(); } }, p.Short)),
 			));
@@ -136,7 +137,7 @@ export function mount(el, args, ctx) {
 			return { ...f, Departures: r?.Items ?? [], Stops: f.Ids, Refresh: r?.Refresh };
 		}));
 		patch(live.favs, section(t('Favorites'), h('div', null,
-			rows.length ? h('div', { class: 'favs' }, rows.map((p) => favCard(p, () => ctx.go(stopHash(p.Ids))))) : null,
+			modern ? rows.map((p) => placeRow(p, () => ctx.go(stopHash(p.Ids)), { fav: true })) : rows.length ? h('div', { class: 'favs' }, rows.map((p) => favCard(p, () => ctx.go(stopHash(p.Ids))))) : null,
 			favLines.length ? h('div', { class: 'chips', style: { margin: '8px -16px 2px' } }, favLines.map((l) => h('button', { class: 'chip', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l), l.Destinations?.[0] ?? ''))) : null,
 			favoriteTripRows(favTrips, ctx.go),
 		)));

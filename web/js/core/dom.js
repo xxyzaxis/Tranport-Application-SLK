@@ -1,3 +1,5 @@
+import { modern } from './design.js';
+
 const paths = {
 	bus: '<path d="M4 6 2 7"/><path d="M10 6h4"/><path d="m22 7-2-1"/><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M8 15h.01"/><path d="M16 15h.01"/><path d="M6 19v2"/><path d="M18 21v-2"/>',
 	coach: '<path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2s-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>',
@@ -59,6 +61,25 @@ const paths = {
 	code: '<path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/>',
 	zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
 };
+
+if (modern) Object.assign(paths, {
+	city: paths.pin,
+	coach: paths.bus,
+	timer: paths.clock,
+	sliders: paths.filter,
+	user: '<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>',
+	zap: '<path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/>',
+	flag: '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
+	calendar: '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>',
+});
+
+export function logo() {
+	const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	s.setAttribute('viewBox', '0 0 820 505');
+	s.setAttribute('aria-hidden', 'true');
+	s.innerHTML = '<path d="M185 236 300 52Q322 5 375 5H503Q527 5 512 31L390 206Q374 236 335 236Z"/><path d="M8 500 152 286Q164 266 186 266H340Q360 266 348 286L218 474Q200 500 162 500Z"/><path d="M308 500 474 251 474 235 594 46Q618 5 668 5H808Q832 5 816 30L668 226 640 242 652 270 516 474Q498 500 462 500Z"/>';
+	return s;
+}
 
 export function iconPath(name) {
 	return paths[name] ?? paths.bus;

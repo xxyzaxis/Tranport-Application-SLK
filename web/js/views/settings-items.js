@@ -33,6 +33,7 @@ export const ITEMS = [
 	{ Id: 'Clock', Cat: 'general', Label: 'ClockFormat', Group: 'G_Time', Kind: 'seg', Path: 'Clock', Options: opts(['24', 'Clock24'], ['12', 'Clock12']), Quick: true },
 	{ Id: 'Install', Cat: 'general', Label: 'InstallApp', Desc: 'InstallAppSub', Kind: 'link', Href: '/install/', Icon: 'plus', When: () => !window.__TAURI_INTERNALS__ },
 
+	{ Id: 'Design', Cat: 'appearance', Label: 'S_Design', Desc: 'S_DesignDesc', Kind: 'seg', Get: () => pref('Design'), Set: (v) => { if (v === pref('Design')) return; setPref('Design', v); location.reload(); }, Options: opts(['modern', 'S_DesignNew'], ['legacy', 'S_DesignOld']) },
 	{ Id: 'Theme', Cat: 'appearance', Label: 'Theme', Group: 'G_Colors', Desc: 'S_ThemeDesc', Kind: 'theme', Path: 'Theme', Quick: true },
 	{ Id: 'Accent', Cat: 'appearance', Label: 'Accent', Group: 'G_Colors', Kind: 'accent', Path: 'Accent' },
 	{ Id: 'Density', Cat: 'appearance', Label: 'S_Density', Group: 'G_Layout', Desc: 'S_DensityDesc', Kind: 'seg', Path: 'Density', Options: opts(['comfortable', 'S_Comfortable'], ['compact', 'S_Compact']), Quick: true },
