@@ -1,13 +1,15 @@
+import { confirmDialog } from '../ui/dialog.js';
+import { signOut } from '../core/account.js';
 import { cfg } from '../core/remote.js';
 import { openExternal } from './update.js';
 import { POLICY } from './account.js';
-import { h, icon, patch, patchSmooth, toast } from '../core/dom.js';
+import { h, icon, patch, patchSmooth, toast, motionOk } from '../core/dom.js';
 import { t, lang } from '../core/i18n.js';
 import { store } from '../core/store.js';
 import { getCatalog, loadCatalog, enabled } from '../core/catalog.js';
 import { requestPosition, permissionState } from '../core/location.js';
 import { dateLabel, ago } from '../core/format.js';
-import { section, topBar, badge, dropdown, themeSwitch, searchField, highlight, note } from '../ui/components.js';
+import { section, topBar, badge, dropdown, themeSwitch, searchField, highlight, note, skeleton } from '../ui/components.js';
 import { providerList } from './onboarding.js';
 import { sync, notificationsSupported } from './notify.js';
 import { api, post, inBrowser } from '../core/api.js';
@@ -26,8 +28,8 @@ function categories() {
 	return CATEGORIES.filter((c) => (c.Only !== 'widgets' || widgetsSupported()) && (c.Only !== 'lab' || cfg('ShowLab')));
 }
 
-function visible(it, s) {
-	if (it.When && !it.When(s)) return false;
+function visible(it, s, soft = false) {
+	if (it.When && !it.When(s) && (!soft || !it.When.length)) return false;
 	if (it.Push && it.Id !== 'Vibrate' && !pushAvailable()) return false;
 	if (it.Cat === 'widgets' && !widgetsSupported()) return false;
 	return true;
@@ -40,11 +42,13 @@ function searchText(it) {
 }
 
 export function mount(el, args, ctx) {
-	const cat = categories().some((c) => c.Id === args[0]) ? args[0] : '';
-	const focusId = args[1] ?? '';
-	const flashUntil = focusId ? Date.now() + 2000 : 0;
+	let cat = categories().some((c) => c.Id === args[0]) ? args[0] : '';
+	let focusId = args[1] ?? '';
+	let flashUntil = focusId ? Date.now() + 2000 : 0;
 	const wideMq = matchMedia('(min-width:900px)');
 	let wide = wideMq.matches;
+	let focused = false;
+	let loading = false;
 	let query = '';
 	let editQuick = false;
 	let showAdv = !!ITEMS.find((it) => it.Id === focusId)?.Adv;
@@ -63,40 +67,92 @@ export function mount(el, args, ctx) {
 	const head = h('div');
 	const navList = h('div', { class: 'setx-navlist' });
 	const nav = h('nav', { class: 'setx-nav', 'aria-label': t('Settings') });
+	const meSlot = h('div', { class: 'setx-me' });
 	const searchSlot = h('div', { class: 'setx-search' });
 	const body = h('div', { class: 'setx-body' });
-	const main = h('div', { class: 'setx-main' }, searchSlot, body);
+	const main = h('div', { class: 'setx-main' }, body);
 	patch(el, head, h('div', { class: 'setx' }, nav, main));
 
-	const go = (c, id) => ctx.go(['settings', c, id].filter(Boolean).join('/'), { replace: wide && !!cat });
+	function go(c, id = '') {
+		const path = ['settings', c, id].filter(Boolean).join('/');
+		if (!wide) return ctx.go(path);
+		history.replaceState(null, '', `#${path}`);
+		const same = c === cat;
+		cat = c;
+		focusId = id;
+		focused = false;
+		flashUntil = id ? Date.now() + 2000 : 0;
+		showAdv = !!ITEMS.find((it) => it.Id === id)?.Adv;
+		el.scrollTop = 0;
+		if (!same) patch(body);
+		load();
+		drawBody();
+		if (!same && motionOk()) body.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+	}
 
 	function layout() {
 		wide = wideMq.matches;
 		const title = cat && !wide ? t(CATEGORIES.find((c) => c.Id === cat).Label) : t('Settings');
 		const back = cat && !wide ? ctx.back : ctx.Tab === 'settings' ? null : ctx.back;
 		patch(head, topBar({ title, back }));
-		if (wide) {
-			patch(nav, search.el, navList);
-			patch(searchSlot);
-		} else {
-			patch(nav);
-			patch(searchSlot, cat ? null : search.el);
-		}
+		patch(nav);
+		for (const x of [meSlot, searchSlot]) x.remove();
+		patch(searchSlot, search.el);
+		if (wide) nav.append(meSlot, searchSlot, navList);
+		else if (!cat) main.prepend(meSlot, searchSlot);
 		nav.hidden = !wide;
-		drawNav();
 		drawBody();
 	}
 
-	function drawNav() {
+	function attention(c, s) {
+		if (c.Id === 'general' && !s.Providers?.length) return t('S_PickOps');
+		if (c.Id === 'notifications' && s.Notify?.Enabled && typeof Notification !== 'undefined' && Notification.permission === 'denied') return t('NotifyBlocked');
+		if (c.Id === 'privacy' && pref('UseLocation', s) && perm === 'denied') return t('LocationDenied');
+		return '';
+	}
+
+	function openAccount(mode) {
+		sessionStorage.setItem('sp.syncway', 'account');
+		if (mode) sessionStorage.setItem('sp.accmode', mode);
+		ctx.go('sync');
+	}
+
+	async function askSignOut() {
+		if (!await confirmDialog({ title: t('S_OutAsk'), text: t('S_OutText'), ok: t('A_SignOut'), cancel: t('Cancel') })) return;
+		await signOut();
+	}
+
+	function drawMe() {
+		const st = store.Get('sync');
+		const key = `${st?.Token ? st.Email : st?.Code ?? ''}|${st?.Role ?? ''}|${navigator.onLine}|${lang()}`;
+		if (meSlot.dataset.key === key) return;
+		const first = meSlot.dataset.key === undefined;
+		meSlot.dataset.key = key;
+		const state = h('span', { class: `me-state ${navigator.onLine ? '' : 'off'}` }, navigator.onLine ? t('SyncOn') : t('Offline'), st?.Role ? ` · ${t('A_Admin')}` : '');
+		patch(meSlot, st?.Token
+			? h('section', { class: 'me-card in', 'aria-label': t('S_AccTitle') }, h('span', { class: 'me-pic' }, st.Email[0].toUpperCase()), h('div', { class: 'me-text' }, h('b', null, st.Email), state),
+				h('div', { class: 'me-do' }, h('button', { class: 'btn alt sm', type: 'button', onclick: () => openAccount() }, t('S_Manage')), h('button', { class: 'btn alt sm', type: 'button', onclick: askSignOut }, t('A_SignOut'))))
+			: h('section', { class: 'me-card', 'aria-label': t('S_AccTitle') }, h('span', { class: 'me-pic' }, icon(st?.Code ? 'sync' : 'user')), h('div', { class: 'me-text' }, h('b', null, t(st?.Code ? 'S_CodeSync' : 'S_AccTitle')), st?.Code ? state : h('span', null, t('S_AccWhy'))),
+				h('div', { class: 'me-do' }, st?.Code ? h('button', { class: 'btn sm', type: 'button', onclick: () => ctx.go('sync') }, t('S_Manage')) : [h('button', { class: 'btn sm', type: 'button', onclick: () => openAccount('in') }, t('A_SignIn')), h('button', { class: 'btn alt sm', type: 'button', onclick: () => openAccount('up') }, t('A_SignUp'))])));
+		if (!first && motionOk()) meSlot.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220 });
+	}
+
+	function drawNav(s) {
 		if (!wide) return;
-		patch(navList, [{ Id: '', Icon: 'zap', Label: 'S_Overview' }, ...categories()].map((c) => h('button', {
-			class: 'setx-navitem', 'aria-current': c.Id === cat && !query ? 'page' : null,
-			onclick: () => {
-				query = '';
-				search.input.value = '';
-				go(c.Id);
-			},
-		}, icon(c.Icon, 's'), h('span', null, t(c.Label)))));
+		const list = [{ Id: '', Icon: 'grid', Label: 'S_Overview' }, ...categories()];
+		if (navList.children.length !== list.length) patch(navList, list.map((c) => h('button', { class: 'setx-navitem', onclick: () => {
+			query = '';
+			search.input.value = '';
+			go(c.Id);
+		} }, icon(c.Icon, 's'), h('span', null, t(c.Label)), h('i', { class: 'warn-dot' }))));
+		list.forEach((c, i) => {
+			const b = navList.children[i];
+			const why = c.Id ? attention(c, s) : '';
+			if (c.Id === cat && !query) b.setAttribute('aria-current', 'page');
+			else b.removeAttribute('aria-current');
+			b.classList.toggle('warn', !!why);
+			b.title = why;
+		});
 	}
 
 	function onChanged(it) {
@@ -105,7 +161,7 @@ export function mount(el, args, ctx) {
 
 	function control(it, s) {
 		const v = itemValue(it, s);
-		const disabled = it.Disabled?.() ?? false;
+		const disabled = (it.Disabled?.() ?? false) || (it.Needs && !it.Needs());
 		const set = (x) => {
 			setItem(it, x);
 			onChanged(it);
@@ -147,8 +203,9 @@ export function mount(el, args, ctx) {
 
 	function row(it, s, q = '') {
 		const label = q ? highlight(t(it.Label), q) : t(it.Label);
-		const desc = it.Desc ? (q ? highlight(t(it.Desc), q) : t(it.Desc)) : null;
-		const disabled = it.Disabled?.() ?? false;
+		const missing = it.Needs && !it.Needs();
+		const desc = missing ? t('S_NotHere') : it.Desc ? (q ? highlight(t(it.Desc), q) : t(it.Desc)) : null;
+		const disabled = missing || (it.Disabled?.() ?? false);
 		if (it.Kind === 'note') return h('div', { class: 'note', 'data-sid': it.Id }, icon('info'), h('div', null, it.Desc ? h('b', null, label) : label, desc ? h('div', null, desc) : null));
 		if (it.Kind === 'link') return h('a', { class: 'row', href: it.Href, 'data-sid': it.Id, style: { textDecoration: 'none', color: 'inherit' } }, icon(it.Icon ?? 'chev'), h('div', { class: 'main' }, h('span', { class: 't1' }, label), desc ? h('span', { class: 't2' }, desc) : null), icon('chev', 's'));
 		if (it.Kind === 'custom') return h('div', { class: 'cust', 'data-sid': it.Id }, custom(it, s));
@@ -193,12 +250,13 @@ export function mount(el, args, ctx) {
 					}
 				} }));
 			case 'widgets':
-				if (!widgets) return h('div', { class: 'empty' }, t('Loading'));
+				if (!widgets) return skeleton(3);
 				return h('div', null, h('div', { class: 'sub-h' }, t('S_WidgetList')), widgets.length ? widgets.map((w) => h('button', { class: 'row', onclick: () => ctx.go(`widget/${w.Id}`) }, icon({ next: 'timer', departures: 'list', route: 'route', nearby: 'locate', favorites: 'star', alerts: 'alert' }[typeOf(w)] ?? 'list'), h('div', { class: 'main' }, h('span', { class: 't1' }, widgetName(typeOf(w))), h('span', { class: 't2' }, w.Config?.Title || (w.Config?.From && w.Config?.To ? `${w.Config.From.Name} → ${w.Config.To.Name}` : '') || w.Config?.Stop?.Name || (['favorites', 'nearby', 'alerts'].includes(typeOf(w)) ? '' : t('WidgetPickStop')))), icon('chev', 's'))) : h('div', { class: 'note' }, icon('info'), h('div', null, t('WidgetNone'))), h('div', { class: 'sub-h' }, t('S_WDefaults'), h('span', { class: 't2' }, t('S_WDefaultsDesc'))));
 			case 'favorites':
 				return favorites();
 			case 'clearRecent':
-				return h('button', { class: 'row', onclick: () => {
+				return h('button', { class: 'row', onclick: async () => {
+					if (!await confirmDialog({ title: t('S_ClearAsk'), text: t('S_ClearText'), ok: t('S_ClearOk'), cancel: t('Cancel'), danger: true })) return;
 					store.Set('recent', { Places: [], Plans: [] });
 					toast(t('S_Cleared'));
 				} }, icon('history'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('S_ClearRecent'))));
@@ -232,7 +290,7 @@ export function mount(el, args, ctx) {
 					Array.isArray(diag) ? diag.map((d) => h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t(d.Label))), h('span', { class: `pill ${d.Ok ? 'live' : 'bad'}` }, d.Ok ? t('S_DiagOk', { ms: d.Ms }) : t('S_DiagFail')))) : null,
 				);
 			case 'sources':
-				return h('div', null, h('div', { class: 'sub-h' }, t('S_SourcesStatus')), enabled().map((p) => {
+				return h('div', null, h('div', { class: 'sub-h' }, t('S_SourcesStatus')), !status.length && loading ? skeleton(4) : enabled().map((p) => {
 					const st = status.find((x) => x.Id === p.Id);
 					const rt = Object.entries(st?.Realtime ?? {}).filter(([, v]) => v);
 					return h('div', { class: 'sw-row' }, h('div', { class: 'main' },
@@ -281,7 +339,7 @@ export function mount(el, args, ctx) {
 	}
 
 	async function deleteAll() {
-		if (!confirm(t('DeleteConfirm'))) return;
+		if (!await confirmDialog({ title: t('DeleteData'), text: t('DeleteConfirm'), ok: t('S_ClearOk'), cancel: t('Cancel'), danger: true })) return;
 		try {
 			const reg = await navigator.serviceWorker?.getRegistration();
 			const sub = await reg?.pushManager?.getSubscription();
@@ -341,6 +399,7 @@ export function mount(el, args, ctx) {
 		const quick = pref('Quick', s).map((id) => ITEMS.find((it) => it.Id === id)).filter((it) => it && visible(it, s));
 		const preset = s.Preset ?? matchPreset(s);
 		return [
+			wide ? null : h('div', { class: 'hub-list' }, categories().map((c) => h('button', { class: 'row', onclick: () => go(c.Id) }, h('span', { class: 'cat-ic' }, icon(c.Icon)), h('div', { class: 'main' }, h('span', { class: 't1' }, t(c.Label)), attention(c, s) ? h('span', { class: 't2 warn' }, attention(c, s)) : h('span', { class: 't2' }, t(c.Sub))), attention(c, s) ? icon('alert', 's att') : null, icon('chev', 's')))),
 			section(t('S_Quick'), editQuick
 				? h('div', null, h('div', { class: 't2 pad' }, t('S_QuickHint')), h('div', { class: 'chips wrap' }, ITEMS.filter((it) => quickEligible(it) && visible(it, s)).map((it) => {
 					const on = pref('Quick', s).includes(it.Id);
@@ -360,29 +419,31 @@ export function mount(el, args, ctx) {
 				} }, t(`S_Preset_${name}`))), preset === 'custom' ? h('span', { class: 'chip ghost' }, t('S_Preset_custom')) : null),
 				h('div', { class: 't2 pad' }, t('S_PresetsSub')),
 			)),
-			wide ? null : section(t('Settings'), h('div', null, categories().map((c) => h('button', { class: 'row', onclick: () => go(c.Id) }, h('span', { class: 'cat-ic' }, icon(c.Icon)), h('div', { class: 'main' }, h('span', { class: 't1' }, t(c.Label)), h('span', { class: 't2' }, t(c.Sub))), icon('chev', 's'))))),
 			h('div', { class: 'setx-foot t2' }, `Spoje ${APP_VERSION}`),
 		];
 	}
 
 	function category(s) {
-		const items = ITEMS.filter((it) => it.Cat === cat && visible(it, s));
+		const items = ITEMS.filter((it) => it.Cat === cat && visible(it, s, true));
 		const basic = items.filter((it) => !it.Adv);
 		const adv = items.filter((it) => it.Adv);
 		const groups = [];
-		let current = null;
 		for (const it of basic) {
-			const g = it.Group ?? '';
-			if (!current || current.Key !== g) groups.push(current = { Key: g, Items: [] });
-			current.Items.push(it);
+			const last = groups.at(-1);
+			if (last && last.Key === (it.Group ?? '')) last.Items.push(it);
+			else groups.push({ Key: it.Group ?? '', Items: [it] });
 		}
+		const fold = (id, on, ...kids) => h('div', { class: `fold ${on ? 'open' : ''}`.trim(), 'data-sid': id, inert: on ? null : true }, h('div', null, ...kids));
+		const one = (it) => (it.When?.length ? fold(`fold-${it.Id}`, it.When(s), row(it, s)) : row(it, s));
+		const some = (list) => list.some((it) => !it.When?.length || it.When(s));
 		const c = CATEGORIES.find((x) => x.Id === cat);
+		const part = (g) => [g.Key && cat !== 'widgets' ? h('h3', { class: 'set-h' }, t(g.Key)) : null, h('div', { class: 'set-list' }, g.Items.map(one))];
 		return [
-			wide ? h('h2', { class: 'setx-title' }, icon(c.Icon), t(c.Label)) : null,
-			groups.map((g) => h('div', { class: 'sec' }, g.Key && cat !== 'widgets' ? h('div', { class: 'sub-h' }, t(g.Key)) : null, g.Items.map((it) => row(it, s)))),
-			adv.length ? h('div', { class: 'sec' },
-				h('button', { class: 'advtoggle', type: 'button', 'aria-expanded': showAdv ? 'true' : 'false', onclick: () => { showAdv = !showAdv; drawBody(); } }, icon(showAdv ? 'minus' : 'plus', 's'), showAdv ? t('S_HideAdvanced') : t('S_ShowAdvanced')),
-				showAdv ? adv.map((it) => row(it, s)) : null,
+			wide ? h('h2', { class: 'setx-title' }, t(c.Label)) : null,
+			groups.map((g) => (g.Items.every((it) => it.When?.length) ? fold(`group-${g.Key}`, some(g.Items), ...part(g)) : h('section', { class: 'set-group' }, ...part(g)))),
+			adv.length ? h('section', { class: 'set-group' },
+				h('button', { class: 'advtoggle', type: 'button', 'data-sid': 'advtoggle', 'aria-expanded': showAdv ? 'true' : 'false', onclick: () => { showAdv = !showAdv; drawBody(); } }, icon('down', 's'), showAdv ? t('S_HideAdvanced') : t('S_ShowAdvanced')),
+				fold('adv', showAdv, h('div', { class: 'set-list' }, adv.map(one))),
 			) : null,
 		];
 	}
@@ -401,13 +462,12 @@ export function mount(el, args, ctx) {
 		});
 	}
 
-	let focused = false;
-
 	function drawBody() {
 		const s = store.Get('settings');
 		const scroll = el.scrollTop;
 		patchSmooth(body, query.trim() ? results(s) : cat ? category(s) : overview(s));
-		drawNav();
+		drawNav(s);
+		drawMe();
 		if (focusId && !focused) {
 			focused = true;
 			const target = body.querySelector(`[data-sid="${CSS.escape(focusId)}"]`);
@@ -428,13 +488,23 @@ export function mount(el, args, ctx) {
 	const offSettings = store.On('settings', redraw);
 	const offFav = store.On('favorites', redraw);
 	const offSync = store.On('sync', redraw);
+	const net = () => drawMe();
+	addEventListener('online', net);
+	addEventListener('offline', net);
 	wideMq.addEventListener('change', layout);
+
+	function load() {
+		if (cat === 'advanced') {
+			loading = true;
+			api('/api/status', { params: { providers: store.Get('settings').Providers } }).then((r) => { status = r; }, () => {}).finally(() => { loading = false; redraw(); });
+		}
+		if (cat === 'privacy') measureStorage();
+		if (widgetsSupported() && cat === 'widgets') listWidgets().then((w) => { widgets = w; redraw(); });
+	}
 	layout();
+	load();
 
 	permissionState().then((p) => { perm = p; redraw(); });
-	if (cat === 'advanced') api('/api/status', { params: { providers: store.Get('settings').Providers } }).then((r) => { status = r; redraw(); }, () => {});
-	if (cat === 'privacy') measureStorage();
-	if (widgetsSupported() && cat === 'widgets') listWidgets().then((w) => { widgets = w; redraw(); });
 	if (!getCatalog()) loadCatalog().then(redraw, () => {});
 
 	return () => {
@@ -443,6 +513,8 @@ export function mount(el, args, ctx) {
 		offFav();
 		offSync();
 		wideMq.removeEventListener('change', layout);
+		removeEventListener('online', net);
+		removeEventListener('offline', net);
 		root.classList.remove('wide-settings');
 	};
 }

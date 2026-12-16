@@ -1,3 +1,4 @@
+import { cfg } from '../core/remote.js';
 import { h, icon, patch, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { api } from '../core/api.js';
@@ -309,7 +310,7 @@ export function mount(el, args, ctx) {
 
 	const vehicles = new LiveTask(async (signal) => {
 		const s = last?.Stops?.[0];
-		const est = store.Get('settings').ShowEstimated;
+		const est = (store.Get('settings').ShowEstimated && cfg('LabEstimated'));
 		if (!s || offline || (!hasVehicles && !est)) {
 			setVehicles([]);
 			return 60;

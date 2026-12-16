@@ -1,3 +1,4 @@
+import { leave } from './dialog.js';
 import { h, icon, patch } from '../core/dom.js';
 import { t, locale } from '../core/i18n.js';
 import { hm, until, delayText, dist, dayLabel, nowSec, ago } from '../core/format.js';
@@ -279,7 +280,7 @@ function closeMenu(focusBack = false) {
 	const { menu, button, cleanup } = openMenu;
 	openMenu = null;
 	cleanup();
-	menu.remove();
+	leave(menu);
 	button.setAttribute('aria-expanded', 'false');
 	if (focusBack) button.focus();
 }
@@ -431,7 +432,7 @@ export function ticketDialog(p) {
 	const price = new Intl.NumberFormat(locale(), { style: 'currency', currency: tk.Currency || 'EUR' }).format(tk.Price);
 	const close = () => {
 		removeEventListener('keydown', onKey);
-		wrap.remove();
+		leave(wrap);
 	};
 	const onKey = (e) => e.key === 'Escape' && close();
 	const wrap = h('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('TicketTitle', { name: p.Short }), onclick: (e) => e.target === wrap && close() },

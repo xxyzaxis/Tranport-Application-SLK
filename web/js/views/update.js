@@ -1,3 +1,4 @@
+import { leave } from '../ui/dialog.js';
 import { h, icon, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { store } from '../core/store.js';
@@ -31,7 +32,7 @@ const RELEASES = `https://github.com/${RELEASE_REPO}/releases/download`;
 function dialog({ title, sub, notes, primary, onPrimary }) {
 	const close = () => {
 		removeEventListener('keydown', onKey);
-		wrap.remove();
+		leave(wrap);
 	};
 	const onKey = (e) => e.key === 'Escape' && close();
 	const list = notesView(notes || '—');

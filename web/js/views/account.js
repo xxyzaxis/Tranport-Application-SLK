@@ -58,7 +58,8 @@ function showRecovery(el, code, next) {
 
 export function accountForm(ctx, busy = () => {}) {
 	const box = h('div');
-	let mode = 'in';
+	let mode = sessionStorage.getItem('sp.accmode') ?? 'in';
+	sessionStorage.removeItem('sp.accmode');
 	let email = '';
 	const open = () => {
 		busy(false);

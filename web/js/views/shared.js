@@ -158,7 +158,7 @@ export function mapFeed(providerIds, { category, liveOnly = false, withStops = t
 	providerIds = [...new Set([...providerIds, ...rail])];
 	if (!providerIds.length) return () => {};
 	const live = providerIds.filter((id) => provider(id)?.Capabilities.VehiclePositions);
-	const canEstimate = !liveOnly && store.Get('settings').ShowEstimated;
+	const canEstimate = !liveOnly && (store.Get('settings').ShowEstimated && cfg('LabEstimated'));
 	let stopsKey = '';
 	const loadStops = async (signal) => {
 		if (!withStops) return;

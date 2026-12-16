@@ -1,5 +1,14 @@
 # Changelog
 
+## v3.4.0
+
+- Settings: redesigned. Your account is at the top with Sign in and Create account, sections are easier to scan and show a warning when something needs attention, and related options are grouped. Every option is at most two taps away.
+- Settings: options that do not work on a device say so, and deleting things asks first.
+- Admin panel: redesigned with its own sidebar: Overview, Analytics, Map configuration, Behavior & animations, Experiments, Application, Announcements, Privacy, Version history and Administrators.
+- Admin panel: live previews with real buses, stops and route lines, and a motion preview that compares the drawn bus with the real one. Warnings when a data source stops working. Restore any earlier version.
+- Experiments can be switched off for everyone without losing people's own choice.
+- Smoother: sections unfold, dialogs, menus and messages fade in and out, and size changes glide. Reduced motion is respected.
+
 ## v3.3.0
 
 - Sync: choose between an email account and a sync code. Codes work as before. Signing in joins the favorites of both devices.

@@ -10,11 +10,6 @@ const CELL = 60;
 const LEARN = .3;
 const TRUST = .9;
 const MAX_SPEED = { bus: 22, trolleybus: 19, tram: 19, train: 45, metro: 25, ferry: 10, cable: 8 };
-onRemote(() => {
-	HORIZON = cfg('MotionHorizon') * 1000;
-	SETTLE = cfg('MotionSettle');
-	Object.assign(CFG, { dwell: cfg('MotionDwell'), minHold: cfg('MotionHold'), light: cfg('MotionLight'), urban: Math.round(cfg('MotionMax') / 3.6 * 10) / 10, accel: cfg('MotionAccel') });
-});
 
 const trips = new Map();
 const states = new Map();
@@ -333,3 +328,16 @@ export function place(key, now = Date.now()) {
 	const heading = p.heading;
 	return { Lat: y / M, Lon: x / m.kx, Heading: heading };
 }
+
+onRemote(() => {
+	HORIZON = cfg('MotionHorizon') * 1000;
+	SETTLE = cfg('MotionSettle');
+	Object.assign(CFG, { dwell: cfg('MotionDwell'), minHold: cfg('MotionHold'), light: cfg('MotionLight'), urban: Math.round(cfg('MotionMax') / 3.6 * 10) / 10, accel: cfg('MotionAccel') });
+	const now = Date.now();
+	for (const st of states.values()) {
+		if (!st.keys || st.off) continue;
+		const before = shown(st, now);
+		st.keys = plan(st, st.model);
+		st.corr = { e: before - rawS(st, now), at: now };
+	}
+});

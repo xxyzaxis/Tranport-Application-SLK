@@ -43,8 +43,10 @@ const section = changelog.split(/^## /m).find((s) => s.startsWith(`v${version}`)
 const shell = process.env.SPOJE_SHELL || JSON.parse(readFileSync(join(root, 'app', 'src-tauri', 'tauri.conf.json'), 'utf8')).version;
 const notes = section.split('\n').slice(1).join('\n').trim();
 
-const index = join(pub, 'index.html');
-writeFileSync(index, readFileSync(index, 'utf8').replace('<head>', '<head>\n\t<meta name="spoje-engine" content="browser">'));
+for (const page of ['index.html', 'admin/preview.html']) {
+	const file = join(pub, page);
+	writeFileSync(file, readFileSync(file, 'utf8').replace('<head>', '<head>\n\t<meta name="spoje-engine" content="browser">'));
+}
 
 mkdirSync(join(pub, 'app'), { recursive: true });
 const files = {};

@@ -203,7 +203,13 @@ export class Hub {
 		this.sql.exec('CREATE TABLE IF NOT EXISTS seen (hash TEXT PRIMARY KEY)');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, id TEXT, email TEXT, role TEXT, at INTEGER)');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS authors (rev INTEGER PRIMARY KEY, uid TEXT, email TEXT)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS log (at INTEGER, type TEXT, uid TEXT, email TEXT, target TEXT, text TEXT)');
 		state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+	}
+
+	note(type, by, target = '', text = '') {
+		this.sql.exec('INSERT INTO log VALUES (?, ?, ?, ?, ?, ?)', Date.now(), type, by?.Uid ?? '', by?.Email ?? '', target, text);
+		this.sql.exec('DELETE FROM log WHERE at < ?', Date.now() - 180 * 86400000);
 	}
 
 	async firstToday(who) {
@@ -260,6 +266,14 @@ export class Hub {
 		if (u.pathname === '/admins/forget') {
 			this.sql.exec('DELETE FROM admins WHERE uid = ?', u.searchParams.get('uid'));
 			this.sql.exec('DELETE FROM authors WHERE uid = ?', u.searchParams.get('uid'));
+			this.sql.exec('DELETE FROM log WHERE uid = ? OR target = ?', u.searchParams.get('uid'), u.searchParams.get('uid'));
+			return new Response('ok');
+		}
+		if (u.pathname === '/admins/revoke') {
+			const b = await req.json();
+			const row = this.sql.exec('SELECT email FROM admins WHERE uid = ?', b.Uid).toArray()[0];
+			this.sql.exec('DELETE FROM admins WHERE uid = ?', b.Uid);
+			if (row) this.note('revoke', b.By, b.Uid, row.email);
 			return new Response('ok');
 		}
 		if (u.pathname === '/admins/role') return Response.json(this.sql.exec('SELECT role FROM admins WHERE uid = ?', u.searchParams.get('uid')).toArray()[0] ?? {});
@@ -267,6 +281,7 @@ export class Hub {
 		if (u.pathname === '/admins/grant') {
 			const b = await req.json();
 			this.sql.exec('INSERT INTO admins VALUES (?, ?, ?, ?, ?) ON CONFLICT (uid) DO UPDATE SET role = excluded.role', b.Uid, b.Id, b.Email, b.Role, Date.now());
+			this.note('grant', b.By, b.Uid, b.Email);
 			return new Response('ok');
 		}
 		if (u.pathname === '/hub/config') return Response.json(this.current());
@@ -315,6 +330,8 @@ export class Hub {
 		const next = { Rev: now.Rev + 1, At: Date.now(), Values: body.Values };
 		this.sql.exec('INSERT INTO config VALUES (?, ?, ?)', next.Rev, next.At, JSON.stringify(next.Values));
 		if (body.By) this.sql.exec('INSERT OR REPLACE INTO authors VALUES (?, ?, ?)', next.Rev, body.By.Uid, body.By.Email);
+		const keys = new Set([...Object.keys(now.Values), ...Object.keys(next.Values)]);
+		this.note('config', body.By, '', [...keys].filter((k) => now.Values[k] !== next.Values[k]).join(','));
 		this.sql.exec('DELETE FROM authors WHERE rev <= ?', next.Rev - 30);
 		this.sql.exec('DELETE FROM config WHERE rev <= ?', next.Rev - 30);
 		const msg = JSON.stringify({ T: 'config', ...next });
@@ -341,7 +358,8 @@ export class Hub {
 			Hours: this.sql.exec('SELECT hour, peak FROM hours ORDER BY hour').toArray(),
 			Totals: Object.fromEntries(this.sql.exec("SELECT name, SUM(n) AS n FROM counts WHERE name IN ('visits', 'devices') OR name LIKE 'file:%' GROUP BY name").toArray().map((r) => [r.name, r.n])),
 			Config: this.current(),
-			History: this.sql.exec('SELECT c.rev, c.at, c.body, a.email FROM config c LEFT JOIN authors a ON a.rev = c.rev ORDER BY c.rev DESC LIMIT 15').toArray().map((r) => ({ Rev: r.rev, At: r.at, By: r.email ?? '', Values: JSON.parse(r.body) })),
+			Log: this.sql.exec('SELECT at, type, email, text FROM log ORDER BY at DESC LIMIT 40').toArray(),
+			History: this.sql.exec('SELECT c.rev, c.at, c.body, a.email FROM config c LEFT JOIN authors a ON a.rev = c.rev ORDER BY c.rev DESC LIMIT 30').toArray().map((r) => ({ Rev: r.rev, At: r.at, By: r.email ?? '', Values: JSON.parse(r.body) })),
 		};
 	}
 
@@ -378,7 +396,11 @@ async function admin(req, op, env) {
 	if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 	const me = await adminRole(req, env);
 	if (me.Error) return secure({ Error: await limited(env, 'ADMIN_LIMIT', req, 'admin') ? 'slow-down' : me.Error }, 403);
-	if (op === 'stats' && req.method === 'GET') return secure({ ...await ask(env, 'hub/admin/stats'), Me: { Role: me.Role, Email: me.Email ?? '' } });
+	if (op === 'stats' && req.method === 'GET') {
+		const out = await ask(env, 'hub/admin/stats');
+		if (me.Role !== 'owner') out.Log = out.Log.filter((x) => x.type === 'config');
+		return secure({ ...out, Me: { Role: me.Role, Email: me.Email ?? '' } });
+	}
 	if (op === 'admins' && req.method === 'GET') {
 		if (me.Role !== 'owner') return secure({ Error: 'owner-only' }, 403);
 		const list = await ask(env, 'admins/list');
@@ -402,7 +424,7 @@ async function admin(req, op, env) {
 	if (me.Role !== 'owner') return secure({ Error: 'owner-only' }, 403);
 	if (op === 'revoke') {
 		if (b.Uid === me.Uid) return secure({ Error: 'self' }, 400);
-		await hub(env).fetch(`https://hub/admins/forget?uid=${encodeURIComponent(String(b.Uid))}`);
+		await hub(env).fetch('https://hub/admins/revoke', { method: 'PUT', body: JSON.stringify({ Uid: String(b.Uid), By: me.Uid ? { Uid: me.Uid, Email: me.Email } : null }) });
 		return secure({ Ok: true });
 	}
 	const email = normEmail(b.Email);
@@ -420,7 +442,7 @@ async function admin(req, op, env) {
 		if (!a?.Ready) return secure({ Error: 'no-account' }, 404);
 		if (!a.Verified && !b.Sure) return secure({ Error: 'unverified', At: a.At }, 409);
 		if ((await ask(env, `admins/role?uid=${a.Uid}`))?.role) return secure({ Error: 'already' }, 409);
-		await hub(env).fetch('https://hub/admins/grant', { method: 'PUT', body: JSON.stringify({ ...a, Role: 'admin' }) });
+		await hub(env).fetch('https://hub/admins/grant', { method: 'PUT', body: JSON.stringify({ ...a, Role: 'admin', By: me.Uid ? { Uid: me.Uid, Email: me.Email } : null }) });
 		return secure({ Ok: true, Sent: await stub.notifyAdmin() });
 	}
 	return secure({ Error: 'not-found' }, 404);

@@ -160,7 +160,7 @@ async function boot() {
 		if ((v?.Role ?? '') === role) return;
 		role = v?.Role ?? '';
 		applyRemoteConfig();
-		if (!role && location.hash === '#admin') go('city', { root: true });
+		if (!role && location.hash.startsWith('#admin')) go('city', { root: true });
 	});
 	matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 	store.On('settings', applyTheme);

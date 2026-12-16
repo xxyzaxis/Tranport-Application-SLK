@@ -1,29 +1,52 @@
-import { SCHEMA, clean } from '/js/core/remote.js';
-import { RELEASE_REPO } from '/js/core/version.js';
+import { SCHEMA, ITEMS, clean } from '/js/core/remote.js';
+import { APP_VERSION, RELEASE_REPO } from '/js/core/version.js';
+import { h, icon, num, when, ago, appear, ask, seg, panel, state, rows, skeleton, chart, bars, control, calm } from './ui.js';
 
 const BASE = window.__TAURI_INTERNALS__ ? 'https://slovaktransit.xyz' : '';
 const KEY = 'sp.admin';
-let app = null;
+const DRAFT = 'sp.admindraft';
+const NAMES = { web: 'Website', windows: 'Windows app', android: 'Android app', '??': 'Unknown', '?': 'Other' };
+const LOST = ['key', 'signed-out', 'not-admin', '2fa'];
+const WHY = { key: 'That key is not right.', 'bad-login': 'Wrong email or password.', 'bad-code': 'That code is not right. Wait for the next one.', 'slow-down': 'Too many attempts. Wait a few minutes.', 'not-admin': 'This account has no admin rights.', network: 'Cannot connect. Try again.' };
+const NOTICE = ['NoticeOn', 'NoticeWarn', 'NoticeSk', 'NoticeEn', 'NoticeUrl'];
+const region = new Intl.DisplayNames(['en'], { type: 'region' });
+
+const PAGES = [
+	{ id: 'overview', label: 'Overview', icon: 'grid', sub: 'How the site and apps are doing right now.', build: overviewPage },
+	{ id: 'analytics', label: 'Analytics', icon: 'chart', sub: 'Anonymous totals. Nobody can be identified from them.', build: analyticsPage },
+	{ id: 'map', label: 'Map configuration', icon: 'map', sub: 'Sizes and behavior of everything on the map.', build: mapPage },
+	{ id: 'behavior', label: 'Behavior & animations', icon: 'zap', sub: 'How buses move between position updates.', build: behaviorPage },
+	{ id: 'experiments', label: 'Experiments', icon: 'flask', sub: 'Decide which unfinished features people can use.', build: experimentsPage },
+	{ id: 'app', label: 'Application', icon: 'sliders', sub: 'Switches that apply to the whole app.', build: appPage },
+	{ id: 'announcements', label: 'Announcements', icon: 'horn', sub: 'A message at the top of the map for everyone.', build: noticePage },
+	{ id: 'privacy', label: 'Privacy', icon: 'shield', sub: 'Who runs the site and how to reach them.', build: privacyPage },
+	{ id: 'history', label: 'Version history', icon: 'history', sub: 'Every saved configuration, and a way back.', build: historyPage },
+	{ id: 'admins', label: 'Administrators', icon: 'people', sub: 'Only you can see and change this.', build: adminsPage, owner: true },
+];
+
 let root = null;
 let pane = null;
-let admins = null;
-const FILES = { 'Spoje-Android.apk': 'Android', 'Spoje-Windows.exe': 'Windows' };
-const NAMES = { web: 'Website', windows: 'Windows app', android: 'Android app', '??': 'Unknown', '?': 'Other' };
-const ALL = SCHEMA.flatMap((g) => g.items);
-const n0 = new Intl.NumberFormat('en-US');
-const region = new Intl.DisplayNames(['en'], { type: 'region' });
+let app = null;
+let onPage = () => {};
 let key = localStorage.getItem(KEY) ?? '';
 let stats = null;
 let releases = null;
 let sources = null;
-let tab = 'overview';
-let metric = 'devices';
-let span = 30;
+let admins = null;
 let saved = { Rev: 0, Values: {} };
 let draft = null;
-let frame = null;
+let page = 'overview';
+let current = null;
 let started = false;
 let failed = false;
+let shell = null;
+let toastTimer = 0;
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const values = () => clean(saved.Values);
+const pages = () => PAGES.filter((p) => !p.owner || stats?.Me.Role === 'owner');
+const pageOf = (k) => ITEMS.get(k)?.page;
+const groupsOf = (id) => SCHEMA.filter((g) => g.page === id);
 
 function token() {
 	try {
@@ -31,19 +54,6 @@ function token() {
 	} catch {
 		return '';
 	}
-}
-
-function h(tag, props, ...kids) {
-	const svg = ['svg', 'g', 'rect', 'line', 'text', 'path'].includes(tag);
-	const el = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
-	for (const [k, v] of Object.entries(props ?? {})) {
-		if (v === null || v === undefined || v === false) continue;
-		if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-		else if (k in el && !svg && k !== 'list' && typeof v !== 'string') el[k] = v;
-		else el.setAttribute(k, v === true ? '' : v);
-	}
-	el.append(...kids.flat(9).filter((x) => x !== null && x !== undefined && x !== false).map((x) => (x instanceof Node ? x : String(x))));
-	return el;
 }
 
 async function call(path, init = {}) {
@@ -55,23 +65,106 @@ async function call(path, init = {}) {
 }
 
 const put = (path, body) => call(path, { method: 'PUT', body: JSON.stringify(body) });
-const WHY = { key: 'That key is not right.', 'bad-login': 'Wrong email or password.', 'bad-code': 'That code is not right. Wait for the next one.', 'slow-down': 'Too many attempts. Wait a few minutes.', 'not-admin': 'This account has no admin rights.', network: 'Cannot connect. Try again.' };
-const LOST = ['key', 'signed-out', 'not-admin', '2fa'];
+
+function changes(from, to) {
+	const a = clean(from), b = clean(to);
+	return [...ITEMS.keys()].filter((k) => a[k] !== b[k]).map((k) => ({ key: k, item: ITEMS.get(k), from: a[k] ?? ITEMS.get(k).def, to: b[k] ?? ITEMS.get(k).def }));
+}
+
+function text(item, v) {
+	if (item.type === 'bool') return v ? 'On' : 'Off';
+	if (item.type === 'text') return v ? `“${v.length > 60 ? `${v.slice(0, 60)}…` : v}”` : 'empty';
+	return `${Math.round(v * 100) / 100}${item.unit ? ` ${item.unit}` : ''}`;
+}
+
+function diffList(list, max = 99) {
+	if (!list.length) return h('p', { class: 'muted' }, 'Nothing changed.');
+	return h('ul', { class: 'diff' }, list.slice(0, max).map((c) => h('li', null, h('span', null, c.item.label), h('span', null, h('s', null, text(c.item, c.from)), ' → ', h('b', null, text(c.item, c.to))))), list.length > max ? h('li', { class: 'muted' }, `and ${list.length - max} more`) : null);
+}
+
+function toast(message, bad = false) {
+	if (!shell) return;
+	shell.toast.textContent = message;
+	shell.toast.className = `toast on${bad ? ' bad' : ''}`;
+	clearTimeout(toastTimer);
+	toastTimer = setTimeout(() => shell?.toast.classList.remove('on'), 4500);
+}
+
+function remember() {
+	const list = changes(saved.Values, draft);
+	if (list.length) sessionStorage.setItem(DRAFT, JSON.stringify(Object.fromEntries(list.map((c) => [c.key, c.to]))));
+	else sessionStorage.removeItem(DRAFT);
+}
+
+function rebase(next) {
+	const mine = draft ? Object.fromEntries(changes(saved.Values, draft).map((c) => [c.key, c.to])) : JSON.parse(sessionStorage.getItem(DRAFT) ?? '{}');
+	saved = { Rev: next.Rev, At: next.At, Values: next.Values };
+	draft = { ...clean(next.Values), ...mine };
+}
+
+function touched() {
+	remember();
+	if (!shell) return;
+	const list = changes(saved.Values, draft);
+	const n = list.length;
+	const bar = shell.bar;
+	if (n) bar.count.textContent = `${n} unsaved ${n === 1 ? 'change' : 'changes'}`;
+	bar.el.classList.toggle('on', n > 0);
+	bar.el.inert = !n;
+	const dirty = new Set(list.map((c) => pageOf(c.key)));
+	for (const [id, b] of shell.links) b.classList.toggle('dirty', dirty.has(id));
+}
+
+function change(k, v) {
+	draft[k] = v;
+	touched();
+	current?.changed?.(k, v);
+}
+
+async function commit(next, { title, ok, danger = false, intro = '', done, type = '' }) {
+	const list = changes(saved.Values, next);
+	if (!list.length) return toast('Nothing to change.');
+	const yes = await ask(root, { title, ok, danger, type, typeLabel: type ? `Type ${type} to confirm` : '', text: intro, body: h('div', { class: 'dlg-list' }, diffList(list)) });
+	if (!yes) return false;
+	try {
+		const r = await put('config', { Rev: saved.Rev, Values: clean(next) });
+		if (r.status === 409) {
+			rebase(r.body);
+			current?.paint?.();
+			touched();
+			toast('Someone else saved changes in the meantime. Check yours and save again.', true);
+			return false;
+		}
+		if (r.body.Error) throw new Error(r.body.Error);
+		const left = Object.fromEntries(changes(saved.Values, draft).filter((c) => !list.some((x) => x.key === c.key)).map((c) => [c.key, c.to]));
+		saved = { Rev: r.body.Rev, At: r.body.At, Values: r.body.Values };
+		draft = { ...clean(saved.Values), ...left };
+		touched();
+		toast(done ?? 'Saved. Everyone has it now.');
+		await refresh();
+		current?.paint?.();
+		return true;
+	} catch (e) {
+		toast(LOST.includes(e.message) ? 'You no longer have access.' : 'Saving failed. Nothing was changed. Try again.', true);
+		return false;
+	}
+}
 
 function card(...kids) {
 	started = false;
-	root.querySelector('.save')?.remove();
-	app.replaceChildren(h('div', { class: 'login card' }, kids));
+	shell = null;
+	current = null;
+	app.replaceChildren(appear(h('div', { class: 'login' }, kids)));
 }
 
 function login(why = '', byKey = false) {
-	if (why === '2fa') return card(h('h1', null, 'Turn on two-factor sign-in'), h('p', { class: 'muted' }, 'Admin accounts need it, because this panel changes the site for everyone. It takes a minute.'), h('a', { class: 'btn p', href: '/#sync' }, 'Open my account'), h('button', { class: 'btn', onclick: start }, 'I turned it on'));
-	const error = h('div', { class: 'no', role: 'alert', hidden: !WHY[why] }, WHY[why] ?? '');
+	if (why === '2fa') return card(h('h1', null, 'Turn on two-factor sign-in'), h('p', { class: 'muted' }, 'Admin accounts need it, because this panel changes the site for everyone. It takes a minute.'), h('a', { class: 'btn main', href: '/#sync' }, 'Open my account'), h('button', { class: 'btn', type: 'button', onclick: start }, 'I turned it on'));
+	const error = h('p', { class: 'no', role: 'alert', hidden: !WHY[why] }, WHY[why] ?? '');
 	const mail = h('input', { type: 'email', name: 'email', autocomplete: 'username', 'aria-label': 'Email', placeholder: 'Email' });
 	const pass = h('input', { type: 'password', name: 'password', autocomplete: byKey ? 'off' : 'current-password', 'aria-label': byKey ? 'Admin key' : 'Password', placeholder: byKey ? 'Admin key' : 'Password' });
 	const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', 'aria-label': '6-digit code', placeholder: '6-digit code', hidden: true });
-	const button = h('button', { class: 'btn p' }, 'Sign in');
-	card(h('h1', null, 'Spoje admin'), h('form', { class: 'login-f', onsubmit: async (e) => {
+	const button = h('button', { class: 'btn main' }, 'Sign in');
+	card(h('h1', null, 'Spoje admin'), h('form', { onsubmit: async (e) => {
 		e.preventDefault();
 		if (byKey) {
 			key = pass.value.trim();
@@ -93,15 +186,17 @@ function login(why = '', byKey = false) {
 			}
 		}
 		button.disabled = false;
-	} }, byKey ? null : mail, pass, byKey ? null : code, error, button), h('button', { class: 'link', onclick: () => login('', !byKey) }, byKey ? 'Use my email account' : 'Use the admin key'));
+	} }, byKey ? null : mail, pass, byKey ? null : code, error, button), h('button', { class: 'link', type: 'button', onclick: () => login('', !byKey) }, byKey ? 'Use my email account' : 'Use the admin key'));
 }
 
 async function start() {
 	if (!key && !token()) return login();
+	app.replaceChildren(h('div', { class: 'boot' }, skeleton(5)));
 	try {
 		stats = (await call('stats')).body;
 	} catch (e) {
-		if (!LOST.includes(e.message) && e.message !== 'slow-down') return card(h('h1', null, 'Cannot reach the server'), h('button', { class: 'btn p', onclick: start }, 'Try again'));
+		if (!root) return;
+		if (!LOST.includes(e.message) && e.message !== 'slow-down') return card(h('h1', null, 'Cannot reach the server'), h('p', { class: 'muted' }, 'Check your internet connection.'), h('button', { class: 'btn main', type: 'button', onclick: start }, 'Try again'));
 		const byKey = !!key;
 		if (byKey) localStorage.removeItem(KEY);
 		key = '';
@@ -109,21 +204,13 @@ async function start() {
 	}
 	if (!root) return;
 	if (key) localStorage.setItem(KEY, key);
-	if (!draft || stats.Config.Rev !== saved.Rev) {
-		saved = stats.Config;
-		draft = { ...clean(saved.Values) };
-	}
+	if (!draft || stats.Config.Rev !== saved.Rev) rebase(stats.Config);
 	started = true;
-	render();
+	buildShell();
+	show(pages().some((p) => p.id === page) ? page : 'overview');
 	loadReleases();
 	loadSources();
 	loadAdmins();
-}
-
-async function loadAdmins() {
-	if (stats.Me.Role !== 'owner') return;
-	admins = (await call('admins').catch(() => ({ body: null }))).body;
-	if (tab === 'admins' && root) render();
 }
 
 async function refresh() {
@@ -136,283 +223,544 @@ async function refresh() {
 		if (LOST.includes(e.message)) return login(e.message, !!key);
 		failed = true;
 	}
-	if (!root) return;
-	if (tab === 'overview' && !root.querySelector('.tip') && !root.querySelector('details[open]')) render();
-	else status();
+	if (!root || !shell) return;
+	if (stats.Config.Rev !== saved.Rev) {
+		rebase(stats.Config);
+		current?.paint?.();
+		touched();
+		toast('Another admin changed the configuration. It is up to date here now.');
+	}
+	status();
+	current?.update?.();
 }
 
 async function loadReleases() {
 	try {
 		const r = await fetch(`https://api.github.com/repos/${RELEASE_REPO}/releases?per_page=100`);
 		if (!r.ok) throw new Error();
-		releases = (await r.json()).filter((x) => !x.draft).map((x) => ({ Tag: x.tag_name, At: x.published_at, Files: x.assets.filter((a) => /\.(exe|apk)$/.test(a.name)).map((a) => ({ Name: a.name, N: a.download_count })) }));
+		releases = (await r.json()).filter((x) => !x.draft).map((x) => ({ Tag: x.tag_name, At: Date.parse(x.published_at), Files: x.assets.filter((a) => /\.(exe|apk)$/.test(a.name)).map((a) => ({ Name: a.name, N: a.download_count })) }));
 	} catch {
 		releases = 'failed';
 	}
-	if (tab === 'overview' && root && started) render();
+	current?.update?.();
 }
+
+const SOURCES = [
+	{ name: 'Žilina buses (MyBus)', what: 'Live bus positions', url: '/up/mybus/Home/CNR_GetVehicles?r=4&d=&nb=&krs=' },
+	{ name: 'Trains (jbb.ghsq.de)', what: 'Live train positions', url: '/up/jbb/gtfs/zsr/VehiclePositions' },
+	{ name: 'Train delays (jbb.ghsq.de)', what: 'Delays of trains', url: '/up/jbb/gtfs/zsr/TripUpdates' },
+	{ name: 'Website files', what: 'The site and app updates', url: '/app/files.json' },
+];
 
 async function loadSources() {
-	const list = [['DPMŽ live (MyBus)', '/up/mybus/Home/GetDispatcherMessages'], ['Trains live (jbb.ghsq.de)', '/up/jbb/gtfs/zsr/VehiclePositions'], ['Website files', '/app/files.json']];
-	sources = await Promise.all(list.map(async ([name, url]) => {
+	const before = sources;
+	sources = await Promise.all(SOURCES.map(async (s, i) => {
 		const t = performance.now();
 		try {
-			const r = await fetch(BASE + url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
-			return { name, ok: r.ok, note: r.ok ? `${Math.round(performance.now() - t)} ms` : `HTTP ${r.status}` };
+			const r = await fetch(BASE + s.url, { signal: AbortSignal.timeout(15000), cache: 'no-store' });
+			if (r.ok) await r.arrayBuffer();
+			return { ...s, ok: r.ok, note: r.ok ? `${Math.round(performance.now() - t)} ms` : `error ${r.status}`, since: r.ok ? 0 : before?.[i]?.since || Date.now() };
 		} catch {
-			return { name, ok: false, note: 'no answer' };
+			return { ...s, ok: false, note: 'no answer', since: before?.[i]?.since || Date.now() };
 		}
 	}));
-	if (tab === 'overview' && root && started) render();
+	shell?.links.get('overview')?.classList.toggle('alert', sources.some((s) => !s.ok));
+	current?.update?.();
 }
 
-const total = (f) => (Array.isArray(releases) ? releases.flatMap((r) => r.Files).filter((x) => f.test(x.Name)).reduce((a, x) => a + x.N, 0) : null);
-const show = (n) => (n === null ? '–' : n0.format(n));
-
-function dayList(n) {
-	const base = Date.parse(`${stats.Today}T12:00:00Z`);
-	return Array.from({ length: n }, (_, i) => new Date(base - (n - 1 - i) * 86400000).toISOString().slice(0, 10));
-}
-
-const files = (day) => Object.entries(stats.Days[day] ?? {}).filter(([k]) => k.startsWith('file:')).reduce((a, [, v]) => a + v, 0);
-const value = (day, m) => (m === 'files' ? files(day) : stats.Days[day]?.[m] ?? 0);
-
-function chart(points, what) {
-	const W = Math.max(280, app.clientWidth - parseFloat(getComputedStyle(app).paddingLeft) * 2 - 34), H = 190, L = 34, B = 22, T = 8;
-	const peak = Math.max(1, ...points.map((p) => p.v));
-	const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 50000].find((x) => peak / x <= 4) ?? Math.ceil(peak / 4);
-	const top = Math.ceil(peak / step) * step;
-	const y = (v) => T + (H - T - B) * (1 - v / top);
-	const w = (W - L) / points.length;
-	const box = h('div', { class: 'plot' });
-	const tip = (p, i) => {
-		box.querySelector('.tip')?.remove();
-		const scale = box.clientWidth / W;
-		box.append(h('div', { class: 'tip', style: `left:${Math.max(70, Math.min(box.clientWidth - 70, (L + (i + .5) * w) * scale))}px;top:${y(p.v) - 6}px` }, `${p.name}: ${n0.format(p.v)} ${what}`));
-	};
-	const off = () => box.querySelector('.tip')?.remove();
-	const every = Math.ceil(points.length / Math.max(3, Math.floor(W / 90)));
-	box.append(h('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${what} chart, values in the table below` },
-		Array.from({ length: top / step + 1 }, (_, i) => i * step).map((v) => [h('line', { class: 'g', x1: L, x2: W, y1: y(v), y2: y(v) }), h('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end' }, n0.format(v))]),
-		points.map((p, i) => {
-			const bw = Math.min(24, w - 2), x = L + i * w + (w - bw) / 2, r = Math.min(4, bw / 2, H - B - y(p.v));
-			return h('g', { class: 'h', onmouseenter: () => tip(p, i), onmouseleave: off, onclick: () => tip(p, i) },
-				h('rect', { x: L + i * w, y: 0, width: w, height: H - B, fill: 'transparent' }),
-				p.v > 0 ? h('path', { class: 'b', d: `M${x},${y(0)}V${y(p.v) + r}q0,${-r} ${r},${-r}H${x + bw - r}q${r},0 ${r},${r}V${y(0)}Z` }) : null,
-				(points.length - 1 - i) % every === 0 ? h('text', { x: L + (i + .5) * w, y: H - 5, 'text-anchor': i === points.length - 1 ? 'end' : 'middle' }, p.tick) : null);
-		})));
-	return [box, h('details', null, h('summary', null, 'Show as table'), h('div', null, h('table', null, h('tbody', null, points.toReversed().map((p) => h('tr', null, h('td', null, p.name), h('td', null, n0.format(p.v)))))))) ];
-}
-
-function bars(prefix) {
-	const sum = {};
-	for (const d of dayList(span)) for (const [k, v] of Object.entries(stats.Days[d] ?? {})) if (k.startsWith(prefix)) sum[k.slice(prefix.length)] = (sum[k.slice(prefix.length)] ?? 0) + v;
-	const list = Object.entries(sum).sort((a, b) => b[1] - a[1]).slice(0, 8);
-	if (!list.length) return h('div', { class: 'muted' }, 'Nothing counted yet.');
-	const label = (k) => NAMES[k] ?? (prefix === 'country:' ? region.of(k) : k);
-	return h('div', { class: 'bars' }, list.map(([k, v]) => h('div', null, h('span', null, label(k)), h('i', { style: `width:${v / list[0][1] * 100}%` }), h('b', null, n0.format(v)))));
-}
-
-function seg(options, current, pick, small) {
-	return h('div', { class: `seg${small ? ' s' : ''}` }, options.map(([id, label]) => h('button', { type: 'button', 'aria-pressed': id === current ? 'true' : 'false', onclick: () => pick(id) }, label)));
-}
-
-function overview() {
-	const on = stats.Online, today = stats.Days[stats.Today] ?? {};
-	const tile = (k, v, d) => h('div', { class: 'card tile' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v), h('div', { class: 'd' }, d));
-	const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-	const hours = new Map(stats.Hours.map((x) => [x.hour, x.peak]));
-	const hourNow = Math.floor(stats.Now / 3600000);
-	const win = total(/\.exe$/), droid = total(/\.apk$/);
-	const metrics = [['devices', 'Devices'], ['visits', 'Visits'], ['files', 'Downloads']];
-	return [
-		h('div', { class: 'tiles' },
-			tile('Online now', n0.format(on.Total), ['web', 'windows', 'android'].filter((p) => on.Platforms[p]).map((p) => `${NAMES[p]} ${on.Platforms[p]}`).join(' · ') || 'Nobody right now'),
-			tile('Devices today', n0.format(today.devices ?? 0), `Most at once today: ${today.peak ?? 0}`),
-			tile('Visits today', n0.format(today.visits ?? 0), `${n0.format(stats.Totals.visits ?? 0)} since counting began`),
-			tile('Windows downloads', show(win), 'All versions, from GitHub'),
-			tile('Android downloads', show(droid), 'All versions, from GitHub')),
-		h('div', { class: 'card', style: 'margin-bottom:12px' },
-			h('div', { class: 'row' }, seg(metrics, metric, (m) => { metric = m; render(); }, true), seg([[7, '7 days'], [30, '30 days'], [90, '90 days']], span, (x) => { span = x; render(); }, true)),
-			h('h2', null, `${metrics.find(([m]) => m === metric)[1]} per day`),
-			chart(dayList(span).map((d) => ({ v: value(d, metric), name: day(d), tick: day(d) })), metrics.find(([m]) => m === metric)[1].toLowerCase()),
-			metric === 'files' ? h('p', { class: 'muted' }, 'Downloads started from this website. The totals above also include downloads straight from GitHub.') : null),
-		h('div', { class: 'card', style: 'margin-bottom:12px' }, h('h2', null, 'Most people online at once, last 48 hours'),
-			chart(Array.from({ length: 48 }, (_, i) => {
-				const hr = hourNow - 47 + i, d = new Date(hr * 3600000);
-				return { v: hours.get(hr) ?? 0, name: d.toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }), tick: `${d.getHours()}:00` };
-			}), 'online')),
-		h('div', { class: 'two' }, [['Where they use it', 'platform:'], ['Countries', 'country:'], ['App versions', 'version:']].map(([name, p]) => h('div', { class: 'card' }, h('h2', null, name), bars(p), h('p', { class: 'muted' }, `Devices counted once per day, last ${span} days`)))),
-		h('div', { class: 'two' },
-			h('div', { class: 'card' }, h('h2', null, 'Downloads by version'),
-				releases === null ? h('div', { class: 'muted' }, 'Loading…') : releases === 'failed' ? h('div', { class: 'muted' }, 'GitHub did not answer. ', h('button', { class: 'link', onclick: loadReleases }, 'Try again'))
-					: h('table', null, h('thead', null, h('tr', null, h('th', null, 'Version'), h('th', null, 'Windows'), h('th', null, 'Android'))), h('tbody', null, releases.slice(0, 12).map((r) => h('tr', null, h('td', null, r.Tag), [/\.exe$/, /\.apk$/].map((re) => h('td', null, n0.format(r.Files.filter((f) => re.test(f.Name)).reduce((a, f) => a + f.N, 0))))))))),
-			h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', null, 'Data sources'), h('button', { class: 'link', onclick: () => { sources = null; render(); loadSources(); } }, 'Check again')),
-				sources ? h('table', null, h('tbody', null, sources.map((s) => h('tr', null, h('td', null, s.name), h('td', { class: s.ok ? 'ok' : 'no' }, `${s.ok ? '✓ Working' : '✕ Problem'} · ${s.note}`))))) : h('div', { class: 'muted' }, 'Checking…'))),
-	];
-}
-
-const dirty = () => JSON.stringify(clean(draft)) !== JSON.stringify(clean(saved.Values));
-
-function sendPreview() {
-	frame?.contentWindow?.postMessage({ spojePreview: clean(draft) }, location.origin);
-}
-
-function changed() {
-	sendPreview();
-	savebar();
-}
-
-function control(item) {
-	const now = () => draft[item.key] ?? item.def;
-	const undo = h('button', { class: 'undo', type: 'button', title: 'Back to default', 'aria-label': `${item.label}: back to default` }, '↺');
-	const id = `f-${item.key}`;
-	const inputs = [];
-	const set = (v, from) => {
-		draft[item.key] = v;
-		for (const i of inputs) if (i !== from) i.type === 'checkbox' ? (i.checked = v) : (i.value = v);
-		undo.disabled = v === item.def;
-		changed();
-	};
-	undo.addEventListener('click', () => set(item.def));
-	undo.disabled = now() === item.def;
-	const label = h('label', { class: 'l', for: id }, item.label);
-	const hint = item.hint ? h('div', { class: 'hint' }, item.hint) : null;
-	if (item.type === 'bool') {
-		inputs.push(h('input', { type: 'checkbox', id, checked: now(), onchange: (e) => set(e.target.checked, e.target) }));
-		return h('div', { class: 'item' }, label, inputs[0], undo, hint);
-	}
-	if (item.type === 'text') {
-		const area = h('textarea', { id, rows: 2, maxLength: item.max, oninput: (e) => set(e.target.value, e.target) });
-		area.value = now();
-		inputs.push(area);
-		return h('div', { class: 'item' }, label, h('span'), undo, area, hint);
-	}
-	const limit = (v) => Math.max(item.min, Math.min(item.max, v));
-	const range = h('input', { type: 'range', min: String(item.min), max: String(item.max), step: String(item.step), 'aria-label': item.label, oninput: (e) => set(+e.target.value, e.target) });
-	const box = h('input', { type: 'number', id, min: String(item.min), max: String(item.max), step: 'any', oninput: (e) => e.target.value !== '' && Number.isFinite(+e.target.value) && set(limit(+e.target.value), e.target), onblur: (e) => (e.target.value = now()) });
-	range.value = now();
-	box.value = now();
-	inputs.push(range, box);
-	return h('div', { class: 'item' }, label, h('div', { class: 'n' }, box, item.unit ? h('span', null, item.unit) : null), undo, range, hint);
-}
-
-function configure() {
-	frame = h('iframe', { class: 'phone', src: '/?preview', title: 'Live preview of the site' });
-	const list = stats.History.filter((x) => x.Rev !== saved.Rev);
-	return h('div', { class: 'conf' },
-		h('div', { class: 'groups' }, SCHEMA.map((g) => h('section', { class: 'card' }, h('h2', null, g.label), g.items.map(control))),
-			h('section', { class: 'card' }, h('div', { class: 'row' }, h('h2', null, 'Earlier versions'), h('button', { class: 'link', onclick: () => { draft = {}; render(); changed(); } }, 'Set everything to default')),
-				list.length ? h('div', { class: 'hist' }, list.map((x) => h('div', null, h('span', null, `${new Date(x.At).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })} · ${Object.keys(clean(x.Values)).length} changed values${x.By ? ` · ${x.By}` : ''}`), h('button', { class: 'link', onclick: () => { draft = { ...clean(x.Values) }; render(); changed(); } }, 'Load')))) : h('div', { class: 'muted' }, 'Every time you save, the previous version appears here.'))),
-		h('div', { class: 'pre' }, h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Live preview. Only you see it until you save.'), frame));
-}
-
-let note = '';
-
-function people() {
-	const ERR = { 'no-account': 'Nobody has an account with this email yet. Ask them to create one in Settings, Sync across devices.', already: 'This account is already an admin.', 'bad-email': 'Check the email address.' };
-	const input = h('input', { type: 'email', 'aria-label': 'Email of the account', placeholder: 'Email of the account', autocomplete: 'off' });
-	const grant = async (email, Sure) => {
-		const r = await put('grant', { Email: email, Sure }).catch(() => ({ body: { Error: 'network' } }));
-		if (r.body.Error === 'unverified') {
-			if (confirm(`${email} was never confirmed, so someone else could have registered it. The account was created on ${new Date(r.body.At).toLocaleString('en-GB')}.\n\nContinue only if the person told you they created it.`)) return grant(email, true);
-			return;
-		}
-		note = r.body.Error ? ERR[r.body.Error] ?? 'That did not work. Try again.' : `${email} is now an admin.${r.body.Sent ? ' We emailed them.' : ' Tell them yourself, we cannot email this address.'}`;
-		await loadAdmins();
-		render();
-	};
-	const remove = async (a) => {
-		if (!confirm(`Remove admin rights from ${a.Email}?`)) return;
-		const r = await put('revoke', { Uid: a.Uid }).catch(() => ({ body: { Error: 'network' } }));
-		note = r.body.Error ? 'That did not work. Try again.' : `${a.Email} is no longer an admin.`;
-		await loadAdmins();
-		render();
-	};
-	return [
-		h('div', { class: 'card' }, h('h2', null, 'Give admin rights'), h('p', { class: 'muted' }, 'Admins see the statistics and change the site. Only you can add or remove them. They need two-factor sign-in.'),
-			h('form', { class: 'give', onsubmit: (e) => {
-				e.preventDefault();
-				grant(input.value.trim(), false);
-			} }, input, h('button', { class: 'btn p' }, 'Make admin')), note ? h('p', { role: 'status' }, note) : null),
-		h('div', { class: 'card', style: 'margin-top:12px' }, h('h2', null, 'Who has access'),
-			admins ? h('div', { class: 'wide' }, h('table', null, h('thead', null, h('tr', null, ['Account', 'Role', 'Email', 'Two-factor', ''].map((x) => h('th', null, x)))), h('tbody', null, admins.map((a) => h('tr', null, h('td', null, a.Email), h('td', null, a.Role === 'owner' ? 'Owner' : 'Admin'), h('td', { class: a.Verified ? 'ok' : 'no' }, a.Verified ? '✓ Confirmed' : '✕ Not confirmed'), h('td', { class: a.Totp ? 'ok' : 'no' }, a.Totp ? '✓ On' : '✕ Off, no access yet'), h('td', null, a.Role === 'owner' ? '' : h('button', { class: 'link', onclick: () => remove(a) }, 'Remove'))))))) : h('div', { class: 'muted' }, 'Loading…')),
-	];
-}
-
-let message = '';
-
-function savebar() {
-	root?.querySelector('.save')?.remove();
-	if (!root || !started || (!dirty() && !message)) return;
-	root.append(h('div', { class: 'save', role: 'status' }, h('span', null, dirty() ? message || 'You have changes nobody else sees yet.' : message),
-		dirty() ? h('button', { class: 'btn', onclick: () => { draft = { ...clean(saved.Values) }; message = ''; render(); changed(); } }, 'Discard') : null,
-		dirty() ? h('button', { class: 'btn p', onclick: store }, 'Save for everyone') : null));
-}
-
-async function store(e) {
-	e.target.disabled = true;
-	try {
-		const r = await put('config', { Rev: saved.Rev, Values: clean(draft) });
-		saved = { Rev: r.body.Rev, Values: r.body.Values };
-		message = r.status === 409 ? 'Someone saved other changes in the meantime. Save again to replace them.' : `Saved. ${stats.Online.Total} open right now got it immediately.`;
-	} catch (x) {
-		message = LOST.includes(x.message) ? 'You no longer have access.' : 'Saving failed. Nothing was changed. Try again.';
-	}
-	savebar();
-	setTimeout(() => {
-		message = '';
-		savebar();
-	}, 6000);
-	refresh();
+async function loadAdmins() {
+	if (stats.Me.Role !== 'owner') return;
+	admins = (await call('admins').catch(() => ({ body: admins }))).body;
+	current?.update?.();
 }
 
 function status() {
-	const el = root.querySelector('#now');
-	if (el) el.textContent = failed ? 'Connection lost, retrying…' : `${n0.format(stats.Online.Total)} online now`;
+	if (!shell) return;
+	shell.now.textContent = failed ? 'Connection lost, retrying' : `${num(stats.Online.Total)} online now`;
+	shell.now.classList.toggle('off', failed);
 }
 
-function render() {
-	frame = null;
-	const at = pane.scrollTop;
-	app.replaceChildren(
-		h('header', null, h('img', { src: '/icons/icon.svg', alt: '' }), h('h1', null, 'Spoje admin'), h('b', { id: 'now' }), seg([['overview', 'Statistics'], ['config', 'Configure'], ...(stats.Me.Role === 'owner' ? [['admins', 'Admins']] : [])], tab, (x) => { tab = x; render(); }), key ? h('button', { class: 'link', onclick: () => { localStorage.removeItem(KEY); key = ''; login(); } }, 'Forget key') : null),
-		...[tab === 'overview' ? overview() : tab === 'admins' ? people() : configure()].flat());
+function buildShell() {
+	const links = new Map();
+	const now = h('span', { class: 'now' });
+	const side = h('aside', { class: 'side' });
+	const open = (on) => {
+		side.classList.toggle('open', on);
+		shade.classList.toggle('on', on);
+		menu.setAttribute('aria-expanded', on ? 'true' : 'false');
+	};
+	const shade = h('div', { class: 'shade', onclick: () => open(false) });
+	const menu = h('button', { class: 'menu', type: 'button', 'aria-label': 'Menu', 'aria-expanded': 'false', onclick: () => open(!side.classList.contains('open')) }, icon('menu'));
+	const nav = h('nav', { 'aria-label': 'Admin' }, pages().map((p) => {
+		const b = h('button', { type: 'button', onclick: () => {
+			open(false);
+			show(p.id);
+		} }, icon(p.icon), h('span', null, p.label), h('i', { class: 'dot' }));
+		links.set(p.id, b);
+		return b;
+	}));
+	side.append(h('div', { class: 'brand' }, h('img', { src: '/icons/icon.svg', alt: '' }), h('b', null, 'Spoje admin')), now, nav, h('div', { class: 'who' }, h('span', null, key ? 'Signed in with the admin key' : stats.Me.Email), key ? h('button', { class: 'link', type: 'button', onclick: () => {
+		localStorage.removeItem(KEY);
+		key = '';
+		login();
+	} }, 'Forget key') : h('span', { class: 'muted' }, stats.Me.Role === 'owner' ? 'Owner' : 'Administrator')));
+	const title = h('h1');
+	const sub = h('p', { class: 'muted' });
+	const body = h('div', { class: 'body' });
+	const count = h('b');
+	const discard = h('button', { class: 'btn', type: 'button', onclick: async () => {
+		const list = changes(saved.Values, draft);
+		if (list.length > 2 && !await ask(root, { title: 'Discard your changes?', body: h('div', { class: 'dlg-list' }, diffList(list)), ok: 'Discard', danger: true })) return;
+		draft = values();
+		touched();
+		current?.paint?.();
+	} }, 'Discard');
+	const save = h('button', { class: 'btn main', type: 'button', onclick: () => commit(draft, { title: 'Save for everyone?', intro: 'Every open site and app changes right away.', ok: 'Save for everyone' }) }, 'Save for everyone');
+	const bar = { count, el: h('div', { class: 'bar', role: 'status', inert: true }, h('span', { class: 'dot' }), count, discard, save) };
+	const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
+	app.replaceChildren(h('div', { class: 'shell' }, side, shade, h('div', { class: 'content' }, h('header', null, menu, h('div', null, title, sub)), body, bar.el)), toastEl);
+	shell = { links, now, title, sub, body, bar, toast: toastEl };
 	status();
-	savebar();
-	pane.scrollTop = at;
+	touched();
 }
 
-let resizing = 0;
+function show(id) {
+	const p = PAGES.find((x) => x.id === id);
+	current?.leave?.();
+	page = id;
+	onPage(id);
+	for (const [k, b] of shell.links) k === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+	shell.title.textContent = p.label;
+	shell.sub.textContent = p.sub;
+	current = p.build();
+	shell.body.replaceChildren(current.el);
+	pane.scrollTop = 0;
+	appear(current.el);
+	current.update?.();
+	current.ready?.();
+}
 
-export function openAdmin(shadow, scroller) {
-	root = shadow;
-	pane = scroller;
-	app = h('main', { id: 'app' });
-	root.append(app);
-	const onMessage = (e) => {
-		if (e.origin === location.origin && frame && e.source === frame.contentWindow && e.data?.spojeReady) sendPreview();
+function lazy(read, draw) {
+	const el = h('div');
+	let last;
+	const update = () => {
+		const now = JSON.stringify(read());
+		if (now === last) return;
+		const first = last === undefined;
+		last = now;
+		el.replaceChildren(...[draw()].flat());
+		if (!first && !calm()) el.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 220 });
+	};
+	return { el, update };
+}
+
+function controls(groups, extra = {}) {
+	const list = [];
+	const sections = groups.map((g) => {
+		const items = g.items.map((i) => control({ ...i, page: g.page }, () => draft, change));
+		list.push(...items);
+		return { id: g.id, label: g.label, el: h('div', { class: 'items' }, items.map((x) => x.el)) };
+	});
+	return { sections, paint: () => list.forEach((x) => x.paint()), ...extra };
+}
+
+const total = (re) => (Array.isArray(releases) ? releases.flatMap((r) => r.Files).filter((f) => re.test(f.Name)).reduce((a, f) => a + f.N, 0) : null);
+const today = () => stats.Days[stats.Today] ?? {};
+const noticeLive = () => !!saved.Values.NoticeOn && !!(saved.Values.NoticeSk || saved.Values.NoticeEn);
+
+function activity() {
+	const list = (stats.Log ?? []).map((x) => ({ at: x.at, who: x.email || 'Admin key', ...({
+		config: { icon: 'sliders', text: `changed ${x.text.split(',').filter(Boolean).map((k) => ITEMS.get(k)?.label ?? k).slice(0, 3).join(', ') || 'the configuration'}${x.text.split(',').length > 3 ? ' and more' : ''}` },
+		grant: { icon: 'people', text: `gave admin rights to ${x.text}` },
+		revoke: { icon: 'people', text: `removed admin rights from ${x.text}` },
+	}[x.type] ?? { icon: 'info', text: x.type }) }));
+	if (Array.isArray(releases)) list.push(...releases.slice(0, 5).map((r) => ({ at: r.At, who: '', icon: 'down', text: `App ${r.Tag} was released` })));
+	return list.sort((a, b) => b.at - a.at).slice(0, 8);
+}
+
+function overviewPage() {
+	const tile = (label, read, sub) => {
+		const v = h('strong'), s = h('small');
+		return { el: h('div', { class: 'tile' }, h('span', null, label), v, s), update: () => {
+			const next = String(read());
+			if (v.textContent !== next) {
+				const first = !v.textContent;
+				v.textContent = next;
+				if (!first && !calm()) v.animate([{ opacity: .3, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
+			}
+			s.textContent = sub();
+		} };
+	};
+	const tiles = [
+		tile('Currently online', () => num(stats.Online.Total), () => ['web', 'windows', 'android'].filter((p) => stats.Online.Platforms[p]).map((p) => `${NAMES[p]} ${stats.Online.Platforms[p]}`).join(', ') || 'Nobody right now'),
+		tile('Devices today', () => num(today().devices ?? 0), () => `Most at once: ${today().peak ?? 0}`),
+		tile('Visits today', () => num(today().visits ?? 0), () => `${num(stats.Totals.visits ?? 0)} in total`),
+		tile('Windows downloads', () => num(total(/\.exe$/)), () => 'All versions'),
+		tile('Android downloads', () => num(total(/\.apk$/)), () => 'All versions'),
+	];
+	const problems = lazy(() => [failed, sources?.map((s) => [s.ok, s.note]), releases === 'failed'], () => {
+		const list = [
+			failed ? ['Cannot reach the server', 'The numbers below may be old. Trying again every few seconds.'] : null,
+			...(sources ?? []).filter((s) => !s.ok).map((s) => [`${s.name} is not working`, `${s.what} ${s.name === 'Website files' ? 'may' : 'will'} be missing for people. Status: ${s.note}, since ${when(s.since)}.`]),
+		].filter(Boolean);
+		return list.map(([a, b]) => h('div', { class: 'alarm', role: 'alert' }, icon('alert'), h('div', null, h('b', null, a), h('p', null, b)), h('button', { class: 'btn', type: 'button', onclick: loadSources }, 'Check again')));
+	});
+	const row = (label, value, action) => h('div', { class: 'row' }, h('span', null, label), h('span', { class: 'val' }, value), action ?? null);
+	const go = (id, label) => h('button', { class: 'link', type: 'button', onclick: () => show(id) }, label);
+	const health = lazy(() => [failed, saved.Rev, noticeLive(), saved.Values.NoticeSk, saved.Values.NoticeEn, Array.isArray(releases) ? releases[0]?.Tag : releases], () => h('div', { class: 'rows' },
+		row('Application', state(!failed, 'Running', 'Not reachable')),
+		row('Website version', APP_VERSION),
+		row('Latest Windows and Android release', Array.isArray(releases) ? `${releases[0]?.Tag ?? 'none'}, ${ago(releases[0]?.At ?? 0)}` : releases === 'failed' ? 'GitHub did not answer' : 'Loading'),
+		row('Configuration', saved.Rev ? `Version ${saved.Rev}, ${ago(saved.At)}` : 'Defaults', go('history', 'History')),
+		row('Announcement', noticeLive() ? h('span', null, h('b', null, 'Live: '), (saved.Values.NoticeSk || saved.Values.NoticeEn).slice(0, 60)) : 'None', go('announcements', noticeLive() ? 'Edit' : 'Write one'))));
+	const data = lazy(() => sources?.map((s) => [s.ok, s.note]), () => (sources ? h('div', { class: 'rows' }, sources.map((s) => row(s.name, state(s.ok, `Working, ${s.note}`, s.note)))) : skeleton(4)));
+	const recent = lazy(activity, () => rows(activity().map((x) => h('div', { class: 'event' }, icon(x.icon), h('div', null, x.who ? h('b', null, x.who) : null, x.who ? ' ' : '', x.text), h('time', null, ago(x.at)))), 'Nothing has happened yet.'));
+	const last = lazy(() => stats.History.slice(0, 4).map((x) => x.Rev), () => rows(versions().slice(0, 3).map((v) => h('div', { class: 'ver' }, h('div', { class: 'ver-h' }, h('b', null, `Version ${v.Rev}`), h('time', null, `${ago(v.At)}, ${v.By || 'Admin key'}`)), diffList(v.diff, 3))), 'Nobody has changed the configuration yet. The site uses the defaults.'));
+	const parts = [...tiles, problems, health, data, recent, last];
+	return {
+		el: h('div', { class: 'stack' }, problems.el, h('div', { class: 'tiles' }, tiles.map((t) => t.el)),
+			h('div', { class: 'cols2' }, panel('Status', health.el), panel('Data sources', data.el)),
+			h('div', { class: 'cols2' }, panel('Recent activity', recent.el), panel('Recent configuration changes', last.el))),
+		update: () => parts.forEach((p) => p.update()),
+	};
+}
+
+let metric = 'devices';
+let span = 30;
+
+function analyticsPage() {
+	const METRICS = [['devices', 'Devices'], ['visits', 'Visits'], ['files', 'Downloads'], ['peak', 'Online users']];
+	const HINT = { devices: 'Different devices each day.', visits: 'Every time someone opens the site or app.', files: 'Downloads started from this website. App updates count too.', peak: 'The most people online at the same moment that day.' };
+	const days = (n) => {
+		const base = Date.parse(`${stats.Today}T12:00:00Z`);
+		return Array.from({ length: n }, (_, i) => new Date(base - (n - 1 - i) * 86400000).toISOString().slice(0, 10));
+	};
+	const read = (d) => {
+		const x = stats.Days[d] ?? {};
+		return metric === 'files' ? Object.entries(x).filter(([k]) => k.startsWith('file:')).reduce((a, [, v]) => a + v, 0) : x[metric] ?? 0;
+	};
+	const short = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+	const main = chart(), hours = chart();
+	const name = h('h2'), hint = h('p', { class: 'muted' }), sum = h('strong');
+	const dist = [['Platforms', 'platform:'], ['Countries', 'country:'], ['Application versions', 'version:']].map(([title, prefix]) => ({ title, prefix, ...bars() }));
+	const byVersion = lazy(() => releases, () => {
+		if (releases === null) return skeleton(4);
+		if (releases === 'failed') return h('p', null, 'GitHub did not answer. ', h('button', { class: 'link', type: 'button', onclick: loadReleases }, 'Try again'));
+		const n = (r, re) => r.Files.filter((f) => re.test(f.Name)).reduce((a, f) => a + f.N, 0);
+		const max = Math.max(1, ...releases.map((r) => n(r, /./)));
+		return h('div', { class: 'scroll' }, h('table', { class: 'vers' }, h('thead', null, h('tr', null, ['Version', '', 'Windows', 'Android', 'Total'].map((x) => h('th', null, x)))), h('tbody', null, releases.slice(0, 15).map((r) => h('tr', null, h('td', null, h('b', null, r.Tag), h('small', null, short(new Date(r.At).toISOString().slice(0, 10)))), h('td', { class: 'meter' }, h('i', { style: `width:${n(r, /./) / max * 100}%` })), h('td', null, num(n(r, /\.exe$/))), h('td', null, num(n(r, /\.apk$/))), h('td', null, num(n(r, /./))))))));
+	});
+	let drawn = '';
+	const update = () => {
+		const list = days(span);
+		const k = JSON.stringify([metric, span, list.map((d) => stats.Days[d]), stats.Hours]);
+		byVersion.update();
+		if (k === drawn) return;
+		drawn = k;
+		const label = METRICS.find(([m]) => m === metric)[1];
+		name.textContent = `${label} per day`;
+		hint.textContent = HINT[metric];
+		const pts = list.map((d) => ({ v: read(d), name: short(d), tick: short(d) }));
+		sum.textContent = metric === 'peak' ? `Highest: ${num(Math.max(...pts.map((p) => p.v)))}` : `${num(pts.reduce((a, p) => a + p.v, 0))} in ${span} days`;
+		main.update(pts, label.toLowerCase());
+		const top = new Map(stats.Hours.map((x) => [x.hour, x.peak]));
+		const hr = Math.floor(stats.Now / 3600000);
+		hours.update(Array.from({ length: 48 }, (_, i) => {
+			const d = new Date((hr - 47 + i) * 3600000);
+			return { v: top.get(hr - 47 + i) ?? 0, name: d.toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' }), tick: `${d.getHours()}:00` };
+		}), 'people online');
+		for (const x of dist) {
+			const acc = {};
+			for (const d of list) for (const [n, v] of Object.entries(stats.Days[d] ?? {})) if (n.startsWith(x.prefix)) acc[n.slice(x.prefix.length)] = (acc[n.slice(x.prefix.length)] ?? 0) + v;
+			x.update(Object.entries(acc).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, v]) => [NAMES[n] ?? (x.prefix === 'country:' ? region.of(n) : n), v]));
+		}
 	};
 	const onResize = () => {
-		clearTimeout(resizing);
-		resizing = setTimeout(() => root && started && tab === 'overview' && render(), 200);
+		drawn = '';
+		update();
 	};
-	const onLeave = (e) => started && dirty() && e.preventDefault();
-	addEventListener('message', onMessage);
 	addEventListener('resize', onResize);
+	return {
+		el: h('div', { class: 'stack' },
+			h('div', { class: 'filters' }, seg(METRICS, metric, (m) => { metric = m; update(); }, 'What to show'), seg([[7, '7 days'], [30, '30 days'], [90, '90 days']], span, (n) => { span = n; update(); }, 'Time range')),
+			h('section', { class: 'panel' }, h('div', { class: 'panel-h' }, h('div', null, name, hint), sum), main.el),
+			h('section', { class: 'panel' }, h('h2', null, 'Most people online at once, last 48 hours'), hours.el),
+			h('div', { class: 'cols3' }, dist.map((x) => panel(x.title, x.el))),
+			panel('Downloads by version', byVersion.el)),
+		update,
+		ready: update,
+		leave: () => removeEventListener('resize', onResize),
+	};
+}
+
+function previewBox(kind, tools = null, legend = null) {
+	const frame = h('iframe', { src: `/admin/preview.html?preview=${kind}`, title: 'Live preview' });
+	const note = h('p', { class: 'muted' }, 'Loading the map');
+	const scene = {};
+	const send = () => {
+		frame.contentWindow?.postMessage({ spojePreview: clean(draft) }, location.origin);
+		if (Object.keys(scene).length) frame.contentWindow?.postMessage({ spojeScene: scene }, location.origin);
+	};
+	const onMessage = (e) => {
+		if (e.origin !== location.origin || e.source !== frame.contentWindow) return;
+		if (e.data?.spojeReady) send();
+		if (e.data?.spojeNote) note.textContent = e.data.spojeNote;
+	};
+	addEventListener('message', onMessage);
+	const hold = h('div', { class: 'prev-in' }, h('div', { class: 'frame' }, frame), legend, tools?.(scene, send) ?? null, note);
+	const toggle = h('button', { class: 'prev-t', type: 'button', 'aria-expanded': 'true', onclick: () => {
+		const on = !el.classList.contains('shut');
+		el.classList.toggle('shut', on);
+		toggle.setAttribute('aria-expanded', on ? 'false' : 'true');
+	} }, h('b', null, 'Live preview'), h('span', { class: 'muted' }, 'Only you see it'), icon('down'));
+	const el = h('aside', { class: 'prev' }, toggle, h('div', { class: 'prev-b' }, hold));
+	return { el, frame, scene, send, leave: () => removeEventListener('message', onMessage) };
+}
+
+let mapTab = 'sizes';
+
+function mapPage() {
+	const c = controls(groupsOf('map'));
+	const chips = new Map();
+	const box = previewBox('map', (scene, send) => {
+		Object.assign(scene, { Zoom: 15.5, Late: true, Selected: false, Lines: true });
+		const chip = (k, label) => {
+			const b = h('button', { class: 'chip', type: 'button', onclick: () => set(k, !scene[k]) }, label);
+			chips.set(k, b);
+			return b;
+		};
+		const set = (k, v) => {
+			scene[k] = v;
+			paint();
+			send();
+		};
+		const paint = () => {
+			for (const [k, b] of chips) b.setAttribute('aria-pressed', scene[k] ? 'true' : 'false');
+			for (const b of zooms.children) b.setAttribute('aria-pressed', +b.dataset.z === scene.Zoom ? 'true' : 'false');
+		};
+		const zooms = h('div', { class: 'chips' }, [[13.5, 'City'], [15.5, 'Street'], [17.5, 'Stop']].map(([z, label]) => h('button', { class: 'chip', type: 'button', 'data-z': z, onclick: () => set('Zoom', z) }, label)));
+		let dark = matchMedia('(prefers-color-scheme: dark)').matches;
+		const tools = h('div', { class: 'tools' }, zooms, h('div', { class: 'chips' }, chip('Late', 'Delayed buses'), chip('Selected', 'Selected bus'), chip('Lines', 'Route lines'), h('button', { class: 'chip', type: 'button', onclick: () => {
+			dark = !dark;
+			set('Theme', dark ? 'dark' : 'light');
+		} }, 'Light / dark')));
+		scene.set = set;
+		paint();
+		return tools;
+	});
+	const set = box.scene.set;
+	delete box.scene.set;
+	const HELP = { SelectedScale: ['Selected', true], MajorScale: ['Zoom', 13.5], RouteScale: ['Lines', true], RingOn: ['Late', true], RingCycle: ['Late', true], RingReach: ['Late', true], StopRoom: ['Zoom', 17.5], StopDodge: ['Zoom', 17.5] };
+	const holder = h('div', { class: 'tabbed' });
+	const pick = (id) => {
+		mapTab = id;
+		const s = c.sections.find((x) => x.id === id);
+		holder.replaceChildren(s.el);
+		appear(s.el);
+		if (id === 'ring') set('Late', true);
+	};
+	const tabs = seg(c.sections.map((s) => [s.id, s.label]), mapTab, pick, 'Section');
+	holder.append(c.sections.find((x) => x.id === mapTab).el);
+	let blink = 0;
+	return {
+		el: h('div', { class: 'work' }, h('div', { class: 'edit' }, tabs, holder), box.el),
+		paint: () => {
+			c.paint();
+			box.send();
+		},
+		changed: (k, v) => {
+			const help = HELP[k];
+			if (help && box.scene[help[0]] !== help[1]) set(...help);
+			if (k === 'FadeMs') {
+				clearTimeout(blink);
+				blink = setTimeout(() => set('Blink', Date.now()), 250);
+			}
+			if (k === 'PageMs' && !calm()) box.frame.animate([{ opacity: 0, transform: 'translateX(40px)' }, { opacity: 1, transform: 'none' }], { duration: Math.max(1, v), easing: 'cubic-bezier(.2,.8,.2,1)' });
+			box.send();
+		},
+		leave: box.leave,
+	};
+}
+
+function behaviorPage() {
+	const c = controls(groupsOf('behavior'));
+	const box = previewBox('motion', null, h('ul', { class: 'legend' }, h('li', null, h('i', { class: 'a' }), 'The bus as people see it'), h('li', null, h('i', { class: 'b' }), 'Where the bus really is. You see the dot when the drawn bus is off. It reports its position every 8 seconds.')));
+	return {
+		el: h('div', { class: 'work' }, h('div', { class: 'edit' }, h('p', { class: 'tipbox' }, 'This works only for people with Smooth vehicle motion on. You choose who can use it under ', h('button', { class: 'link', type: 'button', onclick: () => show('experiments') }, 'Experiments'), '.'), c.sections.map((s) => s.el)), box.el),
+		paint: () => {
+			c.paint();
+			box.send();
+		},
+		changed: box.send,
+		leave: box.leave,
+	};
+}
+
+function simple(id, extra = null, changed = () => {}) {
+	const c = controls(groupsOf(id));
+	const more = extra?.();
+	return { el: h('div', { class: 'stack narrow' }, c.sections.map((s) => panel(s.label, s.el)), more?.el ?? null), paint: () => {
+		c.paint();
+		more?.update?.();
+	}, changed: () => {
+		changed();
+		more?.update?.();
+	} };
+}
+
+function experimentsPage() {
+	return simple('experiments', () => ({ el: panel('How this works', h('div', { class: 'rows' },
+		h('div', { class: 'row' }, h('span', null, 'You decide here whether a feature exists at all.')),
+		h('div', { class: 'row' }, h('span', null, 'People then switch it on or off for themselves in Settings, Experiments.')),
+		h('div', { class: 'row' }, h('span', null, 'Speeds, waiting times and whether motion starts switched on'), h('button', { class: 'link', type: 'button', onclick: () => show('behavior') }, 'Behavior & animations')))) }));
+}
+
+function appPage() {
+	return simple('app', () => {
+		const tab = (k, name, ic) => ({ k, el: h('div', { class: 'mini-t' }, icon(ic), h('span', null, name)) });
+		const list = [tab('', 'City', 'city'), tab('TabTrains', 'Trains', 'train'), tab('TabSad', 'SAD', 'coach'), tab('TabPlanner', 'Planner', 'route'), tab('', 'Settings', 'gear')];
+		const update = () => list.forEach((x) => x.el.classList.toggle('gone', !!x.k && !(draft[x.k] ?? true)));
+		update();
+		return { el: panel('Navigation people will see', h('div', { class: 'mini' }, list.map((x) => x.el))), update };
+	});
+}
+
+function privacyPage() {
+	const missing = lazy(() => [!!draft.LegalName, !!draft.LegalContact], () => (draft.LegalName && draft.LegalContact ? [] : h('div', { class: 'alarm soft' }, icon('info'), h('div', null, h('b', null, 'The policy is not complete yet'), h('p', null, 'GDPR requires the name of whoever runs the site and a way to contact them.')))));
+	const out = simple('privacy', () => ({ el: h('p', null, h('a', { href: `${BASE}/privacy/`, target: '_blank', rel: 'noopener' }, 'Open the privacy policy')), update: missing.update }));
+	out.el.prepend(missing.el);
+	missing.update();
+	return out;
+}
+
+let noticeLang = 'sk';
+
+function noticePage() {
+	const c = controls(groupsOf('announcements'));
+	const stage = h('div', { class: 'stage' });
+	const go = h('button', { class: 'btn main', type: 'button' });
+	const off = h('button', { class: 'btn bad', type: 'button' }, 'Remove announcement');
+	const why = h('p', { class: 'muted', role: 'status' });
+	const live = h('p', { class: 'live' });
+	const get = (k) => draft[k] ?? ITEMS.get(k).def;
+	const part = (over) => ({ ...values(), ...Object.fromEntries(NOTICE.map((k) => [k, get(k)])), ...over });
+	const update = () => {
+		const sk = get('NoticeSk').trim(), en = get('NoticeEn').trim(), url = get('NoticeUrl').trim();
+		const body = noticeLang === 'sk' ? sk || en : en || sk;
+		const badUrl = url && !/^https:\/\/\S+\.\S+/.test(url);
+		stage.replaceChildren(body ? h('div', { class: `notice${get('NoticeWarn') ? ' warn' : ''}` }, icon(get('NoticeWarn') ? 'alert' : 'info'), url && !badUrl ? h('a', { href: url, target: '_blank', rel: 'noopener' }, body) : h('span', null, body), icon('close')) : h('p', { class: 'muted' }, 'Write a text to see it here.'));
+		const on = noticeLive();
+		const pending = changes(values(), part({ NoticeOn: true })).length > 0;
+		live.textContent = on ? 'An announcement is live right now.' : 'No announcement is live.';
+		live.classList.toggle('on', on);
+		go.textContent = on ? 'Update announcement' : 'Publish announcement';
+		go.disabled = !body || !!badUrl || !pending;
+		off.hidden = !on;
+		why.textContent = !body ? 'Add a text first.' : badUrl ? 'The link must start with https://' : !pending ? 'What you see is already live.' : '';
+	};
+	go.addEventListener('click', () => commit(part({ NoticeOn: true }), { title: noticeLive() ? 'Update the announcement?' : 'Publish the announcement?', intro: 'Everyone sees it right away, until they close it.', ok: noticeLive() ? 'Update' : 'Publish', done: 'The announcement is live.' }));
+	off.addEventListener('click', () => commit({ ...values(), NoticeOn: false }, { title: 'Remove the announcement?', intro: 'It disappears for everyone. The text stays here for next time.', ok: 'Remove', danger: true, done: 'The announcement is gone.' }));
+	return {
+		el: h('div', { class: 'work' }, h('div', { class: 'edit' }, c.sections.map((s) => s.el)), h('aside', { class: 'prev still' }, h('div', { class: 'prev-in' }, h('div', { class: 'panel-h' }, h('b', null, 'Preview'), seg([['sk', 'Slovak, Czech'], ['en', 'Other languages']], noticeLang, (x) => { noticeLang = x; update(); }, 'Language')), stage, live, why, h('div', { class: 'acts' }, go, off)))),
+		paint: () => {
+			c.paint();
+			update();
+		},
+		changed: update,
+		update,
+	};
+}
+
+function versions() {
+	return stats.History.map((x, i) => ({ ...x, diff: changes(stats.History[i + 1]?.Values ?? (x.Rev === 1 ? {} : x.Values), x.Values) }));
+}
+
+function historyPage() {
+	const list = lazy(() => [stats.History.map((x) => x.Rev), saved.Rev], () => rows(versions().map((v) => h('div', { class: 'ver' },
+		h('div', { class: 'ver-h' }, h('div', null, h('b', null, `Version ${v.Rev}`), v.Rev === saved.Rev ? h('span', { class: 'tag' }, 'Live now') : null, h('time', null, `${when(v.At)} by ${v.By || 'the admin key'}`)),
+			v.Rev === saved.Rev ? null : h('button', { class: 'btn', type: 'button', onclick: () => commit(v.Values, { title: `Restore version ${v.Rev}?`, intro: 'This changes the following for everyone right away. The current version stays in the history.', ok: 'Restore', done: `Version ${v.Rev} is live again.` }) }, 'Restore')),
+		diffList(v.diff, 6))), 'Nothing saved yet. The site uses the defaults. Your first save appears here.'));
+	return {
+		el: h('div', { class: 'stack narrow' }, panel('Saved versions', list.el), panel('Back to defaults', h('p', { class: 'muted' }, 'Resets the map, motion, experiments, navigation, announcement and privacy contact for everyone.'), h('button', { class: 'btn bad', type: 'button', onclick: () => commit({}, { title: 'Reset everything to the defaults?', intro: 'This resets all of these for everyone right away. You can restore the current version from this page afterwards.', ok: 'Reset everything', danger: true, type: 'RESET', done: 'Everything is back to the defaults.' }) }, 'Restore all defaults'))),
+		update: list.update,
+	};
+}
+
+function adminsPage() {
+	const ERR = { 'no-account': 'Nobody has an account with this email yet. Ask them to create one in Settings first.', already: 'This account is already an administrator.', 'bad-email': 'Check the email address.' };
+	const input = h('input', { type: 'email', id: 'adm-mail', placeholder: 'name@example.com', autocomplete: 'off' });
+	const error = h('p', { class: 'no', role: 'alert' });
+	const button = h('button', { class: 'btn main' }, 'Give admin rights');
+	const grant = async (Email, Sure) => {
+		const r = await put('grant', { Email, Sure }).catch(() => ({ body: { Error: 'network' } }));
+		if (r.body.Error === 'unverified') {
+			if (await ask(root, { title: 'This email was never confirmed', text: `Someone else could have registered ${Email}. The account was created on ${when(r.body.At)}. Continue only if the person told you they created it.`, ok: 'Give admin rights', danger: true })) return grant(Email, true);
+			return;
+		}
+		if (r.body.Error) {
+			error.textContent = ERR[r.body.Error] ?? 'That did not work. Try again.';
+			return;
+		}
+		input.value = '';
+		toast(`${Email} is now an administrator.${r.body.Sent ? ' We emailed them.' : ' Tell them yourself, we cannot email this address.'}`);
+		await Promise.all([loadAdmins(), refresh()]);
+	};
+	const submit = async (e) => {
+		e.preventDefault();
+		error.textContent = '';
+		const Email = input.value.trim().toLowerCase();
+		if (!/^\S+@\S+\.\S+$/.test(Email)) {
+			error.textContent = ERR['bad-email'];
+			return;
+		}
+		if (!await ask(root, { title: `Make ${Email} an administrator?`, text: 'They can see the statistics and change the site for everyone. They cannot add or remove administrators.', ok: 'Give admin rights' })) return;
+		button.disabled = true;
+		await grant(Email, false);
+		button.disabled = false;
+	};
+	const remove = async (a) => {
+		if (!await ask(root, { title: `Remove ${a.Email}?`, text: 'They lose access to this panel right away. Their own account and favorites stay.', ok: 'Remove access', danger: true })) return;
+		const r = await put('revoke', { Uid: a.Uid }).catch(() => ({ body: { Error: 'network' } }));
+		toast(r.body.Error ? 'That did not work. Try again.' : `${a.Email} is no longer an administrator.`, !!r.body.Error);
+		await Promise.all([loadAdmins(), refresh()]);
+	};
+	const list = lazy(() => admins, () => (admins ? h('div', { class: 'people' }, admins.map((a) => h('div', { class: 'person' }, h('span', { class: 'pic' }, a.Email[0].toUpperCase()), h('div', null, h('b', null, a.Email), h('span', { class: 'tag' }, a.Role === 'owner' ? 'Owner' : 'Administrator'), h('div', { class: 'facts' }, state(a.Verified, 'Email confirmed', 'Email not confirmed'), state(a.Totp, '2FA on', '2FA off, cannot open the panel yet'))), a.Role === 'owner' ? null : h('button', { class: 'btn', type: 'button', onclick: () => remove(a) }, 'Remove access')))) : skeleton(2)));
+	return {
+		el: h('div', { class: 'stack narrow' }, panel('Add an administrator', h('p', { class: 'muted' }, 'They need an account on the site and two-factor sign-in.'), h('form', { class: 'give', novalidate: true, onsubmit: submit }, h('label', { for: 'adm-mail', class: 'sr' }, 'Email of the account'), input, button), error), panel('Who has access', list.el)),
+		update: list.update,
+	};
+}
+
+export function openAdmin(shadow, scroller, opts = {}) {
+	root = shadow;
+	pane = scroller;
+	onPage = opts.onPage ?? (() => {});
+	if (PAGES.some((p) => p.id === opts.page)) page = opts.page;
+	app = h('div', { id: 'app' });
+	root.append(app);
+	const onLeave = (e) => started && changes(saved.Values, draft).length && e.preventDefault();
+	const onKey = (e) => {
+		if (e.key === 'Escape') root.querySelector('.shade.on')?.click();
+	};
+	const onSeen = () => document.visibilityState === 'visible' && refresh();
 	addEventListener('beforeunload', onLeave);
-	document.addEventListener('visibilitychange', refresh);
+	addEventListener('keydown', onKey);
+	document.addEventListener('visibilitychange', onSeen);
 	const timer = setInterval(refresh, 10000);
+	const check = setInterval(() => started && document.visibilityState === 'visible' && loadSources(), 60000);
 	start();
 	return () => {
 		clearInterval(timer);
-		removeEventListener('message', onMessage);
-		removeEventListener('resize', onResize);
+		clearInterval(check);
 		removeEventListener('beforeunload', onLeave);
-		document.removeEventListener('visibilitychange', refresh);
+		removeEventListener('keydown', onKey);
+		document.removeEventListener('visibilitychange', onSeen);
+		current?.leave?.();
+		app.remove();
 		started = false;
 		root = null;
-		frame = null;
+		shell = null;
+		current = null;
 	};
 }
 

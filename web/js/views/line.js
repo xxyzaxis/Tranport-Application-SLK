@@ -1,3 +1,4 @@
+import { cfg } from '../core/remote.js';
 import { h, icon, patch, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { api } from '../core/api.js';
@@ -49,7 +50,7 @@ export function mount(el, args, ctx) {
 		let s = 90, w = 180, n = -90, e = -180;
 		for (const [la, lo] of shape) { s = Math.min(s, la); n = Math.max(n, la); w = Math.min(w, lo); e = Math.max(e, lo); }
 		const live = p?.Capabilities.VehiclePositions;
-		const est = !live && store.Get('settings').ShowEstimated;
+		const est = !live && (store.Get('settings').ShowEstimated && cfg('LabEstimated'));
 		if (!live && !est) return;
 		task = new LiveTask(async (signal) => {
 			const r = await api('/api/vehicles', { signal, params: { bbox: [s, w, n, e].map((x) => x.toFixed(4)), providers: [prov], estimated: est ? 1 : 0 } });

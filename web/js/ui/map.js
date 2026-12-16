@@ -4,8 +4,9 @@ import { iconPath } from '../core/dom.js';
 import { cfg, onRemote } from '../core/remote.js';
 import { observe, place as predictPlace, predicted as isPredicted } from '../core/predict.js';
 
-const place = (key, t) => (prefs.Predict ? predictPlace(key, t) : null);
-const predicted = (key) => prefs.Predict && isPredicted(key);
+const place = (key, t) => (motionOn() ? predictPlace(key, t) : null);
+const predicted = (key) => motionOn() && isPredicted(key);
+const motionOn = () => prefs.Predict && cfg('LabPredict');
 
 function token(name, fallback) {
 	const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -1468,7 +1469,7 @@ export function setVehicles(list) {
 	const next = list.filter(located).map((v) => ({ ...v }));
 	const now = Date.now();
 	for (const v of next) {
-		if (prefs.Predict) observe(v);
+		if (motionOn()) observe(v);
 		const q = place(v.Key, now);
 		if (q) Object.assign(v, q);
 	}
@@ -1530,7 +1531,7 @@ export function setSelected(v) {
 	}
 	const same = prev && prev.Key === v.Key;
 	const updated = !same || prev.Ts !== v.Ts;
-	if (prefs.Predict) observe(v);
+	if (motionOn()) observe(v);
 	const q = place(v.Key);
 	if (q) {
 		data.selected = { ...v, ...q };
@@ -1619,6 +1620,11 @@ export function hasMap() {
 	return !!map;
 }
 
+addEventListener('remote-glide', () => {
+	applyRemoteLayers();
+	sizeMarker();
+	dodge();
+});
 onRemote(() => {
 	applyRemoteLayers();
 	if (!map?.getLayer('vehicles')) return;

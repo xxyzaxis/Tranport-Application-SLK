@@ -1,6 +1,7 @@
 import { store } from './store.js';
 import { SETTINGS_TEXT } from './i18n-settings.js';
 import { ACCOUNT_TEXT } from './i18n-account.js';
+import { HUB_TEXT } from './i18n-hub.js';
 
 const dict = {
 	sk: {
@@ -301,7 +302,7 @@ const dict = {
 	},
 };
 
-for (const text of [SETTINGS_TEXT, ACCOUNT_TEXT]) for (const [l, add] of Object.entries(text)) Object.assign(dict[l] ??= {}, add);
+for (const text of [SETTINGS_TEXT, ACCOUNT_TEXT, HUB_TEXT]) for (const [l, add] of Object.entries(text)) Object.assign(dict[l] ??= {}, add);
 
 export const LANGUAGES = [
 	['sk', 'Slovenčina', 'sk-SK'],
