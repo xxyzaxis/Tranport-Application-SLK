@@ -584,7 +584,19 @@ function mapPage() {
 
 function behaviorPage() {
 	const c = controls(groupsOf('behavior'));
-	const box = previewBox('motion', null, h('ul', { class: 'legend' }, h('li', null, h('i', { class: 'a' }), 'The bus as people see it'), h('li', null, h('i', { class: 'b' }), 'Where the bus really is. You see the dot when the drawn bus is off. It reports its position every 8 seconds.')));
+	const box = previewBox('motion', (scene, send) => {
+		const dot = h('button', { class: 'chip', type: 'button', 'aria-pressed': 'false', onclick: () => {
+			scene.Dot = !scene.Dot;
+			dot.setAttribute('aria-pressed', scene.Dot ? 'true' : 'false');
+			why.hidden = !scene.Dot;
+			send();
+		} }, 'Show reported positions');
+		const why = h('small', { hidden: true }, 'The blue dot is the last position the bus sent us. It stands still until the next report, about every 8 seconds.');
+		return h('div', { class: 'tools' }, h('div', { class: 'chips' }, dot, h('button', { class: 'chip', type: 'button', onclick: () => {
+			scene.Next = Date.now();
+			send();
+		} }, 'Another bus')), why);
+	});
 	return {
 		el: h('div', { class: 'work' }, h('div', { class: 'edit' }, h('p', { class: 'tipbox' }, 'This works only for people with Smooth vehicle motion on. You choose who can use it under ', h('button', { class: 'link', type: 'button', onclick: () => show('experiments') }, 'Experiments'), '.'), c.sections.map((s) => s.el)), box.el),
 		paint: () => {

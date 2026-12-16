@@ -68,9 +68,11 @@ async function mapScene() {
 		setSelected(picked ? { ...picked, Delay: 0 } : null);
 		setVehicles(list);
 	};
+	let empty = 0;
 	const poll = async () => {
 		const r = await api('/api/vehicles', { params: { bbox: '49.1,18.6,49.3,18.9', providers: PROVIDERS, estimated: 0 } }).catch(() => null);
 		live = (r?.Vehicles ?? []).filter((v) => v.Kind === 'live').map(vehicleItem).sort((a, b) => a.Key.localeCompare(b.Key));
+		if (!live.length && ++empty < 4) return setTimeout(poll, 2500);
 		if (!live.length) {
 			const t = Date.now() / 1000;
 			demo = lines.flatMap((l, i) => [0, .33, .66].map((f, k) => ({ Key: `demo-${l.Id}-${k}`, Id: '', Mode: i % 2 ? 'trolleybus' : 'bus', Kind: 'live', Label: l.Id, Color: l.Color, ...l.Track.at((f * l.Track.len + t * 7) % l.Track.len) })));
@@ -82,8 +84,8 @@ async function mapScene() {
 	};
 	setStops([...stops.values()].map((s) => ({ Id: s.Id, Name: s.Name, Lat: s.Lat, Lon: s.Lon, Platform: true })));
 	drawLines();
+	tell({ spojeNote: 'Looking for buses' });
 	await poll();
-	setTimeout(poll, 4000);
 	setInterval(() => !document.hidden && poll(), 8000);
 	return (key) => {
 		if (key === 'Zoom') aim();
@@ -96,7 +98,88 @@ async function mapScene() {
 	};
 }
 
+async function samples() {
+	const r = await api('/api/vehicles', { params: { bbox: '49.1,18.6,49.3,18.9', providers: PROVIDERS, estimated: 0 } });
+	return r.Vehicles.filter((v) => v.Kind === 'live' && v.Trip && v.Progress).map((v) => ({ ...vehicleItem(v), Label: v.Line?.Name ?? '' }));
+}
+
 async function motionScene() {
+	tell({ spojeNote: 'Looking for a bus' });
+	let first = [];
+	for (let i = 0; i < 8 && !first.length; i++) {
+		if (i) await new Promise((done) => setTimeout(done, 2500));
+		first = await samples().catch(() => []);
+	}
+	return first.length ? realScene(first) : sampleScene();
+}
+
+function realScene(list) {
+	const used = new Set();
+	let bus = null;
+	let seen = null;
+	let off = [];
+	let drawn = 0;
+	let cam = 0;
+	const say = () => tell({ spojeNote: off.length ? `Line ${bus.Label}. At the last report it was drawn ${off.at(-1)} m off, ${Math.round(off.reduce((a, x) => a + x, 0) / off.length)} m on average over ${off.length} ${off.length === 1 ? 'report' : 'reports'}.` : `Line ${bus.Label}, a real bus. Waiting for its next report.` });
+	const pick = (from) => {
+		const free = from.filter((v) => !used.has(v.Key));
+		const pool = free.length ? free : from;
+		bus = pool.find((v) => !v.AtStop) ?? pool[0];
+		if (!bus) return;
+		used.add(bus.Key);
+		seen = null;
+		off = [];
+		setMe(null);
+		const mine = bus.Key;
+		api(`/api/trips/${bus.Provider}/${encodeURIComponent(bus.Trip)}`, { params: { static: 1 }, ttl: 3600000 }).then((t) => {
+			if (bus.Key !== mine) return;
+			seedTrip(bus.Provider, bus.Trip, t);
+			setLines([{ Shape: t.Shape, Color: bus.Color, K: 0, Group: 'a' }]);
+			setStops(t.Stops.map((x) => ({ Id: x.Id, Name: x.Name, Lat: x.Lat, Lon: x.Lon, Platform: true })));
+		}, () => {});
+		map?.jumpTo({ center: [bus.Lon, bus.Lat] });
+		take(bus);
+		say();
+	};
+	const take = (v) => {
+		if (seen && v.Ts <= seen.Ts) return;
+		const guess = seen ? place(v.Key, v.Ts * 1000) : null;
+		if (guess && (v.Lat !== seen.Lat || v.Lon !== seen.Lon || v.AtStop)) off.push(Math.round(dist([guess.Lat, guess.Lon], [v.Lat, v.Lon])));
+		if (off.length > 40) off.shift();
+		seen = v;
+		observe(v);
+		if (view.Dot) setMe(v);
+		say();
+	};
+	const poll = async () => {
+		const now = await samples().catch(() => null);
+		if (!now) return;
+		list = now;
+		const same = now.find((v) => v.Key === bus?.Key);
+		if (same) take(same);
+		else if (now.length) pick(now);
+	};
+	const frame = (now) => {
+		requestAnimationFrame(frame);
+		if (document.hidden || !seen || now - drawn < 60) return;
+		drawn = now;
+		const at = place(seen.Key) ?? seen;
+		setVehicles([{ ...seen, Key: 'drawn', Id: '', Trip: '', Delay: 0, Lat: at.Lat, Lon: at.Lon, Heading: at.Heading ?? seen.Heading }]);
+		if (now - cam > 900) {
+			cam = now;
+			map?.easeTo({ center: [at.Lon, at.Lat], duration: 1000, easing: (x) => x });
+		}
+	};
+	pick(list);
+	setInterval(() => !document.hidden && poll(), 4000);
+	requestAnimationFrame(frame);
+	return (key) => {
+		if (key === 'Next') pick(list);
+		if (key === 'Dot') setMe(view.Dot ? seen : null);
+	};
+}
+
+async function sampleScene() {
 	const l = await pattern('4') ?? await pattern('3');
 	const tr = track(l.Shape);
 	const marks = [];
@@ -161,6 +244,8 @@ async function motionScene() {
 		const t = Date.now();
 		if (t - bus.sent > 8000) {
 			bus.sent = t;
+			bus.told = real;
+			setMe(view.Dot ? real : null);
 			const atStop = bus.wait > 0 && Math.abs(marks[bus.i - 1].S - bus.s) < 3;
 			observe({ Key: key(), Provider: 'demo', Trip: bus.trip, Mode: 'bus', Kind: 'live', Lat: real.Lat, Lon: real.Lon, Ts: t / 1000, Delay: 0, StopSeq: bus.i, AtStop: atStop, Progress: [1, 2] });
 		}
@@ -174,16 +259,18 @@ async function motionScene() {
 			setVehicles([
 				{ Key: 'drawn', Id: '', Mode: 'bus', Kind: 'live', Label: l.Id, Color: '#ff6b00', ...guess },
 			]);
-			setMe(real);
 			if (now - bus.cam > 900 && map) {
 				bus.cam = now;
 				map.easeTo({ center: [guess.Lon, guess.Lat], duration: 1000, easing: (x) => x });
-				tell({ spojeNote: `${Math.round(gone)} m apart now, ${Math.round(bus.err.reduce((a, x) => a + x, 0) / bus.err.length)} m on average` });
+				tell({ spojeNote: `No buses are running now, so this is a made-up bus. It is drawn ${Math.round(bus.err.reduce((a, x) => a + x, 0) / bus.err.length)} m off on average.` });
 			}
 		}
 	};
 	requestAnimationFrame(frame);
-	return () => {};
+	return (key) => {
+		if (key === 'Next') bus = start();
+		if (key === 'Dot') setMe(view.Dot ? bus.told ?? null : null);
+	};
 }
 
 const catalog = await loadCatalog();

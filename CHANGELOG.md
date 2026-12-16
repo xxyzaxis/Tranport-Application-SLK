@@ -1,5 +1,9 @@
 # Changelog
 
+## v3.4.1
+
+- Admin panel: the motion preview follows one real bus instead of a made-up one, draws it once, and shows how far off it was at each real report. A button shows the positions the bus reports.
+
 ## v3.4.0
 
 - Settings: redesigned. Your account is at the top with Sign in and Create account, sections are easier to scan and show a warning when something needs attention, and related options are grouped. Every option is at most two taps away.
