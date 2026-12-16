@@ -416,8 +416,8 @@ button.note:hover{filter:brightness(.98)}
 @media (max-width:899px){.mapctl{top:calc(var(--s3) + var(--safe-t))}}
 
 .vsel{pointer-events:none;z-index:3;display:flex;flex-direction:column;align-items:flex-start}
-.vin{display:flex;align-items:center;gap:6px}
-.vmark{position:relative;width:42px;height:42px;border-radius:50%;border:3px solid var(--live);display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.vin{display:flex;align-items:center;gap:calc(2px + 4px*var(--vs,1));margin-left:calc(-21px*var(--vs,1))}
+.vmark{position:relative;zoom:var(--vs,1);width:42px;height:42px;border-radius:50%;border:3px solid var(--live);display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--bg) 70%,transparent)}
 .vdot{width:32px;height:32px;border-radius:50%;background:var(--live);display:grid;place-items:center}
 .vdot svg{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .vping{position:absolute;inset:-3px;border-radius:50%;border:3px solid var(--live);opacity:0}
@@ -432,7 +432,7 @@ button.note:hover{filter:brightness(.98)}
 .vsel.est .varrow::before{border-bottom-color:var(--est)}
 .since{font-variant-numeric:tabular-nums}
 
-.vcard{position:absolute;bottom:calc(100% + var(--s3));left:calc(-16px - var(--shift,0px));width:284px;background:var(--surface);color:var(--ink);border-radius:var(--r-md);padding:var(--s3);border:1px solid var(--line);box-shadow:var(--shadow-pop);font-size:12.5px;line-height:1.3;pointer-events:auto;cursor:default}
+.vcard{position:absolute;bottom:calc(100% + var(--s3));left:calc(-32px - var(--shift,0px));width:284px;background:var(--surface);color:var(--ink);border-radius:var(--r-md);padding:var(--s3);border:1px solid var(--line);box-shadow:var(--shadow-pop);font-size:12.5px;line-height:1.3;pointer-events:auto;cursor:default}
 .vcard::after{content:"";position:absolute;left:calc(26px + var(--shift,0px));bottom:-7px;width:12px;height:12px;background:var(--surface);transform:rotate(45deg);border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
 .vcard.below{bottom:auto;top:calc(100% + var(--s3))}
 .vcard.below::after{bottom:auto;top:-7px;border:0;border-left:1px solid var(--line);border-top:1px solid var(--line)}
@@ -512,6 +512,10 @@ button.note:hover{filter:brightness(.98)}
 /* Screen changes: the list slides in from the side it came from (view transitions where the browser has them, an entry animation otherwise). The map and tab bar stay live. */
 :root{view-transition-name:none}
 #view{view-transition-name:view}
+#dock{view-transition-name:dock}
+::view-transition-group(dock){z-index:2;animation:none}
+::view-transition-old(dock){display:none}
+::view-transition-new(dock){animation:none}
 ::view-transition-group(view){animation-duration:var(--t-page);animation-timing-function:var(--ease);overflow:clip}
 ::view-transition-old(view),::view-transition-new(view){animation-duration:var(--t-page);animation-timing-function:var(--ease)}
 html[data-nav=fwd]::view-transition-old(view){animation-name:nav-out-l}

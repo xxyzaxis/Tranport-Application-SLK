@@ -4,7 +4,7 @@ const M = 111320;
 const HORIZON = 45000;
 const SETTLE = 900;
 const SETTLE_BACK = 3500;
-const CFG = { window: 90, moving: 1.5, still: 2, atStop: 80, dwell: 20, dwellShare: 1, minHold: 16, light: 25, urban: 12, vmin: .5, wCruise: .2, wLast: 0, wTt: .4, wSegCruise: .5, damp: 0, status: 1, useGo: 0, useStill: 0, useAt: 1, holdStill: 40, holdAt: 20 };
+const CFG = { window: 90, moving: 1.5, still: 2, near: 30, dwell: 17, minHold: 20, light: 20, minLight: 8, urban: 12, vmin: .5, wCruise: .15, wTt: .3, wSegCruise: .8, accel: .6, crawl: 1 };
 const CELL = 60;
 const LEARN = .3;
 const TRUST = .9;
@@ -20,7 +20,8 @@ function speedMap() {
 	if (speeds) return speeds;
 	speeds = new Map();
 	try {
-		for (const [k, v, n] of JSON.parse(localStorage.getItem('sp.speeds') ?? '[]')) speeds.set(k, [v, n]);
+		localStorage.removeItem('sp.speeds');
+		for (const [k, v, n] of JSON.parse(localStorage.getItem('sp.speeds2') ?? '[]')) speeds.set(k, [v, n]);
 	} catch {}
 	return speeds;
 }
@@ -31,7 +32,7 @@ function save() {
 		saveTimer = 0;
 		const list = [...speeds].sort((a, b) => b[1][1] - a[1][1]).slice(0, 30000).map(([k, [v, n]]) => [k, Math.round(v * 10) / 10, Math.min(n, 99)]);
 		try {
-			localStorage.setItem('sp.speeds', JSON.stringify(list));
+			localStorage.setItem('sp.speeds2', JSON.stringify(list));
 		} catch {}
 	}, 30000);
 }
@@ -59,9 +60,13 @@ function cell(m, s) {
 	return `${Math.round(lat * M / CELL)}|${Math.round(lon * k / CELL)}|${Math.round(p.heading / 45) % 8}`;
 }
 
+function served(m, a, b) {
+	return a.at || b.at || m.stops.some((st) => st.s > a.s - 5 && st.s < b.s + 5);
+}
+
 function learn(m, a, b) {
 	const dt = (b.t - a.t) / 1000;
-	if (dt < 5 || dt > 60 || b.s < a.s - 5) return;
+	if (dt < 5 || dt > 60 || b.s < a.s - 5 || served(m, a, b)) return;
 	const v = Math.max(0, b.s - a.s) / dt;
 	if (v > (MAX_SPEED[m.mode] ?? 20) * 1.3) return;
 	const map = speedMap();
@@ -159,107 +164,83 @@ function nextStop(m, s) {
 	return m.stops.findIndex((st) => st.s > s + 8);
 }
 
-function motionOf(hist, fix) {
+function motionOf(m, hist, fix) {
 	const recent = hist.filter((h) => fix.t - h.t <= CFG.window * 1000);
-	let moving = 0, movingT = 0, last = null;
+	let moving = 0, time = 0, last = null;
 	for (let i = 1; i < recent.length; i++) {
-		const ds = recent[i].s - recent[i - 1].s;
+		const ds = Math.max(0, recent[i].s - recent[i - 1].s);
 		const dt = (recent[i].t - recent[i - 1].t) / 1000;
 		if (dt <= 0) continue;
-		const v = Math.max(0, ds) / dt;
-		if (i === recent.length - 1) last = { v, ds, dt };
-		if (v >= CFG.moving) {
-			moving += Math.max(0, ds);
-			movingT += dt;
-		}
+		if (i === recent.length - 1) last = ds;
+		if (ds / dt < CFG.moving || served(m, recent[i - 1], recent[i])) continue;
+		moving += ds;
+		time += dt;
 	}
 	let still = 0;
 	for (let i = recent.length - 1; i > 0; i--) {
 		if (recent[i].s - recent[i - 1].s >= CFG.still) break;
 		still += (recent[i].t - recent[i - 1].t) / 1000;
 	}
-	return { cruise: movingT >= 5 ? moving / movingT : null, last, still };
+	return { cruise: time >= 5 ? moving / time : null, standing: last !== null && last < CFG.still, still };
+}
+
+function upcoming(m, fix) {
+	if (fix.seq === null) return nextStop(m, fix.s);
+	const i = m.stops.findIndex((st) => st.seq > fix.seq);
+	return i > 0 && m.stops[i].s < fix.s - 60 ? nextStop(m, fix.s) : i;
 }
 
 function plan(st, m) {
-	const fix = st.fix;
-	const max = Math.min(MAX_SPEED[m.mode] ?? 20, m.mode === 'train' ? 45 : CFG.urban);
-	const dwell = (m.mode === 'train' ? 40 : m.mode === 'tram' ? CFG.dwell + 4 : CFG.dwell) * 1000;
+	const { fix } = st;
+	const train = m.mode === 'train';
+	const max = Math.min(MAX_SPEED[m.mode] ?? 20, train ? 45 : CFG.urban);
+	const dwell = train ? 40 : m.mode === 'tram' ? CFG.dwell + 4 : CFG.dwell;
 	const delay = (st.delay ?? 0) * 1000;
-	const { cruise, last, still } = motionOf(st.hist, fix);
+	const { cruise, standing, still } = motionOf(m, st.hist, fix);
 	const keys = [[fix.t, fix.s]];
 	const end = fix.t + HORIZON;
-	let j = nextStop(m, fix.s - CFG.atStop);
+	const clamp = (v) => Math.max(CFG.vmin, Math.min(max, v));
+	let j = upcoming(m, fix);
+	let t = fix.t, s = fix.s, from = null;
+	const wait = (sec) => {
+		t += sec * 1000;
+		keys.push([t, s]);
+		from = s;
+	};
+	const behind = j > 0 ? m.stops[j - 1] : null;
+	const atStop = fix.at || (standing && fix.seq === null && !!behind && Math.abs(behind.s - s) < CFG.near);
+	if (atStop) wait(Math.max(CFG.minHold, dwell - still, train && behind ? (behind.dep + Math.max(0, delay) - t) / 1000 : 0));
+	else if (standing) wait(Math.max(CFG.minLight, CFG.light - still));
 	if (j < 0) {
-		keys.push([end, fix.s]);
-		return keys;
-	}
-	const told = CFG.status && CFG.useAt && fix.atStop;
-	const atStop = Math.abs(m.stops[j].s - fix.s) <= CFG.atStop || told;
-	let t = fix.t, s = fix.s;
-	let standing = !!(last && last.ds < CFG.still);
-	let base = atStop ? dwell / 1000 : CFG.light;
-	if (CFG.status && CFG.useGo && fix.moving === true) standing = false;
-	if (CFG.status && CFG.useStill && fix.moving === false && !standing) {
-		standing = true;
-		base = atStop ? CFG.holdAt : CFG.holdStill;
-	}
-	if (told && !standing) {
-		standing = true;
-		base = CFG.holdAt;
-	}
-	if (standing) {
-		const wait = Math.max(CFG.minHold, base - still);
-		t += wait * 1000;
-		keys.push([t, s]);
-		if (atStop) {
-			s = m.stops[j].s;
-			j++;
-		}
-	} else if (atStop && fix.s < m.stops[j].s) {
-		const go = t + (m.stops[j].s - s) / Math.max(2, cruise ?? 6) * 1000;
-		keys.push([go, m.stops[j].s]);
-		t = go + dwell * CFG.dwellShare;
-		s = m.stops[j].s;
-		keys.push([t, s]);
-		j++;
-	} else if (atStop) j++;
-	if (j >= m.stops.length) {
 		keys.push([end, s]);
 		return keys;
 	}
-	const next = m.stops[j];
-	const target = next.arr + delay;
-	const left = (target - t) / 1000;
-	const tt = left > 10 ? (next.s - s) / left : null;
-	const w = [[cruise, CFG.wCruise], [last && last.v >= CFG.moving ? last.v : null, CFG.wLast], [tt, CFG.wTt]].filter(([x]) => x !== null);
-	const sum = w.reduce((a, [, k]) => a + k, 0);
-	let v = sum ? w.reduce((a, [x, k]) => a + x * k, 0) / sum : 7;
-	v = Math.max(CFG.vmin, Math.min(max, v));
-	const step = 15;
-	while (t < end && s < m.len && j < m.stops.length) {
+	const left = (m.stops[j].arr + delay - t) / 1000;
+	const known = [[cruise, CFG.wCruise], [left > 10 ? (m.stops[j].s - s) / left : null, CFG.wTt]].filter(([v]) => v !== null);
+	const sum = known.reduce((n, [, w]) => n + w, 0);
+	let v = clamp(sum ? known.reduce((n, [x, w]) => n + x * w, 0) / sum : 8);
+	while (t < end && j < m.stops.length) {
 		const stop = m.stops[j];
-		const to = Math.min(stop.s, s + step);
-		const l = learned(m, s);
-		const sp = l !== null ? Math.max(CFG.vmin, Math.min(max, l * TRUST + v * (1 - TRUST))) : v;
-		t += (to - s) / sp * 1000;
-		s = to;
-		keys.push([t, s]);
-		if (s >= stop.s - .01) {
-			if (j === m.stops.length - 1) break;
-			let leave = l === null ? t + dwell * CFG.dwellShare : t;
-			if (m.mode === 'train') leave = Math.max(t + dwell, stop.dep + Math.max(0, delay));
-			if (leave > t) {
-				keys.push([leave, s]);
-				t = leave;
-			}
-			const n = m.stops[j + 1];
-			const seg = (n.s - stop.s) / Math.max(20, (n.arr - stop.dep) / 1000 - dwell / 1000 * CFG.dwellShare);
-			v = Math.max(CFG.vmin, Math.min(max, cruise !== null ? cruise * CFG.wSegCruise + seg * (1 - CFG.wSegCruise) : seg));
-			j++;
+		const ahead = stop.s - s;
+		if (ahead > .01) {
+			const since = from === null ? Infinity : s - from;
+			const step = Math.min(ahead, ahead < 60 || since < 60 ? 5 : 15);
+			const l = learned(m, s);
+			const flow = l === null ? v : clamp(l * TRUST + v * (1 - TRUST));
+			const reach = Math.sqrt(CFG.crawl ** 2 + 2 * CFG.accel * (Math.max(0, Math.min(ahead - step, since)) + step / 2));
+			t += step / Math.min(flow, reach) * 1000;
+			s += step;
+			keys.push([t, s]);
+			continue;
 		}
+		if (j === m.stops.length - 1) break;
+		wait(Math.max(dwell, train ? (stop.dep + Math.max(0, delay) - t) / 1000 : 0));
+		const n = m.stops[j + 1];
+		const seg = (n.s - stop.s) / Math.max(20, (n.arr - stop.dep) / 1000 - dwell);
+		v = clamp(cruise === null ? seg : cruise * CFG.wSegCruise + seg * (1 - CFG.wSegCruise));
+		j++;
 	}
-	return CFG.damp ? keys.map(([k, x]) => [fix.t + (k - fix.t) * (1 + CFG.damp * (k - fix.t) / 30000), x]) : keys;
+	return keys;
 }
 
 function along(keys, t) {
@@ -302,23 +283,21 @@ export function observe(v) {
 		return;
 	}
 	const x = v.Lon * m.kx, y = v.Lat * M;
-	let p = null;
-	if (st?.fix) p = snap(m, x, y, st.fix.s - 150, st.fix.s + 4000);
-	if (!p || p.d > 70) {
-		const j = Number.isFinite(v.StopSeq) ? m.stops.findIndex((s) => s.seq === v.StopSeq) : -1;
-		if (j > 0) p = snap(m, x, y, m.stops[j - 1].s - 100, m.stops[j].s + 100);
-		if (!p || p.d > 70) p = snap(m, x, y);
-	}
+	const seq = v.Progress && Number.isFinite(v.StopSeq) ? v.StopSeq : null;
+	const j = seq === null ? -1 : m.stops.findIndex((s) => s.seq === seq);
+	let p = j >= 0 ? snap(m, x, y, m.stops[j].s - 60, (m.stops[j + 1]?.s ?? m.len) + 60) : null;
+	if ((!p || p.d > 70) && st?.fix) p = snap(m, x, y, st.fix.s - 150, st.fix.s + 4000);
+	if (!p || p.d > 70) p = snap(m, x, y);
 	const now = Date.now();
 	if (!p || p.d > 70) {
 		states.set(v.Key, { model: m, seen: now, off: true });
 		return;
 	}
 	const before = st?.keys && !st.off ? shown(st, now) : null;
-	const prevFix = st?.fix && !st.off ? st.fix : null;
-	if (prevFix) learn(m, prevFix, { t, s: p.s });
-	const hist = [...(st?.hist ?? []), { t, s: p.s }].filter((h) => t - h.t <= 120000).slice(-8);
-	const next = { model: m, seen: now, mode: v.Mode, delay: v.Delay, hist, fix: { t, s: p.s, ox: x - p.px, oy: y - p.py, atStop: v.AtStop === true, moving: typeof v.Moving === 'boolean' ? v.Moving : null } };
+	const at = v.AtStop === true;
+	if (st?.fix && !st.off) learn(m, st.fix, { t, s: p.s, at });
+	const hist = [...(st?.hist ?? []), { t, s: p.s, at }].filter((h) => t - h.t <= 120000).slice(-14);
+	const next = { model: m, seen: now, mode: v.Mode, delay: v.Delay, hist, fix: { t, s: p.s, ox: x - p.px, oy: y - p.py, at, seq } };
 	next.keys = plan(next, m);
 	if (before !== null) {
 		const e = before - rawS(next, now);

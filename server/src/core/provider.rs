@@ -1281,9 +1281,14 @@ impl Provider {
 		let mut next = None;
 		if let Some(ti) = ti {
 			let t = now();
+			let ahead = v.progress.and(v.seq).map(|s| if v.status == Some(1) { s } else { s + 1 });
 			for k in f.trip_start[ti as usize] as usize..f.trip_end[ti as usize] as usize {
 				let p = self.predict(f, rt, ti, date, k, true);
-				if p.predicted.unwrap_or(p.scheduled) >= t - 20 || v.seq.is_some_and(|s| f.st_seq[k] as i64 >= s) {
+				let reached = match ahead {
+					Some(n) => f.st_seq[k] as i64 >= n,
+					None => p.predicted.unwrap_or(p.scheduled) >= t - 20 || v.seq.is_some_and(|s| f.st_seq[k] as i64 >= s),
+				};
+				if reached {
 					delay = p.delay;
 					next = Some(f.stop_names[f.st_stop[k] as usize].clone());
 					break;

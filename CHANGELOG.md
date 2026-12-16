@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.1.4
+
+- Map: vehicle icons are about half their old size when zoomed out and grow as you zoom in. The delay ring, arrow, line number and selected vehicle scale with them.
+- Map: a stop moves aside while a bus passes or stands at it, then slides back.
+- Smooth vehicle motion: buses now pause at every stop, brake into it and accelerate out. Before, they could drive straight through on streets with learned speeds. On recordings the model was not tuned on, predictions that ran past a stop where the bus was really standing dropped from 10 % to 2 %.
+- The next stop of a Žilina vehicle is now the stop ahead, not the one it just left.
+- Switching tabs no longer draws the page in front of the navigation panel.
+
 ## v3.1.3
 
 - Žilina live positions are fetched every 8 seconds (was 10), matching how often MyBus itself updates (measured: about every 8 s). The shared website cache for MyBus vehicles now keeps answers for 8 s (was 5), so MyBus never gets more than one request per line every 8 s, however many people use the app.

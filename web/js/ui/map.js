@@ -372,8 +372,22 @@ function isLate(v) {
 	return prefs.LateMin > 0 && v.Kind === 'live' && (v.Delay ?? 0) >= prefs.LateMin * 60;
 }
 
+const VEHICLE_SCALE = [[10, .26], [13, .34], [15, .44], [16.5, .56], [18, .78], [19.5, 1]];
+const STOP_ROOM = 16;
+
+function vehicleScale(z = map?.getZoom() ?? 15) {
+	const s = VEHICLE_SCALE;
+	if (z <= s[0][0]) return s[0][1];
+	for (let i = 1; i < s.length; i++) if (z <= s[i][0]) return s[i - 1][1] + (s[i][1] - s[i - 1][1]) * (z - s[i - 1][0]) / (s[i][0] - s[i - 1][0]);
+	return s[s.length - 1][1];
+}
+
+function byZoom(fn) {
+	return ['interpolate', ['linear'], ['zoom'], ...VEHICLE_SCALE.flatMap(([z, k]) => [z, fn(k)])];
+}
+
 function lateRadius(f) {
-	return ['interpolate', ['linear'], ['zoom'], 10, 13 * f, 14, 19 * f, 17, 21 * f];
+	return byZoom((k) => (17 * k + 3) * f);
 }
 
 function lateStatic() {
@@ -448,6 +462,7 @@ function motionStep(now) {
 		}
 		if (!any) return;
 		if (map.getSource('vehicles')) map.getSource('vehicles').setData(vehicleFeatures(data.vehicles));
+		dodge();
 	}
 	motionFrame = requestAnimationFrame(motionStep);
 }
@@ -571,7 +586,6 @@ function addLayers() {
 	const bg = dark ? '#000' : '#fff';
 	const gray = muted;
 	const bad = token('--bad', '#c8243a');
-	const vs = touch() ? [10, 0.62, 14, 1, 17, 1.12] : [10, 0.56, 14, 0.89, 17, 1];
 	map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: {
 		'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 16, 6],
 		'circle-color': ['case', ['==', ['get', 'past'], 1], ['get', 'color'], bg],
@@ -615,27 +629,27 @@ function addLayers() {
 	const lateFilter = ['==', ['get', 'late'], 1];
 	const instant = { duration: 0, delay: 0 };
 	const still = { 'circle-radius-transition': instant, 'circle-opacity-transition': instant, 'circle-stroke-opacity-transition': instant };
-	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': bad, 'circle-opacity': 0, 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': 0, ...still } });
-	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': 3, 'circle-stroke-opacity': ['get', 'fade'], ...still } });
+	map.addLayer({ id: 'vehicle-late-ping', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': 17, 'circle-color': bad, 'circle-opacity': 0, 'circle-stroke-color': bad, 'circle-stroke-width': byZoom((k) => 1.4 + 1.6 * k), 'circle-stroke-opacity': 0, ...still } });
+	map.addLayer({ id: 'vehicle-late', type: 'circle', source: 'vehicles', minzoom: 10, filter: lateFilter, paint: { 'circle-radius': lateRadius(1), 'circle-color': bad, 'circle-opacity': ['*', .14, ['get', 'fade']], 'circle-stroke-color': bad, 'circle-stroke-width': byZoom((k) => 1.4 + 1.6 * k), 'circle-stroke-opacity': ['get', 'fade'], ...still } });
 	if (!map.hasImage('veh-arrow-2')) map.addImage('veh-arrow-2', arrowImage(2.25), { pixelRatio: 2, sdf: true });
 	map.addLayer({ id: 'vehicle-heading', type: 'symbol', source: 'vehicles', minzoom: 10, filter: ['>=', ['get', 'heading'], 0], layout: {
 		'icon-image': 'veh-arrow-2',
 		'icon-rotate': ['get', 'heading'],
 		'icon-rotation-alignment': 'map',
-		'icon-size': ['interpolate', ['linear'], ['zoom'], ...vs],
+		'icon-size': byZoom((k) => k),
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
 	}, paint: { 'icon-color': ['get', 'color'], 'icon-halo-color': bg, 'icon-halo-width': 1.2, 'icon-opacity': ['get', 'fade'] } });
 	map.addLayer({ id: 'vehicles', type: 'symbol', source: 'vehicles', minzoom: 10, layout: {
 		'icon-image': ['concat', 'v|', ['get', 'mode'], '|', ['case', ['==', ['get', 'live'], 1], 'l', 'e'], '|', dark ? 'd' : 'l', '|', ['get', 'color']],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], ...vs],
+		'icon-size': byZoom((k) => k),
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
 		'text-field': prefs.Labels ? ['get', 'label'] : '',
 		'text-font': FONTS[family()].Bold,
 		'text-anchor': 'left',
-		'text-offset': [1.5, 0],
-		'text-size': 14,
+		'text-offset': ['interpolate', ['linear'], ['zoom'], 10, ['literal', [.7, 0]], 15, ['literal', [.95, 0]], 19.5, ['literal', [1.5, 0]]],
+		'text-size': ['interpolate', ['linear'], ['zoom'], 10, 10, 15, 12, 18, 14],
 		'text-optional': true,
 	}, paint: { 'text-color': ['get', 'color'], 'text-halo-color': bg, 'text-halo-width': 2, 'icon-opacity': ['get', 'fade'], 'text-opacity': ['get', 'fade'] } });
 	addModeImages(dark);
@@ -776,9 +790,14 @@ function syncMarker() {
 	arrow.hidden = !Number.isFinite(v.Heading);
 	if (Number.isFinite(v.Heading)) arrow.style.setProperty('--h', `${Math.round(v.Heading)}deg`);
 	markerEl.title = v.Kind === 'live' ? '' : 'estimated';
-	if (!marker) marker = new lib.Marker({ element: markerEl, anchor: 'left', offset: [-13, 0] }).setLngLat([v.Lon, v.Lat]).addTo(map);
+	sizeMarker();
+	if (!marker) marker = new lib.Marker({ element: markerEl, anchor: 'left', offset: [0, 0] }).setLngLat([v.Lon, v.Lat]).addTo(map);
 	else marker.setLngLat([v.Lon, v.Lat]);
 	if (!card.hidden) fitCard(card);
+}
+
+function sizeMarker() {
+	markerEl?.style.setProperty('--vs', Math.min(1, vehicleScale() * 1.15 + .08).toFixed(3));
 }
 
 function fitCard(card) {
@@ -846,12 +865,86 @@ function ping() {
 	markerEl.classList.add('ping');
 }
 
+let snapped = [];
+let shifts = new Map();
+let dodgeFrame = 0;
+let dodgeDrawn = 0;
+
+function drawStops() {
+	const m = metersPerPixel();
+	map.getSource('stops')?.setData(fc(snapped.map((s) => {
+		const d = shifts.get(s.Id);
+		const at = d ? [s.Lon + d.x * m / (111320 * Math.cos(s.Lat * Math.PI / 180)), s.Lat - d.y * m / 110540] : [s.Lon, s.Lat];
+		return { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } };
+	})));
+}
+
+function metersPerPixel() {
+	return 40075016.7 * Math.cos(map.getCenter().lat * Math.PI / 180) / (512 * 2 ** map.getZoom());
+}
+
+function dodgeTargets() {
+	const out = new Map();
+	if (map.getZoom() < 15 || !snapped.length) return out;
+	const m = metersPerPixel();
+	const all = data.selected ? [...data.vehicles, data.selected] : data.vehicles;
+	const room = 17 * vehicleScale() + STOP_ROOM;
+	for (const s of snapped) {
+		const kx = 111320 * Math.cos(s.Lat * Math.PI / 180) / m, ky = 110540 / m;
+		let best = null;
+		for (const v of all) {
+			const dx = (s.Lon - v.Lon) * kx, dy = (v.Lat - s.Lat) * ky;
+			const d = Math.hypot(dx, dy);
+			if (d >= room) continue;
+			const h = (Number.isFinite(v.Heading) && v.Heading >= 0 ? v.Heading : 0) * Math.PI / 180;
+			const rx = Math.cos(h), ry = Math.sin(h);
+			const side = dx * rx + dy * ry;
+			const along = Math.sqrt(Math.max(0, d * d - side * side));
+			const was = shifts.get(s.Id);
+			const held = was ? Math.sign(was.x * rx + was.y * ry) : 0;
+			const way = Math.abs(side) < 4 ? held || 1 : Math.sign(side);
+			const push = Math.sqrt(room * room - along * along) - way * side;
+			if (push > 0 && (!best || push > best.push)) best = { push, x: rx * way * push, y: ry * way * push };
+		}
+		if (best) out.set(s.Id, best);
+	}
+	return out;
+}
+
+function dodge() {
+	if (!dodgeFrame && map?.getSource('stops') && document.visibilityState === 'visible') dodgeFrame = requestAnimationFrame(dodgeStep);
+}
+
+function dodgeStep(now) {
+	dodgeFrame = 0;
+	if (!map?.getSource('stops')) return;
+	if (now - dodgeDrawn < 33) return dodge();
+	const ease = reducedMotion() ? 1 : 1 - Math.exp(-Math.min(120, now - dodgeDrawn) / 110);
+	dodgeDrawn = now;
+	const want = dodgeTargets();
+	const next = new Map();
+	let moved = false;
+	for (const id of new Set([...want.keys(), ...shifts.keys()])) {
+		const a = shifts.get(id) ?? { x: 0, y: 0 }, b = want.get(id) ?? { x: 0, y: 0 };
+		const gap = Math.hypot(b.x - a.x, b.y - a.y);
+		if (gap > .3) moved = true;
+		const d = gap > .3 ? { x: a.x + (b.x - a.x) * ease, y: a.y + (b.y - a.y) * ease } : a;
+		if (want.has(id) || Math.hypot(d.x, d.y) > .4) next.set(id, d);
+	}
+	if (!moved && next.size === shifts.size) return;
+	shifts = next;
+	drawStops();
+	dodge();
+}
+
 function push() {
 	syncMarker();
 	syncLate();
 	if (!map?.getSource('vehicles') || !map.getSource('route-stops')) return;
 	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
-	map.getSource('stops').setData(fc(snapStops(data.stops).map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } }))));
+	snapped = snapStops(data.stops);
+	drawStops();
+	dodge();
 	map.getSource('route').setData(routeFeatures(data.route));
 	map.getSource('lines')?.setData(data.lines.length && data.linesFc ? data.linesFc : fc([]));
 	map.getSource('route-stops').setData(fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
@@ -875,6 +968,11 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				osmKey = '';
 				osmStops = [];
 				addLayers();
+			});
+			map.on('zoom', () => {
+				sizeMarker();
+				if (shifts.size && map.getSource('stops')) drawStops();
+				dodge();
 			});
 			map.on('idle', () => {
 				if (data.stops.length && refreshOsm()) push();
@@ -906,7 +1004,8 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				moveTimer = setTimeout(() => handlers.move?.(bounds(), map.getZoom()), 250);
 			});
 			map.on('click', (e) => {
-				const box = [[e.point.x - 8, e.point.y - 8], [e.point.x + 8, e.point.y + 8]];
+				const r = touch() ? 14 : 8;
+				const box = [[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]];
 				if (!handlers.point) {
 					const layers = ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major'].filter((l) => map.getLayer(l));
 					if (handlers.empty && !map.queryRenderedFeatures(box, { layers }).length) handlers.empty();
@@ -920,8 +1019,15 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				const ids = hit ? String(hit.properties.id).split(',') : [];
 				handlers.point({ Lat: at[1], Lon: at[0], Stop: hit ? { Id: ids[0], Ids: ids, Name: hit.properties.name, Major: !!major } : null });
 			});
-			const vehicleClick = (e) => {
-				const ft = e.features[0];
+			const nearestVehicle = (pt, r) => {
+				const layers = ['vehicles', 'vehicle-dots'].filter((l) => map.getLayer(l));
+				const far = (f) => {
+					const q = map.project(f.geometry.coordinates);
+					return Math.hypot(q.x - pt.x, q.y - pt.y);
+				};
+				return map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers }).sort((a, b) => far(a) - far(b))[0] ?? null;
+			};
+			const vehicleClick = (ft) => {
 				const p = ft.properties;
 				if (p.id) return handlers.vehicle?.(p.id);
 				const [lon, lat] = ft.geometry.coordinates;
@@ -939,8 +1045,10 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				el.append(title, sub, note);
 				popup(lat, lon, el);
 			};
-			map.on('click', 'vehicles', vehicleClick);
-			map.on('click', 'vehicle-dots', vehicleClick);
+			map.on('click', (e) => {
+				const ft = nearestVehicle(e.point, 1) ?? (touch() && !['stops', 'major', 'alerts'].some((l) => under(e, l)) ? nearestVehicle(e.point, 14) : null);
+				if (ft) vehicleClick(ft);
+			});
 			const under = (e, layer) => map.getLayer(layer) && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: [layer] }).length > 0;
 			map.on('click', 'stops', (e) => !handlers.point && (map.getZoom() >= 14 || !under(e, 'major')) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
 			map.on('click', 'alerts', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
@@ -1348,6 +1456,7 @@ export function setVehicles(list) {
 		}
 		data.vehicles = next;
 		if (map?.getSource('vehicles')) map.getSource('vehicles').setData(vehicleFeatures(next));
+		dodge();
 		for (const [key, s] of fadeIn) if (now - s >= FADE) fadeIn.delete(key);
 		if ((from.size && k < 1) || fadeIn.size || ghosts.length) anim = requestAnimationFrame(step);
 	};
