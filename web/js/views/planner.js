@@ -7,6 +7,7 @@ import { provider } from '../core/catalog.js';
 import { allWays, chosenWays, setWays } from '../core/ways.js';
 import { LiveTask } from '../core/live.js';
 import { legPath } from '../core/path.js';
+import { walkMeters, walkRoute } from '../core/streets.js';
 import { lastPosition, requestPosition } from '../core/location.js';
 import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../core/format.js';
 import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor, countdownEl } from '../ui/components.js';
@@ -46,10 +47,71 @@ function defaultPlaces() {
 	if (fav) state.To = { Label: fav.Name, Spec: fav.Ids[0], Lat: fav.Lat, Lon: fav.Lon };
 }
 
+const pace = () => ({ slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? 1);
+const onFoot = (meters) => Math.round(meters / 1.3 * pace());
+const spot = (p) => (Number.isFinite(p?.Lat) ? [p.Lat, p.Lon] : null);
+
+// Where each walk of a trip starts and ends.
+function walkEnds(j, i, from, to) {
+	return [spot(i ? j.Legs[i - 1].To : from), spot(j.Legs[i + 1]?.From ?? to)];
+}
+
+// Which stops can be walked to from a place, and how far it really is: around a river, a railway or a
+// motorway, not across. The engine then chooses only among these.
+async function stopsOnFoot(p, providers) {
+	const at = spot(p);
+	if (!at) return '';
+	const max = pref('Planner.MaxWalk');
+	const la = max / 110540, lo = max / (111320 * Math.cos(at[0] * Math.PI / 180));
+	const r = await api('/api/stops/box', { ttl: 600000, params: { bbox: [at[0] - la, at[1] - lo, at[0] + la, at[1] + lo].map((x) => x.toFixed(4)), providers, children: 1 } }).catch(() => null);
+	const list = (r?.Stops ?? []).map((s) => ({ s, D: Math.hypot((s.Lat - at[0]) / la, (s.Lon - at[1]) / lo) })).filter((x) => x.D <= 1).sort((a, b) => a.D - b.D).slice(0, 120).map((x) => x.s);
+	const meters = await walkMeters(at, list.map((s) => [s.Lat, s.Lon]), max * 1.4);
+	if (!meters) return '';
+	// Even when no stop is in reach, the engine has to know that the streets were looked at.
+	return list.map((s, i) => [s.Id, meters[i]]).filter((x) => Number.isFinite(x[1])).map(([id, m]) => `${id}~${Math.round(m)}`).join(',') || 'none:0~0';
+}
+
+const within = (ms, job, otherwise) => Promise.race([job, new Promise((ok) => setTimeout(() => ok(otherwise), ms))]);
+
+// The engine guesses walks from the straight distance. Here they get their real way along the streets,
+// and with it the time to leave, the time of arrival, and whether a change can still be made.
+async function onStreets(j, from, to) {
+	const ways = await Promise.all(j.Legs.map((l, i) => {
+		if (l.Kind !== 'walk') return null;
+		const [a, b] = walkEnds(j, i, from, to);
+		return a && b ? walkRoute(a, b) : null;
+	}));
+	if (ways.some((w) => w?.None)) return null;
+	const Legs = j.Legs.map((l, i) => (l.Kind !== 'walk' ? l : { ...l, Distance: Math.round(ways[i]?.Distance ?? l.Distance), Way: ways[i]?.Path ?? null, Guess: !ways[i] }));
+	const out = { ...j, Legs, Walk: Legs.reduce((n, l) => n + (l.Kind === 'walk' ? l.Distance : 0), 0) };
+	const first = Legs[0], last = Legs.at(-1);
+	const rides = Legs.filter((l) => l.Kind === 'ride');
+	out.Departure = first.Kind === 'walk' ? rides[0].Start - onFoot(first.Distance) : j.Departure;
+	out.Arrival = last.Kind === 'walk' ? rides.at(-1).End + onFoot(last.Distance) : j.Arrival;
+	out.Duration = out.Arrival - out.Departure;
+	// Spare time at every change, after walking between the stops.
+	out.Spare = Math.min(Infinity, ...rides.slice(1).map((b, n) => {
+		const a = rides[n], mid = Legs[Legs.indexOf(b) - 1];
+		return (b.Realtime?.Departure ?? b.Start) - (a.Realtime?.Arrival ?? a.End) - (mid.Kind === 'walk' ? onFoot(mid.Distance) : 0);
+	}));
+	out.TransferAtRisk = out.Spare < 120;
+	return out;
+}
+
+// The trip most people would take: early there, little walking, few changes. A minute on foot counts as
+// two, a change as five more minutes, a tight change as four more, one that will likely fail or a canceled ride as a lot.
+function best(list) {
+	const cost = (j) => j.Arrival + onFoot(j.Walk ?? 0) + j.Transfers * 300 + ((j.Spare ?? 120) < 45 ? 900 : j.TransferAtRisk ? 240 : 0) + (j.Cancelled ? 86400 : 0);
+	return list.reduce((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
+}
+
 function sortJourneys(list) {
 	const by = pref('Planner.Sort');
 	const key = by === 'fastest' ? (j) => j.Duration : by === 'transfers' ? (j) => j.Transfers * 1e6 + j.Arrival : by === 'walk' ? (j) => (j.Walk ?? 0) * 1e3 + j.Arrival : null;
-	return key ? [...list].sort((a, b) => key(a) - key(b)) : list;
+	if (key) return [...list].sort((a, b) => key(a) - key(b));
+	// The recommended trip comes first, the others stay in the order they leave.
+	const top = best(list);
+	return top ? [top, ...list.filter((j) => j !== top)] : list;
 }
 
 export function mount(el, args, ctx) {
@@ -213,7 +275,8 @@ export function mount(el, args, ctx) {
 		});
 	}
 
-	const walkTime = (l) => walkMin(l.Distance) * 60;
+	const walkTime = (l) => onFoot(l.Distance);
+	const walkText = (m) => Math.max(1, Math.round(onFoot(m) / 60));
 
 	// The trip as one bar: every ride in the color of its line, walking and waiting between them, as long
 	// as they take.
@@ -222,7 +285,7 @@ export function mount(el, args, ctx) {
 		let at = j.Departure;
 		for (const l of j.Legs) {
 			if (l.Kind === 'walk') {
-				const n = walkMin(l.Distance);
+				const n = walkText(l.Distance);
 				out.push(h('span', { class: 'jb walk', style: { flexGrow: walkTime(l) }, 'data-tip': `${t('Walk')} ${n} ${t('Min')}` }, icon('walk', 's'), String(n)));
 				at += walkTime(l);
 				continue;
@@ -250,7 +313,7 @@ export function mount(el, args, ctx) {
 			j.Legs.map((l, i) => {
 				const next = j.Legs[i + 1], prev = j.Legs[i - 1];
 				if (l.Kind === 'walk') return h('div', { class: 'lg' }, h('div', { class: 'ic' }, icon('walk', 's'), h('span', { class: 'ln walk' })),
-					h('div', { class: 'h' }, next ? t('PS_WalkTo', { name: next.From.Name }) : t('PS_WalkEnd')), h('div', { class: 's' }, `${walkMin(l.Distance)} ${t('Min')} · ${dist(l.Distance)}`));
+					h('div', { class: 'h' }, next ? t('PS_WalkTo', { name: next.From.Name }) : t('PS_WalkEnd')), h('div', { class: 's' }, `${l.Guess ? '≈ ' : ''}${walkText(l.Distance)} ${t('Min')} · ${dist(l.Distance)}${!i ? ` · ${t('PS_Leave', { time: hm(j.Departure) })}` : ''}`));
 				const before = prev?.Kind === 'ride' ? prev : prev && i > 1 ? j.Legs[i - 2] : null;
 				const wait = before ? Math.round((l.Start - before.End - (prev.Kind === 'walk' ? walkTime(prev) : 0)) / 60) : 0;
 				return [before ? h('div', { class: 'xfer' }, icon('transfer', 's'), [t('Change'), wait > 0 ? t('PS_Wait', { n: wait }) : ''].filter(Boolean).join(' · ')) : null,
@@ -294,8 +357,8 @@ export function mount(el, args, ctx) {
 		}
 		if (!j) return setRoute(null, []);
 		const rides = j.Legs.filter((l) => l.Kind === 'ride');
-		const point = (p) => (Number.isFinite(p?.Lat) ? [p.Lat, p.Lon] : null);
-		const walks = j.Legs.map((l, i) => (l.Kind === 'walk' ? [point(i ? j.Legs[i - 1].To : state.From), point(j.Legs[i + 1]?.From ?? state.To)] : null)).filter((w) => w?.[0] && w[1]);
+		const point = spot;
+		const walks = j.Legs.map((l, i) => (l.Kind === 'walk' ? l.Way ?? walkEnds(j, i, state.From, state.To) : null)).filter((w) => w?.[0] && w[1]);
 		const show = (legs) => {
 			const parts = [...walks.map((Shape) => ({ Kind: 'walk', Shape, Color: '' })), ...legs.flatMap((x) => (x.Path ?? []).map((Shape) => ({ Kind: 'ride', Shape, Color: lineColor(x.l.Line) })))];
 			const stop = (l, s, label, more) => ({ Id: s.Id, Lat: s.Lat, Lon: s.Lon, Color: lineColor(l.Line), Name: s.Name, Label: label, ...more });
@@ -358,12 +421,12 @@ export function mount(el, args, ctx) {
 					buses.Now();
 					showOnMap();
 				} },
-					h('div', { class: 'a' }, h('span', { class: 'tt' }, `${hm(j.Departure)} – ${hm(j.Arrival)}`), dayLabel(j.Departure) ? h('span', { class: 'tm' }, dayLabel(j.Departure)) : null, h('span', { class: 'du' }, duration(j.Duration))),
+					h('div', { class: 'a' }, h('span', { class: 'tt' }, `${hm(j.Departure)} – ${hm(j.Arrival)}`), !i && pref('Planner.Sort') === 'time' && r.Journeys.length > 1 ? h('span', { class: 'tag best' }, t('PS_Best')) : null, dayLabel(j.Departure) ? h('span', { class: 'tm' }, dayLabel(j.Departure)) : null, h('span', { class: 'du' }, duration(j.Duration))),
 					h('div', { class: 'jbar' }, timeBar(j)),
 					h('div', { class: 'meta' },
 						first ? h('span', null, live ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : icon('clock', 's'), `${hm(live ?? first.Start)} ${first.From.Name}`, (live ?? first.Start) - nowSec() < 3600 ? [' · ', countdownEl(dep, 'cd')] : null) : null,
 						h('span', null, icon('transfer', 's'), j.Transfers ? `${j.Transfers} ${j.Transfers === 1 ? t('Transfer') : t('Transfers')}` : t('Direct')),
-						j.Walk > 50 ? h('span', null, icon('walk', 's'), `${walkMin(j.Walk)} ${t('Min')}`) : null,
+						j.Walk > 50 ? h('span', null, icon('walk', 's'), `${walkText(j.Walk)} ${t('Min')}`) : null,
 						j.Cancelled ? h('span', { class: 'tag cancel' }, t('Cancelled')) : null,
 						j.TransferAtRisk ? h('span', { class: 'tag warn' }, icon('alert', 's'), t('TransferRisk')) : null,
 					),
@@ -395,10 +458,31 @@ export function mount(el, args, ctx) {
 		});
 		try {
 			if (!fromRemote) dispatchEvent(new CustomEvent('plan-changed', { detail: { From: state.From, To: state.To, Time: state.Time } }));
-			state.Result = await api('/api/plan', { signal: ctl.signal, params: { from: state.From.Spec, to: state.To.Spec, time: state.Time ?? undefined, providers, limit: cfg('PlanCount'), transfers: pref('Planner.Direct') ? 0 : pref('Planner.MaxTransfers'), walk: pref('Planner.MaxWalk'), pace: { slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? undefined, change: pref('Planner.Change'), modes: pref('Planner.Modes') } });
+			const run = ctl.signal;
+			const [fromWalk, toWalk] = await within(7000, Promise.all([stopsOnFoot(state.From, providers), stopsOnFoot(state.To, providers)]), ['', '']);
+			if (run.aborted) return;
+			state.Result = await api('/api/plan', { signal: run, params: { from: state.From.Spec, to: state.To.Spec, fromWalk: fromWalk || undefined, toWalk: toWalk || undefined, time: state.Time ?? undefined, providers, limit: 8, transfers: pref('Planner.Direct') ? 0 : pref('Planner.MaxTransfers'), walk: pref('Planner.MaxWalk'), pace: { slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? undefined, change: pref('Planner.Change'), modes: pref('Planner.Modes') } });
 			// A ride that takes more walking than going on foot the whole way helps nobody.
-			const foot = state.Result.WalkOnly?.Distance;
-			if (foot) state.Result.Journeys = state.Result.Journeys.filter((j) => (j.Walk ?? 0) < foot);
+			const r = state.Result, { From, To } = state, { signal } = ctl;
+			state.Result = null;
+			// The streets load from the network. A slow one must not keep the trips waiting for long.
+			const [walked, foot] = await within(6000, Promise.all([Promise.all(r.Journeys.map((j) => onStreets(j, From, To))), r.WalkOnly && spot(From) && spot(To) ? walkRoute(spot(From), spot(To)) : null]), [r.Journeys, null]);
+			const Journeys = walked.filter(Boolean);
+			if (signal.aborted) return;
+			if (foot?.None) r.WalkOnly = null;
+			else if (r.WalkOnly && foot) r.WalkOnly = { Distance: Math.round(foot.Distance), Duration: onFoot(foot.Distance) };
+			if (r.WalkOnly) r.Journeys = Journeys.filter((j) => (j.Walk ?? 0) < r.WalkOnly.Distance);
+			else r.Journeys = Journeys;
+			// Leaving now, a bus that cannot be reached on foot in time is no help.
+			const soon = state.Time ?? nowSec();
+			const reachable = r.Journeys.filter((j) => j.Legs[0].Kind !== 'walk' || j.Departure >= soon - 90);
+			if (reachable.length) r.Journeys = reachable;
+			const most = cfg('PlanCount');
+			if (r.Journeys.length > most) {
+				const top = best(r.Journeys);
+				r.Journeys = [...new Set([top, ...r.Journeys])].slice(0, most).sort((a, b) => a.Departure - b.Departure);
+			}
+			state.Result = r;
 		} catch (e) {
 			if (isAbort(e)) return;
 			state.Result = { Journeys: [], Error: 'failed' };

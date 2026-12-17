@@ -404,12 +404,15 @@ async fn plan_route(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let (Some(from), Some(to)) = (q.get("from"), q.get("to")) else { return Err(fail(400, "bad-places")) };
 	let limit = num(q, "limit").map(|v| v as usize).filter(|v| *v > 0).unwrap_or(5).min(8);
 	let d = crate::planner::plan::PlanOptions::default();
+	let ways = |k: &str| -> Vec<(String, f64)> { ids(q, k).iter().take(400).filter_map(|x| x.rsplit_once('~').and_then(|(id, m)| Some((id.to_string(), m.parse::<f64>().ok().filter(|m| (0.0..=10000.0).contains(m))?)))).collect() };
 	let o = crate::planner::plan::PlanOptions {
 		max_transfers: num(q, "transfers").map(|v| v as usize).unwrap_or(d.max_transfers).min(4),
 		max_walk: num(q, "walk").filter(|v| *v >= 100.0).unwrap_or(d.max_walk).min(3000.0),
 		walk_factor: num(q, "pace").filter(|v| *v > 0.0).unwrap_or(1.0).clamp(0.6, 2.0),
 		min_transfer: num(q, "change").map(|v| v as i32).unwrap_or(d.min_transfer),
 		modes: ids(q, "modes"),
+		from_walk: ways("fromWalk"),
+		to_walk: ways("toWalk"),
 	};
 	let mut v = crate::planner::plan::plan_with(reg, from, to, num(q, "time").map(|t| t as i64), &ids(q, "providers"), limit, &o).await;
 	v["Time"] = json!(now());

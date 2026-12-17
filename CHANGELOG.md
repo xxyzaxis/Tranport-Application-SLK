@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.8.0
+
+- Planner: you get on, change and get off where it makes sense. Before, it could send you to a faraway stop although the same bus passes one next to you.
+- Planner: walking follows real streets and paths, and its length and time are the real ones. They decide when to leave, when you arrive and whether you can still catch the bus. It is worked out on your device, your place is not sent anywhere.
+- Planner: the real ways on foot decide which stops are offered at all, so a stop across a river or a motorway without a bridge nearby is never called close. Changes with under 2 minutes to spare are marked.
+- Planner: the best trip is on top and marked as recommended: early there, little walking, few changes.
+
 ## v4.7.0
 
 - Planner: the trip is drawn on the map. Every ride is in the color of its line along the road it really takes, with the stops on the way, and walking is dotted. Trains have no published track shapes, so only their stops are marked.

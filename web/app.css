@@ -620,6 +620,7 @@ html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{an
 .sorter .main{overflow-wrap:anywhere}
 .editrow{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:var(--s4);font-size:var(--fs-sm);font-weight:600;color:var(--ink2);border-radius:var(--r-md)}
 .editrow:hover{background:var(--bg2);color:var(--ink)}
+.tag.best{background:var(--acc-soft);color:var(--acc)}
 .jbar{display:flex;align-items:center;gap:3px;min-width:0}
 .jb{flex:1 1 0;height:24px;min-width:26px;display:flex;align-items:center;justify-content:center;gap:2px;border-radius:5px;font-size:12px;font-weight:700;overflow:hidden;white-space:nowrap}
 .jb.ride{min-width:38px;max-width:none;padding:0 6px}
