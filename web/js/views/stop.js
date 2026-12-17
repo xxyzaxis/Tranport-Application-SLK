@@ -10,8 +10,9 @@ import { normalize } from '../core/text.js';
 import { hm, nowSec } from '../core/format.js';
 import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown, ticker, swallowClick } from '../ui/components.js';
 import { frame, movedSince, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
+import { planned, stationSides } from '../core/sides.js';
 import { favoriteDir, favoriteWhole, removeFavoriteStop, toggleFavoriteStop } from '../core/favorites.js';
-import { stopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
+import { stopHash, mapStopHash, vehicleItem, favoriteTrip, toggleFavoriteTrip, tripIdOf } from './shared.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
 import { bearing, meters } from '../core/motion.js';
 import { current } from '../core/arrival.js';
@@ -120,7 +121,10 @@ export function mount(el, args, ctx) {
 	const whole = () => favoriteWhole(station(), place);
 	const ownDirs = () => station().map(favoriteDir).filter(Boolean);
 	const drawStar = () => star.classList.toggle('on', !!whole() || (only ? !!favoriteDir(only) : ownDirs().length > 0));
-	const star = iconButton('star', t('Favorites'), () => {
+	const star = iconButton('star', t('Favorites'), async () => {
+		// Until all sides are known, a tap could favorite the whole station by mistake.
+		if (!sides) await Promise.race([sidesKnown, new Promise((r) => setTimeout(r, 4000))]);
+		if (stopped) return;
 		if (platforms.length > 1 && (!only || whole())) return favMenu();
 		const dirs = only ? [] : ownDirs();
 		dirs.forEach(removeFavoriteStop);
@@ -242,9 +246,46 @@ export function mount(el, args, ctx) {
 	});
 	let platforms = [];
 	let chipKey = '';
+	let sides = null;
+	let later = false;
+	const samples = new Map();
+	let tellSides = () => {};
+	const sidesKnown = new Promise((r) => { tellSides = r; });
+
+	// All sides of the station, also those without a bus in the next hours. Where they lead is taken from
+	// their next departure, whenever that is.
+	async function loadSides() {
+		const got = await stationSides(ids).catch(() => null);
+		if (stopped) return;
+		if (got) {
+			sides = got;
+			// A sign where buses only end has no departures of its own.
+			if (only && got.size && !got.has(only)) {
+				only = '';
+				tellView();
+			}
+			draw();
+		}
+		tellSides();
+		const now = nowSec();
+		for (const [id, list] of got ?? []) {
+			if (samples.has(id) || last?.Items.some((d) => d.Stop?.Id === id && d.Toward)) continue;
+			const next = list.find((d) => d.Time > now) ?? list[0];
+			const r = await api('/api/departures', { params: { stops: ids, from: next.Time - 1, limit: 80, window: 7200 } }).catch(() => null);
+			if (stopped) return;
+			for (const d of r?.Items ?? []) if (d.Stop?.Id && !samples.get(d.Stop.Id)?.some((x) => x.Id === d.Id)) samples.set(d.Stop.Id, [...(samples.get(d.Stop.Id) ?? []), d]);
+		}
+		draw();
+	}
+
+	const upcoming = () => {
+		const now = nowSec() - 60;
+		const list = only ? sides?.get(only) ?? [] : [...(sides?.values() ?? [])].flat().sort((a, b) => a.Time - b.Time);
+		return list.filter((d) => d.Time >= now).slice(0, 40).map(planned);
+	};
 
 	function pick(id) {
-		only = only === id ? '' : id;
+		only = id;
 		draw();
 		tellView();
 	}
@@ -274,8 +315,8 @@ export function mount(el, args, ctx) {
 	}
 
 	function drawChips(items) {
-		const stopIds = [...new Set(items.map((d) => d.Stop?.Id).filter(Boolean))];
-		platforms = stopIds.map((id) => platformInfo(items, id, center));
+		const stopIds = [...new Set([...(sides?.keys() ?? []), ...items.map((d) => d.Stop?.Id).filter(Boolean)])];
+		platforms = stopIds.map((id) => platformInfo(items.some((d) => d.Stop?.Id === id && d.Toward) ? items : samples.get(id) ?? sides?.get(id) ?? items, id, center));
 		drawPlatforms();
 		if (stopIds.length < 2) {
 			chipKey = '';
@@ -289,7 +330,7 @@ export function mount(el, args, ctx) {
 		chipKey = key;
 		const left = chips.firstChild?.scrollLeft ?? 0;
 		patch(chips, ticker(h('div', { class: 'chips dirs tabsrow', style: modern ? null : { margin: '0 -16px 6px' } },
-			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => only && pick(only) }, t('AllDirections')),
+			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => pick('') }, t('AllDirections')),
 			platforms.map((p) => h('button', { class: `chip dir ${only === p.Id ? 'on' : ''}`, onclick: () => pick(p.Id), title: p.Name },
 				p.Heading !== null ? arrowIcon(p.Heading) : null,
 				h('span', null, platformLabel(p)),
@@ -322,12 +363,14 @@ export function mount(el, args, ctx) {
 		if (!last) return;
 		drawChips(last.Items);
 		drawStar();
-		const items = visible(current(last.Items));
+		let items = visible(current(last.Items));
+		const ahead = !items.length && !filter && mode === 'dep' ? visible(upcoming()).slice(0, 15) : [];
+		if (ahead.length) items = ahead;
 		drawLine();
 		lineBar.nextSibling?.classList?.toggle('hide', !!line);
 		drawSort(!line && last.Items.length > 1);
 		filterBar.classList.toggle('hide', !!line || last.Items.length < 15);
-		patch(list, items.length ? items.map(row) : empty(t('NoDepartures'), 'clock'));
+		patch(list, ahead.length && !later && !offline ? note(t('LaterDepartures')) : null, items.length ? items.map(row) : empty(t('NoDepartures'), 'clock'));
 		vehicles.Now();
 	}
 
@@ -373,6 +416,7 @@ export function mount(el, args, ctx) {
 	let framed = false;
 	const opened = Date.now();
 	let prefetched = false;
+	let sidesAsked = false;
 	const task = new LiveTask(async (signal) => {
 		let r;
 		offline = !navigator.onLine;
@@ -398,7 +442,7 @@ export function mount(el, args, ctx) {
 			prefetched = true;
 			api('/api/timetable', { params: { stops: ids, date: todayKey() } }).catch(() => null);
 		}
-		let later = false;
+		later = false;
 		if (!offline && r && !r.Items.length && mode === 'dep') {
 			const next = await offlineTimetable(signal, 2).catch((e) => {
 				if (e.name === 'AbortError') throw e;
@@ -422,6 +466,10 @@ export function mount(el, args, ctx) {
 		}
 		patch(notes, offline ? note(t('OfflineTimetable')) : later ? note(t('LaterDepartures')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
 		draw();
+		if (!sides && !sidesAsked) {
+			sidesAsked = true;
+			loadSides().finally(() => { sidesAsked = !!sides; });
+		}
 		return offline ? 30 : r.Refresh ?? 60;
 	}, { interval: 30, min: 10 });
 
@@ -454,11 +502,11 @@ export function mount(el, args, ctx) {
 	const goOnline = () => task.Now();
 	addEventListener('online', goOnline);
 	addEventListener('offline', goOnline);
-	on('stop', (id) => {
+	on('stop', (id, o) => {
 		if (!id) return;
 		if (platforms.some((p) => p.Id === id)) return pick(id);
 		if (ids.includes(id)) return;
-		ctx.go(stopHash([id]), { replace: true });
+		ctx.go(mapStopHash(id, o), { replace: true });
 	});
 	on('vehicle', (id) => {
 		if (!id) return;

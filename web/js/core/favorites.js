@@ -1,9 +1,13 @@
 import { api } from './api.js';
+import { nowSec } from './clock.js';
+import { planned, weekItems } from './sides.js';
 import { store } from './store.js';
 import { cfg } from './remote.js';
 import { favKey } from './merge.js';
 
 export { favKey };
+
+const MOST = 80;
 
 // A favorite stop is either the whole station or, with Dir, one direction. The engine answers for the
 // whole station whichever of its ids it is asked for, so one direction has to be picked out here.
@@ -38,6 +42,14 @@ export function toggleFavoriteStop(place, category, station = place.Stops) {
 
 export async function favoriteDepartures(f, { signal, limit = cfg('FavDepartures'), window = 7200 } = {}) {
 	const only = favOnly(f);
-	const r = await api('/api/departures', { signal, params: { stops: f.Ids, limit: only ? 60 : limit, window } });
-	return only ? { ...r, Items: r.Items.filter((d) => d.Stop?.Id === only).slice(0, limit) } : r;
+	const r = await api('/api/departures', { signal, params: { stops: f.Ids, limit: only ? MOST : limit, window } });
+	if (!only) return r;
+	const Items = r.Items.filter((d) => d.Stop?.Id === only).slice(0, limit);
+	// A busy station can fill the answer before this side gets its turn.
+	if (Items.length < limit && r.Items.length >= MOST) {
+		const from = r.Items.at(-1).Scheduled;
+		const later = await weekItems(f.Ids).catch(() => []);
+		Items.push(...later.filter((d) => d.Stop?.Id === only && d.Time > from && d.Time < nowSec() + window).slice(0, limit - Items.length).map(planned));
+	}
+	return { ...r, Items };
 }

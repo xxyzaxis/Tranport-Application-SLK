@@ -56,7 +56,8 @@ fn parse_place(spec: &str, net: &Network, o: &PlanOptions) -> Option<Place> {
 	for s in r.family {
 		let g = net.offsets[fi] + s;
 		if !pts.iter().any(|p| p.0 == g) {
-			pts.push((g, 0, 0.0));
+			let d = crate::util::geo::distance(la, lo, f.stop_lat[s as usize], f.stop_lon[s as usize]);
+			pts.push(if d > 150.0 { (g, walk(d), d) } else { (g, 0, 0.0) });
 		}
 	}
 	for (g, d) in net.near(la, lo, o.max_walk).into_iter().take(60) {

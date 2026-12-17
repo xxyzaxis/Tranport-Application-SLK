@@ -1068,14 +1068,19 @@ impl Provider {
 
 	pub fn resolve_stop(&self, f: &GtfsFeed, stop_id: &str) -> Option<Resolved> {
 		let si = *f.stop_idx.get(stop_id)?;
-		let mut family: Vec<u32> = f.stop_family(si);
+		// Followed from stop to stop, so a station is the same whichever of its signs is asked for.
 		let name = &f.stop_norm[si as usize];
-		for (o, _) in f.grid.within(&f.stop_lat, &f.stop_lon, f.stop_lat[si as usize], f.stop_lon[si as usize], 120.0, usize::MAX) {
-			if &f.stop_norm[o as usize] == name {
-				for x in f.stop_family(o) {
-					if !family.contains(&x) {
-						family.push(x);
-					}
+		let mut family: Vec<u32> = vec![si];
+		let mut i = 0;
+		while i < family.len() {
+			let o = family[i];
+			i += 1;
+			let parent = self.public_stop(f, o);
+			let close = f.grid.within(&f.stop_lat, &f.stop_lon, f.stop_lat[o as usize], f.stop_lon[o as usize], 120.0, usize::MAX);
+			let same = close.into_iter().map(|(x, _)| x).filter(|&x| &f.stop_norm[x as usize] == name);
+			for x in f.stop_family(o).into_iter().chain(f.stop_family(parent)).chain(same) {
+				if !family.contains(&x) {
+					family.push(x);
 				}
 			}
 		}

@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.5.1
+
+- A stop always shows all of its sides. Before, only those with a bus in the next 3 hours existed, so in the evening a side vanished from the map and the star favorited the whole station.
+- A side without a bus soon shows its next departures from the timetable instead of nothing.
+- A station is the same whichever of its signs you tap. Some, like Železničná stanica or Závodská, opened only a part of themselves.
+- Stops served only on some days show when the next bus goes.
+- Tapping the chosen side again keeps it chosen.
+
 ## v4.5.0
 
 - Syncing: a favorite you remove stays removed on every device, also when one of them was asleep or offline. Changes made on two devices at once are combined instead of one replacing the other.

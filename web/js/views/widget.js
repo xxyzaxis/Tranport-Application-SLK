@@ -5,6 +5,7 @@ import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
 import { usableIds } from '../core/catalog.js';
 import { section, topBar, dropdown, searchField, placeRow, badge, empty, skeleton, note } from '../ui/components.js';
+import { weekItems } from '../core/sides.js';
 import { favKey, favOnly } from '../core/favorites.js';
 import { listWidgets, saveWidget, pickedStops, widgetName, dayKey, typeOf, TYPES, STYLES, widgetDefaults } from '../core/widgets.js';
 import { on, setStops, focus, whenMap } from '../ui/map.js';
@@ -102,15 +103,14 @@ export function mount(el, args, ctx) {
 	async function loadInfo() {
 		if (!cfg.Stop || !['next', 'departures', 'timetable'].includes(cfg.Type)) return;
 		const stop = cfg.Stop;
-		const r = await api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(0) } }).catch(() => null);
+		const [r, items] = await Promise.all([api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(0) } }).catch(() => null), weekItems(stop.Ids).catch(() => [])]);
 		if (cfg.Stop !== stop) return;
-		const items = r?.Items ?? [];
 		const lines = [...new Map(items.map((d) => [String(d.Line.Name), d.Line])).values()].sort((a, b) => String(a.Name).localeCompare(String(b.Name), undefined, { numeric: true }));
 		const stops = [...new Set(items.map((d) => d.Stop?.Id).filter(Boolean))];
 		info = { Lines: lines, Items: items, Platforms: stops.map((sid) => ({ Id: sid, Label: directionLabel(items, sid, sid) })) };
 		if (cfg.Platform) {
 			const own = info.Platforms.find((p) => p.Id === cfg.Platform);
-			// Today's timetable may not have the chosen direction; the choice stays.
+			// This week's timetable may not have the chosen direction; the choice stays.
 			if (own) cfg.PlatformLabel ||= own.Label;
 			else info.Platforms.push({ Id: cfg.Platform, Label: cfg.PlatformLabel || cfg.Platform });
 		}
