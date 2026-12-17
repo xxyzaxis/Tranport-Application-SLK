@@ -160,8 +160,8 @@ button.row:active{background:var(--bg3)}
 .tag.bad{background:var(--bad-soft);color:var(--bad)}
 .livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--live);flex:none;position:relative}
 /* The pulse only scales and fades a layer, which the GPU does without repainting the page. */
-.livedot::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--live);opacity:0;will-change:transform,opacity}
-@media (prefers-reduced-motion:no-preference){.livedot::after{animation:livepulse 2.4s ease-out infinite}}
+.livedot::after{content:"";position:absolute;inset:0;border-radius:50%;background:var(--live);opacity:0}
+@media (prefers-reduced-motion:no-preference){/* An endless animation keeps the graphics chip awake the whole time, so a dot pulses twice and rests. */.livedot::after{animation:livepulse 2.4s ease-out 2}.row .livedot::after{animation:none}}
 @keyframes livepulse{0%{transform:scale(1);opacity:.5}70%,100%{transform:scale(2.4);opacity:0}}
 
 .chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 var(--s3);border-radius:var(--r-full);background:var(--bg2);font-size:var(--fs-sm);font-weight:600;white-space:nowrap;flex:none;border:1px solid transparent;transition:background var(--t-fast),color var(--t-fast)}
@@ -699,8 +699,10 @@ svg.i.att{color:var(--warn)}
 
 .rings{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .rings>div{position:absolute;left:0;top:0;width:0;height:0}
-.rings i,.rings u{position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:50%;border:2.4px solid var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);animation:ring-base var(--cycle) var(--at) linear infinite}
+.rings i,.rings u{position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:50%;border:2.4px solid var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);animation:ring-base var(--cycle) var(--at) linear infinite paused}
+html.idle .rings i,html.idle .rings u{animation:none}html.idle .rings u{opacity:0}
 .rings u{animation-name:ring-out;animation-timing-function:cubic-bezier(.2,.7,.3,1)}
+/* Paused on purpose: the map moves them along 12 times a second (ringTick). Left running, they would redraw the whole screen 60 times a second. */
 @keyframes ring-base{0%{transform:scale(.72);opacity:0}25%,85%{transform:none;opacity:1}100%{transform:none;opacity:0}}
 @keyframes ring-out{0%{transform:none;opacity:.9}100%{transform:scale(var(--reach));opacity:0}}
 
@@ -816,3 +818,4 @@ html.winbar #splitter{top:var(--bar)}
 @media (max-width:519px){#winbar .wr .wb:not(.wn){display:none}}
 
 .favmenu{position:fixed;z-index:40;width:min(320px,calc(100vw - 16px))}.favmenu p{margin:0;padding:6px 10px;font-size:13px;color:var(--ink2)}.favmenu button[aria-checked=true] svg.i{color:var(--fav);fill:currentColor}
+.smart-w{padding:var(--s3) 0}

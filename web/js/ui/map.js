@@ -1,3 +1,4 @@
+import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
 import { iconPath } from '../core/dom.js';
@@ -209,7 +210,18 @@ function poleSign(w, face, ink, edge, sign = BUS) {
 }
 
 const RED = '#e5383b';
-const stopSign = (kind, k) => (kind === 'stop-sel' ? poleSign(37 * k, '#1f1f1f', '#fff', '#000000') : kind === 'stop-fav' ? poleSign(26 * k, '#ffc400', '#1a1a1a', '#1a1a1a', STAR) : kind === 'stop-main' ? poleSign(26 * k, RED, '#fff', '#a4161a') : poleSign(22 * k, '#ffffff', '#2d3138', '#2d3138'));
+const mainSign = (k) => poleSign(26 * k, RED, '#fff', '#a4161a');
+
+// Every other stop is a plain rounded square that sits exactly on the place, so it is easy to hit.
+// The small white arrow inside says which way its buses go.
+const SQUARE = { stop: ['#6b7280', 22], 'stop-sel': ['#1f1f1f', 32], 'stop-fav': ['#ffc400', 24] };
+const squareKind = (id) => SQUARE[id.replace('-dir', '')];
+function squareSign(id, k) {
+	const [face, w] = squareKind(id);
+	const px = Math.round(w * k * density());
+	const star = id === 'stop-fav' ? `<g fill="#1a1a1a" transform="translate(0 1.4)">${STAR}</g>` : '';
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6.5" fill="${face}" stroke="#fff" stroke-width="2"/>${star}</svg>`, px);
+}
 
 // Signs are drawn at the size they are shown and swapped at these zooms, never stretched.
 const STOP_STEPS = [[0, .88], [14.5, 1], [16, 1.15], [17.5, 1.35], [18.6, 1.6]];
@@ -218,14 +230,12 @@ const MAJOR_STEPS = [[0, .62], [11, .74], [12.8, .9], [14, 1]];
 const SPLIT = 14.8;
 const bySteps = (steps, pick) => ['step', ['zoom'], pick(0), ...steps.slice(1).flatMap(([z], i) => [z, pick(i + 1)])];
 
-// The way a stop's buses go: a small compass on the corner of its sign.
-const DIR = { stop: ['#2d3138', 15], 'stop-main': ['#c4161f', 16], 'stop-sel': ['#000000', 20], 'stop-fav': ['#1a1a1a', 16] };
-function dirSign(kind, k) {
-	const [ink, w] = DIR[kind];
+function dirSign(id, k) {
+	const [, w] = squareKind(id);
 	const px = Math.round(w * k * density());
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9.6" fill="#fff"/><circle cx="10" cy="10" r="8.1" fill="#fff" stroke="${ink}" stroke-width="1.5"/><path d="M10 3.9l4.3 9.9L10 11.5l-4.3 2.3z" fill="${ink}"/></svg>`, px);
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24"><path d="M12 5.2l5.2 12L12 14.4l-5.2 2.8z" fill="${id === 'stop-fav' ? '#1a1a1a' : '#fff'}"/></svg>`, px);
 }
-const dirShift = (w) => bySteps(STOP_STEPS, (i) => ['literal', [w * .47, -w * 1.24].map((v) => Math.round(v * STOP_STEPS[i][1] * stopScaleNow()))]);
+const stopTextShift = () => bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], ['literal', [0, (SQUARE['stop-sel'][1] / 2 * STOP_STEPS[i][1] * stopScaleNow() + 3) / 12.5]], ['literal', [0, (SQUARE.stop[1] / 2 * STOP_STEPS[i][1] * stopScaleNow() + 3) / 11.5]]]);
 const stopScaleNow = () => (prefs.StopSize === 'large' ? 1.35 : 1) * cfg('StopScale');
 
 async function addSigns(dark) {
@@ -234,8 +244,8 @@ async function addSigns(dark) {
 		if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: density() });
 	};
 	await Promise.all([
-		...STOP_STEPS.flatMap(([, k], i) => ['stop', 'stop-sel', 'stop-main', 'stop-fav'].flatMap((id) => [put(`${id}@${i}`, stopSign(id, k)), put(`dir-${id}@${i}`, dirSign(id, k))])),
-		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, stopSign('stop-main', k * 1.08)), put(`major-fav@${i}`, majorImage(true, dark, 29 * k))]),
+		...STOP_STEPS.flatMap(([, k], i) => [...['stop', 'stop-sel', 'stop-fav', 'stop-fav-dir'].map((id) => put(`${id}@${i}`, squareSign(id, k))), ...['stop', 'stop-sel', 'stop-fav'].map((id) => put(`dir-${id}@${i}`, dirSign(id, k)))]),
+		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, mainSign(k * 1.08)), put(`major-fav@${i}`, majorImage(true, dark, 29 * k))]),
 	]);
 }
 
@@ -455,10 +465,8 @@ function applyRemoteLayers() {
 	needArrow();
 	layout('stops', 'icon-size', stopSize());
 	if (modern) {
-		for (const [id, w] of [['stop-heading', 24], ['stop-heading-sel', 37]]) {
-			layout(id, 'icon-size', stopSize());
-			paint(id, 'icon-translate', dirShift(w));
-		}
+		for (const id of ['stop-heading', 'stop-heading-sel']) layout(id, 'icon-size', stopSize());
+		layout('stop-labels', 'text-offset', stopTextShift());
 	} else layout('stop-heading', 'icon-size', ['interpolate', ['linear'], ['zoom'], 14, .95 * cfg('StopScale'), 17, ['case', ['==', ['get', 'sel'], 1], 1.5 * cfg('StopScale'), 1.2 * cfg('StopScale')]]);
 	layout('major', 'icon-size', majorSize());
 	layout('vehicles', 'icon-size', byZoom((k) => k));
@@ -558,23 +566,33 @@ function lateRadius(f) {
 	return byZoom((k) => (17 * k + 3) * f);
 }
 
-function onScreen(v) {
-	const b = map.getBounds();
+function onScreen(v, b) {
 	return v.Lat < b.getNorth() && v.Lat > b.getSouth() && v.Lon < b.getEast() && v.Lon > b.getWest();
 }
 
 const rings = new Map();
 let ringBox = null;
 
-// The rings around late vehicles are plain elements over the map, animated by the compositor, so
-// a pulsing ring never makes the map draw again.
+let ringTimer = 0;
+
+// Moves all rings along together, 12 times a second. They rest when nobody uses the app.
+function ringTick() {
+	ringTimer = 0;
+	if (!rings.size || document.visibilityState !== 'visible') return;
+	if (!idle()) ringBox.style.setProperty('--at', `${-Math.round(performance.now() % LATE_CYCLE)}ms`);
+	ringTimer = setTimeout(ringTick, idle() ? 1000 : 80);
+}
+
+// The rings around late vehicles are plain elements over the map, so a pulsing ring never makes the map draw again.
 function syncLate() {
 	if (!map?.getLayer('vehicle-late')) return;
 	const still = reducedMotion();
 	const z = map.getZoom();
 	const s = data.selected;
 	const hidden = (v) => s && (v.Key === s.Key || (v.Label === s.Label && Math.abs(v.Lat - s.Lat) < .004 && Math.abs(v.Lon - s.Lon) < .006));
-	const list = still || z < 10 ? [] : data.vehicles.filter((v) => isLate(v) && onScreen(v) && !hidden(v));
+	const late = still || z < 10 ? [] : data.vehicles.filter(isLate);
+	const b = late.length ? map.getBounds() : null;
+	const list = late.filter((v) => onScreen(v, b) && !hidden(v));
 	const mode = still ? 'visible' : 'none';
 	if (map.getLayoutProperty('vehicle-late', 'visibility') !== mode) map.setLayoutProperty('vehicle-late', 'visibility', mode);
 	if (!ringBox) {
@@ -588,6 +606,7 @@ function syncLate() {
 		rings.delete(key);
 	}
 	if (!list.length) return;
+	ringTimer ||= setTimeout(ringTick, 0);
 	const k = vehicleScale(z);
 	ringBox.style.setProperty('--cycle', `${LATE_CYCLE}ms`);
 	ringBox.style.setProperty('--reach', 1 + cfg('RingReach'));
@@ -595,7 +614,6 @@ function syncLate() {
 		let el = rings.get(v.Key);
 		if (!el) {
 			el = document.createElement('div');
-			el.style.setProperty('--at', `${-Math.round(performance.now() % LATE_CYCLE)}ms`);
 			el.append(document.createElement('i'), document.createElement('u'));
 			rings.set(v.Key, el);
 			ringBox.append(el);
@@ -615,12 +633,16 @@ let motionDrawn = 0;
 let motionSeen = 0;
 const drawnAt = new Map();
 let frameMs = 16;
+// Buses cross a few pixels a second, so 30 frames a second look the same as 60 and cost half.
+const FRAME = 30;
+// Nobody touched the app for a minute: it may be left open on a desk.
+const idle = () => document.documentElement.classList.contains('idle');
 
 function motionStep(now) {
 	motionFrame = 0;
 	if (!map || document.visibilityState !== 'visible') return;
 	const z = map.getZoom();
-	const gap = reducedMotion() ? 1000 : (z < 11 ? 500 : z < 13 ? 100 : 15) * (frameMs > 26 ? 3 : 1);
+	const gap = reducedMotion() ? 1000 : (z < 11 ? 500 : z < 13 ? 100 : FRAME) * (frameMs > 45 ? 3 : 1) * (idle() ? 3 : 1);
 	if (motionSeen) frameMs += (Math.min(100, now - motionSeen) - frameMs) * .05;
 	motionSeen = now;
 	if (now - motionDrawn >= gap) {
@@ -742,7 +764,7 @@ function addLayers() {
 	const poiShown = (map.getStyle().layers ?? []).some((l) => l.type === 'symbol' && ['poi', 'pois', 'public_transport'].includes(l['source-layer']) && l.layout?.visibility !== 'none');
 	map.addLayer({ id: 'stop-clusters', type: 'circle', source: 'stops', minzoom: 13, filter: ['has', 'point_count'], paint: {
 		'circle-radius': ['step', ['get', 'point_count'], 11, 6, 13, 15, 15],
-		'circle-color': modern ? '#e5383b' : dark ? '#2c2c2e' : '#ffffff',
+		'circle-color': modern ? SQUARE.stop[0] : dark ? '#2c2c2e' : '#ffffff',
 		'circle-stroke-color': modern ? '#ffffff' : muted,
 		'circle-stroke-width': 1.5,
 	} });
@@ -751,8 +773,7 @@ function addLayers() {
 	const under = ['case', ['all', ['==', ['get', 'main'], 1], ['==', ['get', 'sel'], 0]], 0, 1];
 	const signFade = modern ? ['step', ['zoom'], under, SPLIT, 1] : 1;
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
-		'icon-image': modern ? bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], `stop-sel@${i}`, ['==', ['get', 'fav'], 1], `stop-fav@${i}`, ['==', ['get', 'main'], 1], `stop-main@${i}`, `stop@${i}`]) : ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
-		'icon-anchor': modern ? 'bottom' : 'center',
+		'icon-image': modern ? bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], `stop-sel@${i}`, ['==', ['get', 'fav'], 1], prefs.Platforms ? ['case', ['>=', ['get', 'heading'], 0], `stop-fav-dir@${i}`, `stop-fav@${i}`] : `stop-fav@${i}`, `stop@${i}`]) : ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
 		'icon-size': stopSize(),
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
@@ -763,20 +784,20 @@ function addLayers() {
 		'text-font': modern ? ['case', ['==', ['get', 'main'], 1], ['literal', FONTS[family()].Bold], ['literal', FONTS[family()].Regular]] : FONTS[family()].Regular,
 		'text-size': ['case', ['==', ['get', 'sel'], 1], 12.5, 11.5],
 		'text-anchor': 'top',
-		'text-offset': [0, modern ? .3 : 1.4],
+		'text-offset': modern ? stopTextShift() : [0, 1.4],
 		'text-optional': true,
 		'text-max-width': 9,
 	}, paint: { 'text-color': dark ? '#d1d1d6' : '#3a3a3c', 'text-halo-color': halo, 'text-halo-width': 1.4 } });
 	if (!map.hasImage('v-arrow')) map.addImage('v-arrow', arrowImage(), { pixelRatio: 2, sdf: true });
-	if (modern) for (const [id, sel, w] of [['stop-heading', 0, 24], ['stop-heading-sel', 1, 37]]) {
+	if (modern) for (const [id, sel] of [['stop-heading', 0], ['stop-heading-sel', 1]]) {
 		map.addLayer({ id, type: 'symbol', source: 'stops', minzoom: 14, filter: ['all', plain, ['>=', ['get', 'heading'], 0], ['==', ['get', 'sel'], sel]], layout: {
-			'icon-image': bySteps(STOP_STEPS, (n) => (sel ? `dir-stop-sel@${n}` : ['case', ['==', ['get', 'fav'], 1], `dir-stop-fav@${n}`, ['==', ['get', 'main'], 1], `dir-stop-main@${n}`, `dir-stop@${n}`])),
+			'icon-image': bySteps(STOP_STEPS, (n) => (sel ? `dir-stop-sel@${n}` : ['case', ['==', ['get', 'fav'], 1], `dir-stop-fav@${n}`, `dir-stop@${n}`])),
 			'icon-rotate': ['get', 'heading'],
 			'icon-rotation-alignment': 'map',
 			'icon-size': stopSize(),
 			'icon-allow-overlap': true,
 			'icon-ignore-placement': true,
-		}, paint: { 'icon-translate': dirShift(w), 'icon-translate-anchor': 'viewport', 'icon-opacity': signFade } });
+		}, paint: { 'icon-opacity': signFade } });
 	} else map.addLayer({ id: 'stop-heading', type: 'symbol', source: 'stops', minzoom: 14, filter: ['all', plain, ['>=', ['get', 'heading'], 0]], layout: {
 		'icon-image': 'v-arrow',
 		'icon-rotate': ['get', 'heading'],
@@ -1066,7 +1087,7 @@ let tipTimer = 0;
 function tipText(f) {
 	const p = f.properties;
 	if (f.layer.id === 'vehicles' || f.layer.id === 'vehicle-dots') {
-		const sub = [p.live === 1 ? t('Live') : t('Estimated'), p.delay !== '' && p.delay !== undefined ? delayText(+p.delay) : '', p.next ? `${t('NextStop')}: ${p.next}` : ''].filter(Boolean).join(' · ');
+		const sub = [p.live === 1 ? '' : t('Estimated'), p.delay !== '' && p.delay !== undefined && Math.round(+p.delay / 60) !== 0 ? delayText(+p.delay) : '', p.next ? `${t('NextStop')}: ${p.next}` : ''].filter(Boolean).join(' · ');
 		return [p.head ? `${p.label} → ${p.head}` : p.label, sub];
 	}
 	if (f.layer.id === 'route-stops') return [p.name || '', p.label || ''];
@@ -1223,6 +1244,13 @@ function push() {
 	put('me', data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
 
+// Battery saver draws the map with fewer pixels. Text stays readable and the graphics chip does about half the work.
+const sharpness = () => Math.min(window.devicePixelRatio || 1, store.Get('settings').Refresh === 'saver' ? 1.4 : 2);
+
+store.On('settings', () => {
+	if (map && Math.abs(map.getPixelRatio() - sharpness()) > .01) map.setPixelRatio(sharpness());
+});
+
 export function initMap(el, { center, zoom = 13, styles }) {
 	styleUrls = styles;
 	if (ready) return ready;
@@ -1231,7 +1259,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			await loadLib();
 			if (!lib.supported?.({ failIfMajorPerformanceCaveat: false }) && lib.supported) throw new Error('webgl');
 			currentStyle = styleUrl();
-			map = new lib.Map({ container: el, style: currentStyle, center: [center.Lon, center.Lat], zoom, attributionControl: { compact: true }, pitchWithRotate: true, dragRotate: false, maxPitch: 60, fadeDuration: 120, renderWorldCopies: false, maxTileCacheSize: 24, maxTileCacheZoomLevels: 2, pixelRatio: Math.min(window.devicePixelRatio || 1, 2) });
+			map = new lib.Map({ container: el, style: currentStyle, center: [center.Lon, center.Lat], zoom, attributionControl: { compact: true }, pitchWithRotate: true, dragRotate: false, maxPitch: 60, fadeDuration: 120, renderWorldCopies: false, maxTileCacheSize: 12, maxTileCacheZoomLevels: 1, pixelRatio: sharpness() });
 			applyRotate();
 			el.append(controls());
 			map.on('style.load', () => {
@@ -1274,13 +1302,13 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				moveTimer = setTimeout(() => handlers.move?.(bounds(), map.getZoom()), 250);
 			});
 			map.on('render', syncLate);
-			// Moving vehicles alone never need more than 60 frames a second, whatever the screen can do.
+			// Moving vehicles alone never need more than 30 frames a second, whatever the screen can do.
 			const repaint = map.triggerRepaint.bind(map);
 			let painted = 0;
 			let queued = 0;
 			map.on('render', () => { painted = performance.now(); });
 			map.triggerRepaint = () => {
-				const left = painted + (frameMs > 26 ? 40 : 14) - performance.now();
+				const left = painted + (frameMs > 45 ? 60 : FRAME - 2) - performance.now();
 				if (left <= 0 || map.isMoving()) return repaint();
 				queued ||= setTimeout(() => {
 					queued = 0;
@@ -1307,13 +1335,13 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				const ids = hit ? String(hit.properties.id).split(',') : [];
 				handlers.point({ Lat: at[1], Lon: at[0], Stop: hit ? { Id: ids[0], Ids: ids, Name: hit.properties.name, Major: !!major && hit.properties.plat !== 1 } : null });
 			});
+			const away = (f, pt) => {
+				const q = map.project(f.geometry.coordinates);
+				return Math.hypot(q.x - pt.x, q.y - pt.y);
+			};
 			const nearestVehicle = (pt, r) => {
 				const layers = ['vehicles', 'vehicle-dots'].filter((l) => map.getLayer(l));
-				const far = (f) => {
-					const q = map.project(f.geometry.coordinates);
-					return Math.hypot(q.x - pt.x, q.y - pt.y);
-				};
-				return map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers }).sort((a, b) => far(a) - far(b))[0] ?? null;
+				return map.queryRenderedFeatures([[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], { layers }).sort((a, b) => away(a, pt) - away(b, pt))[0] ?? null;
 			};
 			const vehicleClick = (ft) => {
 				const p = ft.properties;
@@ -1333,14 +1361,24 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				el.append(title, sub, note);
 				popup(lat, lon, el);
 			};
-			map.on('click', (e) => {
-				const ft = nearestVehicle(e.point, 1) ?? (touch() && !['stops', 'major', 'alerts'].some((l) => under(e, l)) ? nearestVehicle(e.point, 14) : null);
-				if (ft) vehicleClick(ft);
-			});
 			const under = (e, layer) => map.getLayer(layer) && map.queryRenderedFeatures([[e.point.x - 6, e.point.y - 6], [e.point.x + 6, e.point.y + 6]], { layers: [layer] }).length > 0;
-			map.on('click', 'stops', (e) => !handlers.point && (map.getZoom() >= 14 || !under(e, 'major')) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
+			// Stops are small and buses cover them, so a tap takes whatever is closest to the finger.
+			const nearestStop = (e, r) => {
+				if (!map.getLayer('stops') || (map.getZoom() < 14 && under(e, 'major'))) return null;
+				const hidden = (p) => modern && map.getZoom() < SPLIT && p.main === 1 && p.sel !== 1;
+				return map.queryRenderedFeatures([[e.point.x - r, e.point.y - r], [e.point.x + r, e.point.y + r]], { layers: ['stops'] }).filter((f) => !hidden(f.properties)).sort((a, b) => away(a, e.point) - away(b, e.point))[0] ?? null;
+			};
+			map.on('click', (e) => {
+				const direct = nearestVehicle(e.point, 1);
+				if (direct) return vehicleClick(direct);
+				const other = under(e, 'major') || under(e, 'alerts');
+				const bus = touch() && !other ? nearestVehicle(e.point, 14) : null;
+				const stop = handlers.point ? null : nearestStop(e, other ? 6 : touch() ? 16 : 6);
+				if (stop && (!bus || away(stop, e.point) <= away(bus, e.point))) return handlers.stop?.(stop.properties.id, { Platform: stop.properties.plat === 1 });
+				if (bus) vehicleClick(bus);
+			});
 			map.on('click', 'alerts', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
-			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && !(map.getZoom() >= 14 && under(e, 'stops')) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
+			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && !nearestStop(e, 6) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
 			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', 'alerts']) {
 				map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
@@ -1783,7 +1821,7 @@ export function setVehicles(list) {
 	let drawn = 0;
 	const step = (now) => {
 		const k = Math.min(1, (now - start) / 1200);
-		if (k < 1 && now - drawn < 15) {
+		if (k < 1 && now - drawn < FRAME) {
 			anim = requestAnimationFrame(step);
 			return;
 		}

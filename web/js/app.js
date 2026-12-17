@@ -163,13 +163,14 @@ function parse() {
 
 async function route() {
 	dispatchEvent(new CustomEvent('depth', { detail: { Back: depth > 0, Forward: depth < reach } }));
-	dispatchEvent(new CustomEvent('navigated'));
 	const { Name, Args } = parse();
 	if (tabs.some((tb) => tb.Id === Name)) {
 		currentTab = Name;
 		sessionStorage.setItem('sp.tab', Name);
 		if (Name !== 'admin') localStorage.setItem('sp.lastTab', Name);
 	}
+	// The address can be empty (the first screen), so the other devices are told the real one.
+	dispatchEvent(new CustomEvent('navigated', { detail: location.hash.length > 1 ? location.hash : `#${Name}` }));
 	renderTabs();
 	const id = ++mountId;
 	const dir = navDir;
@@ -271,6 +272,11 @@ async function boot() {
 	const syncLink = location.hash.startsWith('#sync/') ? location.hash : '';
 	const s = store.Get('settings');
 	if (!s.Onboarded || !s.City) {
+		if (!s.City) {
+			const [hub, newcomer] = await Promise.all([import('./core/hub.js'), import('./core/newcomer.js')]);
+			await hub.firstConfig();
+			newcomer.seedNewcomer();
+		}
 		const { runOnboarding } = await import('./views/onboarding.js');
 		await runOnboarding(catalog);
 		if (syncLink) history.replaceState(null, '', syncLink);
@@ -321,6 +327,15 @@ async function boot() {
 		patch(netbar, icon(kind === 'offline' ? 'offline' : 'alert'), h('div', { class: 'nb-text' }, h('b', null, t(`Net_${kind}`)), h('span', null, t('NetRetrying'))), h('button', { class: 'nb-btn', type: 'button', onclick: () => route() }, t('Retry')));
 		netbar.hidden = false;
 	});
+	// A minute without a touch: endless animations rest until the next one.
+	let quiet = 0;
+	const awake = () => {
+		document.documentElement.classList.remove('idle');
+		clearTimeout(quiet);
+		quiet = setTimeout(() => document.documentElement.classList.add('idle'), 60000);
+	};
+	for (const ev of ['pointerdown', 'pointermove', 'keydown', 'wheel']) addEventListener(ev, awake, { passive: true, capture: true });
+	awake();
 	const net = () => document.documentElement.classList.toggle('offline', !navigator.onLine);
 	addEventListener('online', net);
 	addEventListener('offline', () => {
@@ -330,8 +345,9 @@ async function boot() {
 	net();
 	startTracker(go);
 	import('./core/sync.js').then((m) => m.startSync()).catch(() => {});
-	if (!preview) import('./core/mirror.js').then((m) => m.startMirror((hash) => go(hash))).catch(() => {});
+	if (!preview) import('./core/mirror.js').then((m) => m.startMirror((hash) => (hash ? go(hash, { root: ALL_TABS.some((tb) => tb.Id === hash) }) : go(currentTab, { root: true })))).catch(() => {});
 	import('./core/hub.js').then((m) => m.startHub()).catch(() => {});
+	addEventListener('sync-gone', () => toast(t('SY_Gone')));
 	startNotice();
 	if ('serviceWorker' in navigator && window.__TAURI_INTERNALS__) {
 		navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});

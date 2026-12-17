@@ -16,10 +16,14 @@ const PAGES = [
 	{ id: 'analytics', label: 'Analytics', icon: 'chart', sub: 'Anonymous totals. Nobody can be identified from them.', build: analyticsPage },
 	{ id: 'map', label: 'Map configuration', icon: 'map', sub: 'Sizes and behavior of everything on the map.', build: mapPage },
 	{ id: 'behavior', label: 'Behavior & animations', icon: 'track', sub: 'How buses move between position updates.', build: behaviorPage },
+	{ id: 'lists', label: 'Screens & lists', icon: 'list', sub: 'What each screen shows and how much of it.', build: listsPage },
+	{ id: 'sync', label: 'Sync & accounts', icon: 'sync', sub: 'How favorites and settings travel between devices.', build: syncPage },
+	{ id: 'newcomers', label: 'New people', icon: 'user', sub: 'What the app looks like when someone opens it for the first time.', build: newcomersPage },
 	{ id: 'experiments', label: 'Experiments', icon: 'flask', sub: 'Decide which unfinished features people can use.', build: experimentsPage },
 	{ id: 'app', label: 'Application', icon: 'sliders', sub: 'Switches that apply to the whole app.', build: appPage },
 	{ id: 'announcements', label: 'Announcements', icon: 'horn', sub: 'Messages at the top of the map, in every language you want.', build: () => noticePage({ call, put, toast, refresh, root: () => root, stats: () => stats }) },
 	{ id: 'privacy', label: 'Privacy', icon: 'shield', sub: 'Who runs the site and how to reach them.', build: privacyPage },
+	{ id: 'all', label: 'All settings', icon: 'search', sub: 'Find any setting, or save and load all of them as a file.', build: allPage },
 	{ id: 'history', label: 'Version history', icon: 'history', sub: 'Every saved configuration, and a way back.', build: historyPage },
 	{ id: 'admins', label: 'Administrators', icon: 'people', sub: 'Only you can see and change this.', build: adminsPage, owner: true },
 ];
@@ -73,6 +77,7 @@ function changes(from, to) {
 
 function text(item, v) {
 	if (item.type === 'bool') return v ? 'On' : 'Off';
+	if (item.type === 'choice') return item.options.find(([x]) => x === v)?.[1] ?? String(v);
 	if (item.type === 'text') return v ? `“${v.length > 60 ? `${v.slice(0, 60)}…` : v}”` : 'empty';
 	return `${Math.round(v * 100) / 100}${item.unit ? ` ${item.unit}` : ''}`;
 }
@@ -648,6 +653,85 @@ function appPage() {
 	});
 }
 
+const tip = (...kids) => h('p', { class: 'tipbox' }, kids);
+
+function listsPage() {
+	const p = simple('lists');
+	p.el.prepend(tip('People see a change the next time they open the screen.'));
+	return p;
+}
+
+function syncPage() {
+	return simple('sync', () => ({ el: panel('What people choose themselves', h('div', { class: 'rows' },
+		h('div', { class: 'row' }, h('span', null, 'Each device can leave out favorites, history, appearance, city, notifications or other settings.')),
+		h('div', { class: 'row' }, h('span', null, 'Mirroring of open stops, the map and the planner can be switched off one by one.')),
+		h('div', { class: 'row' }, h('span', null, 'Whether mirroring starts switched on for new people'), h('button', { class: 'link', type: 'button', onclick: () => show('newcomers') }, 'New people')))) }));
+}
+
+function newcomersPage() {
+	const p = simple('newcomers');
+	p.el.prepend(tip('These apply once, when someone opens the app for the first time. People who already use it keep what they have.'));
+	return p;
+}
+
+function allPage() {
+	const groups = SCHEMA.map((g) => {
+		const list = g.items.map((i) => ({ ...control({ ...i }, () => draft, change), find: `${i.label} ${i.hint ?? ''} ${g.label}`.toLowerCase() }));
+		const title = PAGES.find((p) => p.id === g.page)?.label ?? '';
+		return { list, el: panel(`${title}: ${g.label}`, h('div', { class: 'items' }, list.map((x) => x.el))) };
+	});
+	const none = h('p', { class: 'muted', hidden: true }, 'Nothing matches.');
+	let only = false;
+	const find = h('input', { type: 'search', placeholder: 'Search settings', 'aria-label': 'Search settings', oninput: () => filter() });
+	const filter = () => {
+		const q = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+		let any = false;
+		for (const g of groups) {
+			let n = 0;
+			for (const x of g.list) {
+				const i = ITEMS.get(x.key);
+				x.el.hidden = !q.every((w) => x.find.includes(w)) || (only && (draft[x.key] ?? i.def) === i.def);
+				if (!x.el.hidden) n++;
+			}
+			g.el.hidden = !n;
+			any ||= n > 0;
+		}
+		none.hidden = any;
+	};
+	const save = () => {
+		const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify({ Spoje: 'config', Rev: saved.Rev, Values: values() }, null, 2)], { type: 'application/json' })), download: `spoje-config-${saved.Rev}.json` });
+		a.click();
+		setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+	};
+	const paint = () => {
+		groups.forEach((g) => g.list.forEach((x) => x.paint()));
+		filter();
+	};
+	const file = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onchange: async () => {
+		const f = file.files[0];
+		file.value = '';
+		if (!f) return;
+		let v = null;
+		try {
+			const x = JSON.parse(await f.text());
+			v = x?.Spoje === 'config' && x.Values && typeof x.Values === 'object' ? x.Values : null;
+		} catch {}
+		if (!v) return toast('That is not a Spoje configuration file.', true);
+		draft = { ...clean(v) };
+		touched();
+		paint();
+		const n = changes(saved.Values, draft).length;
+		toast(n ? 'Loaded. Nothing is live until you save.' : 'The file is the same as what is live.');
+	} });
+	return {
+		el: h('div', { class: 'stack narrow' },
+			h('div', { class: 'findbar' }, find, seg([['all', 'All'], ['changed', 'Changed only']], 'all', (v) => { only = v === 'changed'; filter(); }, 'Which settings')),
+			none, groups.map((g) => g.el),
+			panel('Backup', h('p', { class: 'muted' }, 'The file holds these settings only, no accounts or statistics.'), h('div', { class: 'findbar' }, h('button', { class: 'btn', type: 'button', onclick: save }, 'Save to a file'), h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, 'Load from a file'), file))),
+		paint,
+	};
+}
+
 function privacyPage() {
 	const missing = lazy(() => [!!draft.LegalName, !!draft.LegalContact], () => (draft.LegalName && draft.LegalContact ? [] : h('div', { class: 'alarm soft' }, icon('info'), h('div', null, h('b', null, 'The policy is not complete yet'), h('p', null, 'GDPR requires the name of whoever runs the site and a way to contact them.')))));
 	const out = simple('privacy', () => ({ el: h('p', null, h('a', { href: `${BASE}/privacy/?lang=en`, target: '_blank', rel: 'noopener' }, 'Open the privacy policy')), update: missing.update }));
@@ -666,7 +750,7 @@ function historyPage() {
 			v.Rev === saved.Rev ? null : h('button', { class: 'btn', type: 'button', onclick: () => commit(v.Values, { title: `Restore version ${v.Rev}?`, intro: 'This changes the following for everyone right away. The current version stays in the history.', ok: 'Restore', done: `Version ${v.Rev} is live again.` }) }, 'Restore')),
 		diffList(v.diff, 6))), 'Nothing saved yet. The site uses the defaults. Your first save appears here.'));
 	return {
-		el: h('div', { class: 'stack narrow' }, panel('Saved versions', list.el), panel('Back to defaults', h('p', { class: 'muted' }, 'Resets the map, motion, experiments, navigation and privacy contact for everyone.'), h('button', { class: 'btn bad', type: 'button', onclick: () => commit({}, { title: 'Reset everything to the defaults?', intro: 'This resets all of these for everyone right away. You can restore the current version from this page afterwards.', ok: 'Reset everything', danger: true, type: 'RESET', done: 'Everything is back to the defaults.' }) }, 'Restore all defaults'))),
+		el: h('div', { class: 'stack narrow' }, panel('Saved versions', list.el), panel('Back to defaults', h('p', { class: 'muted' }, 'Resets every setting in this panel for everyone, including the privacy contact. Announcements, administrators and what people saved themselves stay.'), h('button', { class: 'btn bad', type: 'button', onclick: () => commit({}, { title: 'Reset everything to the defaults?', intro: 'This resets all of these for everyone right away. You can restore the current version from this page afterwards.', ok: 'Reset everything', danger: true, type: 'RESET', done: 'Everything is back to the defaults.' }) }, 'Restore all defaults'))),
 		update: list.update,
 	};
 }

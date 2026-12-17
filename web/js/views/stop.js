@@ -193,7 +193,7 @@ export function mount(el, args, ctx) {
 		filter = normalize(filterInput.value);
 		draw();
 	});
-	const ttButton = h('button', { class: 'row', onclick: () => ctx.go(`timetable/${encodeURIComponent(ids.join(','))}`) }, icon('list'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('FullTimetable'))), icon('chev', 's'));
+	const ttButton = !cfg('StopTimetable') ? null : h('button', { class: 'row', onclick: () => ctx.go(`timetable/${encodeURIComponent(ids.join(','))}`) }, icon('list'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('FullTimetable'))), icon('chev', 's'));
 	const notes = h('div');
 	// The operator's timetable has ended or not started yet: say so instead of only "no departures".
 	const statusBox = h('div', null, statusNotes(providerIds.map((id) => provider(id)).filter(Boolean)));
@@ -246,7 +246,26 @@ export function mount(el, args, ctx) {
 	function pick(id) {
 		only = only === id ? '' : id;
 		draw();
+		tellView();
 	}
+
+	// Keeps the chosen direction and line in the address: it survives a reload and the other devices follow it.
+	function tellView() {
+		const hash = `#${stopHash(ids, only)}${line ? `${only ? '' : '/'}/${encodeURIComponent([line.Provider, line.Id, lineTrip].filter(Boolean).join('|'))}` : ''}`;
+		if (hash === location.hash) return;
+		history.replaceState(history.state, '', hash);
+		dispatchEvent(new CustomEvent('navigated', { detail: hash }));
+	}
+
+	const onView = (e) => {
+		const [p, id] = e.detail.Line.split('|');
+		const was = line;
+		only = e.detail.Only;
+		line = id ? { Provider: p, Id: id } : null;
+		draw();
+		if (last && (was?.Id !== line?.Id || was?.Provider !== line?.Provider)) loadLines(last.Items);
+	};
+	addEventListener('stop-view', onView);
 
 	function drawPlatforms() {
 		const sel = (p) => !only || only === p.Id;
@@ -270,7 +289,7 @@ export function mount(el, args, ctx) {
 		chipKey = key;
 		const left = chips.firstChild?.scrollLeft ?? 0;
 		patch(chips, ticker(h('div', { class: 'chips dirs tabsrow', style: modern ? null : { margin: '0 -16px 6px' } },
-			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => { only = ''; draw(); } }, t('AllDirections')),
+			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => only && pick(only) }, t('AllDirections')),
 			platforms.map((p) => h('button', { class: `chip dir ${only === p.Id ? 'on' : ''}`, onclick: () => pick(p.Id), title: p.Name },
 				p.Heading !== null ? arrowIcon(p.Heading) : null,
 				h('span', null, platformLabel(p)),
@@ -295,6 +314,7 @@ export function mount(el, args, ctx) {
 			line = null;
 			draw();
 			loadLines(last.Items);
+			tellView();
 		} }, t('ShowAllLines'))));
 	}
 
@@ -357,7 +377,7 @@ export function mount(el, args, ctx) {
 		let r;
 		offline = !navigator.onLine;
 		try {
-			r = offline ? null : await api('/api/departures', { signal, params: { stops: ids, limit: rail ? 40 : 60, mode, window: rail ? 6 * 3600 : 3 * 3600 } });
+			r = offline ? null : await api('/api/departures', { signal, params: { stops: ids, limit: rail ? Math.min(40, cfg('DepMax')) : cfg('DepMax'), mode, window: cfg(rail ? 'DepTrainHours' : 'DepHours') * 3600 } });
 			if (r?.$Stale) offline = true;
 		} catch (e) {
 			if (e.name === 'AbortError') throw e;
@@ -398,7 +418,7 @@ export function mount(el, args, ctx) {
 			first = false;
 			if (!platforms.some((p) => p.Pos)) setStops(r.Stops.map((x) => ({ Id: x.Id, Name: x.Name, Lat: x.Lat, Lon: x.Lon, Sel: true })));
 			const at = middle(r.Stops);
-			whenMap().then(() => frame(at[0], at[1], r.Stops.map((x) => [x.Lat, x.Lon]), 15.5, 17));
+			whenMap().then(() => frame(at[0], at[1], r.Stops.map((x) => [x.Lat, x.Lon]), cfg('StopViewMin'), Math.max(cfg('StopViewMin'), cfg('StopViewMax'))));
 		}
 		patch(notes, offline ? note(t('OfflineTimetable')) : later ? note(t('LaterDepartures')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
 		draw();
@@ -424,7 +444,7 @@ export function mount(el, args, ctx) {
 			const near = (v) => Math.abs(v.Lat - s.Lat) < 0.012 && Math.abs(v.Lon - s.Lon) < 0.018;
 			const next = coming.filter(near).sort((a, b) => order.get(`${a.Provider}|${a.Trip}`) - order.get(`${b.Provider}|${b.Trip}`)).slice(0, 2);
 			const at = middle(last.Stops);
-			if (next.length && !movedSince(opened)) whenMap().then(() => frame(at[0], at[1], [...last.Stops.map((x) => [x.Lat, x.Lon]), ...next.map((v) => [v.Lat, v.Lon])], 15, 17));
+			if (next.length && !movedSince(opened)) whenMap().then(() => frame(at[0], at[1], [...last.Stops.map((x) => [x.Lat, x.Lon]), ...next.map((v) => [v.Lat, v.Lon])], cfg('StopViewMin') - .5, Math.max(cfg('StopViewMin'), cfg('StopViewMax'))));
 		}
 		return r.Refresh ?? 15;
 	}, { interval: 15, min: 5 });
@@ -449,6 +469,7 @@ export function mount(el, args, ctx) {
 
 	return () => {
 		closeFavMenu();
+		removeEventListener('stop-view', onView);
 		stopped = true;
 		setLines([]);
 		task.Stop();

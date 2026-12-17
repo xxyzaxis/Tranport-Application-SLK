@@ -1,3 +1,4 @@
+import { cfg } from '../core/remote.js';
 import { leave } from './dialog.js';
 import { h, icon, patch, motionOk } from '../core/dom.js';
 import { modern, THEMES } from '../core/design.js';
@@ -83,7 +84,7 @@ export function ticker(row) {
 	function step(now) {
 		if (!row.isConnected) return seen || ++tries > 20 ? null : later(100);
 		seen = true;
-		if (document.hidden) return later(1000);
+		if (document.hidden || document.documentElement.classList.contains('idle')) return later(1000);
 		if (Math.abs(row.scrollLeft - pos) > 3) {
 			pos = row.scrollLeft;
 			wait(4000);
@@ -94,18 +95,20 @@ export function ticker(row) {
 		if (now < until) {
 			last = 0;
 			if (row.matches(':hover')) for (const c of row.children) c.style.translate = '';
-			return later(Math.min(300, until - now));
+			return later(Math.min(500, until - now));
 		}
 		pos += dir * 26 * (last ? Math.min(60, now - last) / 1000 : 0);
 		last = now;
 		if (dir > 0 ? pos >= max : pos <= 0) {
 			pos = Math.max(0, Math.min(max, pos));
+			// Once there and back, then it rests: a row that never stops would keep the processor busy.
+			wait(dir > 0 ? 1200 : 30000);
 			dir = -dir;
 		}
 		const whole = Math.floor(pos);
 		row.scrollLeft = whole;
 		for (const c of row.children) c.style.translate = `${whole - pos}px 0`;
-		requestAnimationFrame(step);
+		later(25);
 	}
 	later(0);
 	return row;
@@ -207,7 +210,7 @@ export function departureRow(d, onClick, { showStop = false, showOperator = fals
 	if (!pref('Dep.HighlightFav')) fav = null;
 	const showVia = pref('Dep.ShowVia');
 	const showPlatform = pref('Dep.ShowPlatform');
-	return h('button', { class: `row dep ${fav ? 'isfav' : ''}`.trim(), onclick: onClick, 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 },
+	return h('button', { class: `row dep ${fav ? 'isfav' : ''}`.trim(), onclick: onClick, 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + cfg('GraceScheduled') },
 		star,
 		badge(d.Line, 'big'),
 		h('div', { class: 'main' },
@@ -256,22 +259,22 @@ export function searchField({ placeholder, label, onInput, value = '' }) {
 }
 
 export function favCard(p, onClick) {
-	const deps = (p.Departures ?? []).slice(0, 2);
+	const deps = (p.Departures ?? []).slice(0, Math.max(1, cfg('FavDepartures') - 1));
 	return h('button', { class: 'fcard', onclick: onClick },
 		h('span', { class: 'fn' }, icon('star', 's'), h('span', null, p.Name)),
-		deps.length ? deps.map((d) => h('span', { class: 'fd', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 }, badge(d.Line), h('span', { class: 'h' }, d.Headsign), d.Status === 'cancelled' ? h('span', { class: 'm' }, '×') : countdownEl(d, 'm'))) : h('span', { class: 'fe' }, t('NoDepartures')),
+		deps.length ? deps.map((d) => h('span', { class: 'fd', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + cfg('GraceScheduled') }, badge(d.Line), h('span', { class: 'h' }, d.Headsign), d.Status === 'cancelled' ? h('span', { class: 'm' }, '×') : countdownEl(d, 'm'))) : h('span', { class: 'fe' }, t('NoDepartures')),
 	);
 }
 
 // A favorite stop with its next departures, one per line.
 export function favStop(p, onClick) {
-	const deps = (p.Departures ?? []).slice(0, 3);
+	const deps = (p.Departures ?? []).slice(0, cfg('FavDepartures'));
 	return h('button', { class: 'row favstop', onclick: onClick },
 		h('span', { class: 'ico' }, icon('star')),
 		h('div', { class: 'main' },
 			h('span', { class: 't1' }, p.Name),
 			p.Dir ? h('span', { class: 't2' }, p.Dir) : null,
-			deps.length ? deps.map((d) => h('span', { class: 'fdep', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 }, badge(d.Line), h('span', { class: 'fto' }, d.Headsign), d.Status === 'cancelled' ? h('span', { class: 'm cancel' }, t('Cancelled')) : countdownEl(d, 'm'))) : h('span', { class: 't2' }, t('NoDepartures')),
+			deps.length ? deps.map((d) => h('span', { class: 'fdep', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + cfg('GraceScheduled') }, badge(d.Line), h('span', { class: 'fto' }, d.Headsign), d.Status === 'cancelled' ? h('span', { class: 'm cancel' }, t('Cancelled')) : countdownEl(d, 'm'))) : h('span', { class: 't2' }, t('NoDepartures')),
 		),
 	);
 }
@@ -293,7 +296,7 @@ export function placeRow(p, onClick, { departures = true, query = '', fav = fals
 				p.Dist !== undefined && p.Dist !== null ? dist(p.Dist) : null,
 				departures && p.Departures?.length ? null : h('span', { class: 'lines' }, (p.Lines ?? []).slice(0, 8).map((l) => badge(l))),
 			),
-			departures && p.Departures?.length ? h('span', { class: 't2' }, p.Departures.slice(0, 3).map((d) => h('span', { style: { display: 'inline-flex', gap: '4px', alignItems: 'center', marginRight: '6px' }, 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + 30 }, badge(d.Line), d.Status === 'cancelled' ? h('span', { class: 'dl bad' }, '×') : countdownEl(d, resolve(d).Live ? 'dl ok' : '')))) : null,
+			departures && p.Departures?.length ? h('span', { class: 't2' }, p.Departures.slice(0, cfg('NearbyDepartures')).map((d) => h('span', { style: { display: 'inline-flex', gap: '4px', alignItems: 'center', marginRight: '6px' }, 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + cfg('GraceScheduled') }, badge(d.Line), d.Status === 'cancelled' ? h('span', { class: 'dl bad' }, '×') : countdownEl(d, resolve(d).Live ? 'dl ok' : '')))) : null,
 		),
 		icon('chev', 's'),
 	);
@@ -448,7 +451,7 @@ function downgrade(el) {
 	el.classList.remove('live', 'ok');
 	const row = el.closest('[data-gone]');
 	if (!row) return;
-	row.dataset.gone = row.dataset.goneSched ?? sched + 30;
+	row.dataset.gone = row.dataset.goneSched ?? sched + cfg('GraceScheduled');
 	row.querySelector('.livedot')?.remove();
 	row.querySelector('.dl')?.remove();
 	const tm = row.querySelector('.tm');

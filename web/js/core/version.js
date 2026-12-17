@@ -1,2 +1,2 @@
-export const APP_VERSION = '4.4.1';
+export const APP_VERSION = '4.5.0';
 export const RELEASE_REPO = 'xxyzaxis/Tranport-Application-SLK';

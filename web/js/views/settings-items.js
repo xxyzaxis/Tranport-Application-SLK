@@ -1,7 +1,7 @@
 import { cfg } from '../core/remote.js';
 import { THEMES } from '../core/design.js';
 import { store } from '../core/store.js';
-import { t, LANGUAGES } from '../core/i18n.js';
+import { t, known, LANGUAGES } from '../core/i18n.js';
 import { enabled } from '../core/catalog.js';
 import { pref, setPref } from '../core/prefs.js';
 import { MAP_STYLES } from '../ui/map.js';
@@ -34,6 +34,7 @@ export const ITEMS = [
 	{ Id: 'StartMode', Cat: 'general', Label: 'S_StartMode', Group: 'G_Start', Kind: 'seg', Path: 'StartMode', Options: opts(['screen', 'S_StartFixed'], ['last', 'S_StartLast']) },
 	{ Id: 'TimeFormat', Cat: 'general', Label: 'TimeFormat', Group: 'G_Time', Desc: 'S_TimeFormatDesc', Kind: 'seg', Path: 'TimeFormat', Options: opts(['relative', 'TimeRelative'], ['clock', 'TimeClock']), Quick: true },
 	{ Id: 'Clock', Cat: 'general', Label: 'ClockFormat', Group: 'G_Time', Kind: 'seg', Path: 'Clock', Options: opts(['24', 'Clock24'], ['12', 'Clock12']), Quick: true },
+	{ Id: 'SmartSearch', Cat: 'general', Label: 'SmartSearch', Group: 'Search', Kind: 'toggle', Path: 'SmartSearch', When: () => cfg('SmartSearch'), Quick: true },
 	{ Id: 'Install', Cat: 'general', Label: 'InstallApp', Desc: 'InstallAppSub', Kind: 'link', Href: '/install/', Icon: 'plus', When: () => !window.__TAURI_INTERNALS__ },
 
 	{ Id: 'Design', Cat: 'appearance', Label: 'S_Design', Desc: 'S_DesignDesc', Kind: 'seg', Get: () => pref('Design'), Set: (v) => { if (v === pref('Design')) return; setPref('Design', v); location.reload(); }, Options: opts(['modern', 'S_DesignNew'], ['legacy', 'S_DesignOld']) },
@@ -123,6 +124,9 @@ export const ITEMS = [
 	{ Id: 'Sources', Cat: 'advanced', Label: 'S_SourcesStatus', Kind: 'custom', Render: 'sources', Keys: 'DataSources' },
 	{ Id: 'DevInfo', Cat: 'advanced', Label: 'S_DevInfo', Kind: 'custom', Render: 'dev', Keys: 'S_Version S_ClockOffset' },
 ];
+
+// Every setting says in a few words what it does.
+for (const it of ITEMS) if (!it.Desc && known(`D_${it.Id}`)) it.Desc = `D_${it.Id}`;
 
 export function itemValue(it, s = store.Get('settings')) {
 	if (it.Get) return it.Get(s);

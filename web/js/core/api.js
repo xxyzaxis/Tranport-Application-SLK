@@ -87,6 +87,23 @@ function engine() {
 	return worker;
 }
 
+// The timetables take a lot of memory. After ten minutes out of sight they are let go and load again
+// from the device when the app is opened.
+let asleep = 0;
+document.addEventListener('visibilitychange', () => {
+	clearTimeout(asleep);
+	if (document.visibilityState === 'hidden') asleep = setTimeout(rest, 600000);
+});
+
+function rest() {
+	if (document.visibilityState !== 'hidden') return;
+	if (waiting.size) asleep = setTimeout(rest, 60000);
+	else {
+		reset();
+		memo.clear();
+	}
+}
+
 const startedAt = Date.now();
 let failures = 0;
 

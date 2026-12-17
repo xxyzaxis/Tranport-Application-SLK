@@ -6,7 +6,7 @@ const tasks = new Set();
 
 function factor() {
 	const r = store.Get('settings').Refresh;
-	return (r === 'saver' ? 2.5 : r === 'fast' ? .6 : 1) * cfg('PollScale');
+	return (r === 'saver' ? cfg('SaverScale') : r === 'fast' ? cfg('FastScale') : 1) * cfg('PollScale');
 }
 
 export class LiveTask {

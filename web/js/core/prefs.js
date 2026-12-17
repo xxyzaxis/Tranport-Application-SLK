@@ -9,12 +9,16 @@ export const DEFAULTS = {
 	UseLocation: true,
 	Vibrate: true,
 	Stats: true,
+	SmartSearch: true,
 	Map: { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, Start: 'auto', StopSize: 'normal', FavStars: true, Platforms: true, Routes: true, Follow: true, Predict: false },
 	Notify: { Enabled: false, Delays: true, Disruptions: true, Threshold: 5, Lead: 5, Sound: true, Quiet: false, QuietFrom: '22:00', QuietTo: '07:00', Priority: 'normal' },
 	Dep: { Sort: 'time', ShowPlatform: true, ShowVia: true, ShowDelay: true, ShowCancelled: true, HighlightFav: true },
 	Planner: { From: 'location', To: '', MaxTransfers: 4, MaxWalk: 1500, Pace: 'normal', Change: 60, Modes: [], Providers: [], Sort: 'time' },
 	Widget: { Style: 'standard', Theme: 'app', Opacity: 100, Time: 'both', MaxRows: 0, Refresh: 'auto', ShowInfo: true, ShowDelay: true },
 	History: { Keep: true, Days: 0 },
+	// This device only: which groups it syncs and what it takes part in when mirroring.
+	SyncUse: { Favorites: true, Recent: true, Look: true, Place: true, Notify: true, Other: true },
+	MirrorUse: { Screens: true, Camera: true, Planner: true },
 	Quick: ['Theme', 'TimeFormat', 'Refresh', 'ShowEstimated', 'Vibrate', 'Mirror'],
 };
 
@@ -22,7 +26,7 @@ onRemote(() => {
 	DEFAULTS.Map.Predict = cfg('DefPredict');
 });
 
-export const LOCAL_ONLY = ['Debug', 'LocationAsked', 'Design', 'Density', 'Motion', 'StartMode', 'UseLocation', 'Widget', 'Stats'];
+export const LOCAL_ONLY = ['Debug', 'LocationAsked', 'Design', 'Density', 'Motion', 'StartMode', 'UseLocation', 'Widget', 'Stats', 'SyncUse', 'MirrorUse'];
 
 export function pref(path, s = store.Get('settings')) {
 	const parts = path.split('.');

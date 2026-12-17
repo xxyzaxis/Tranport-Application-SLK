@@ -6,6 +6,7 @@ import { topBar, section } from '../ui/components.js';
 import * as acc from '../core/account.js';
 import { openExternal } from './update.js';
 import { qrInto, scanQr } from './sync.js';
+import { syncOptions } from './syncopts.js';
 
 export const policyUrl = () => {
 	const s = store.Get('settings');
@@ -210,6 +211,7 @@ export function mountAccount(el, ctx) {
 	let open = '';
 	let gone = false;
 	const body = h('div');
+	const options = syncOptions();
 	patch(el, topBar({ title: t('Sync'), back: ctx.back }), body);
 	const when = (ms) => new Date(ms).toLocaleDateString(lang(), { day: 'numeric', month: 'short', year: 'numeric' });
 	const set = (x) => {
@@ -258,6 +260,7 @@ export function mountAccount(el, ctx) {
 		patch(body,
 			h('div', { class: 'acc-me' }, icon('check'), h('div', null, h('b', null, me.Email), h('div', { class: 'muted' }, `${t('SyncOn')} · ${t(me.Verified ? 'A_Verified' : 'A_NotVerified')}`)),
 				me.Verified ? null : h('button', { class: 'btn alt sm', type: 'button', onclick: () => acc.sendVerify().then((r) => toast(t(r.Sent ? 'A_VerifySent' : 'A_VerifyNo')), (e) => toast(say(e))) }, t('A_Verify'))),
+			options.el,
 			row('two', 'shield', t('A_Two'), `${me.Totp ? '✓ ' : ''}${t('A_TwoSub')}`, () => (me.Totp ? proof(t('A_TurnOff'), async (p, c) => done(await acc.disableTotp(p, c))) : twoOn())),
 			row('pw', 'lock', t('A_ChangePw'), '', () => proof(t('A_ChangePw'), async (p, c, n) => done(await acc.changePassword(p, c, strong(n))), pass(t('A_NewPw'), true))),
 			row('rec', 'history', t('A_NewRecovery'), '', () => {
@@ -297,5 +300,6 @@ export function mountAccount(el, ctx) {
 	return () => {
 		gone = true;
 		off();
+		options.stop();
 	};
 }

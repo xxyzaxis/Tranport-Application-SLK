@@ -1,8 +1,7 @@
 import { nowMs, nowSec } from './clock.js';
+import { cfg } from './remote.js';
 
 export const LIVE_MAX_AGE = 150;
-const GRACE_LIVE = 60;
-const GRACE_SCHEDULED = 30;
 
 export function remainingSec(at) {
 	return Math.max(0, Math.ceil((at * 1000 - nowMs()) / 1000));
@@ -27,8 +26,9 @@ export function resolve(d, now = nowSec()) {
 
 export function goneAt(d) {
 	const r = resolve(d);
-	if (r.Live) return Math.max(r.At + GRACE_LIVE, d.Scheduled + GRACE_SCHEDULED);
-	return r.At + GRACE_SCHEDULED;
+	const late = cfg('GraceScheduled');
+	if (r.Live) return Math.max(r.At + cfg('GraceLive'), d.Scheduled + late);
+	return r.At + late;
 }
 
 export function expired(d, now = nowSec()) {

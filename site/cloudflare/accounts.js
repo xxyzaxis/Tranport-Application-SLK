@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { cors, json, same, limited, random, mac, hex } from './shared.js';
 import { compose } from './mails.js';
+import { accept, greet, count, relay, spread } from './rooms.js';
 
 const SITE = 'https://slovaktransit.xyz';
 const DAY = 86400000;
@@ -373,9 +374,11 @@ export class Account extends DurableObject {
 		if (!await this.store.get('account') || !await this.who(secret)) return [401, { Error: 'signed-out' }];
 		const now = await this.store.get('data');
 		if (method === 'GET') return now ? [200, now] : [404, { Error: 'not-found' }];
-		if (now && now.At > body.At) return [409, now];
-		const next = { At: Math.min(body.At, Date.now() + 60000), Data: body.Data };
+		const At = accept(now, body);
+		if (!At) return [409, now ?? { At: 0, Data: null }];
+		const next = { At, Data: body.Data };
 		await this.store.put('data', next);
+		spread(this.ctx.getWebSockets(), { T: 'state', ...next });
 		return [200, { At: next.At }];
 	}
 
@@ -384,24 +387,19 @@ export class Account extends DurableObject {
 		if (!s || !await this.store.get('account')) return new Response('signed out', { status: 401 });
 		const [client, server] = Object.values(new WebSocketPair());
 		this.ctx.acceptWebSocket(server);
-		server.serializeAttachment({ S: s.Id });
+		greet(this.ctx.getWebSockets(), server, { S: s.Id });
 		return new Response(null, { status: 101, webSocket: client, headers: { 'sec-websocket-protocol': 'spoje' } });
 	}
 
 	webSocketMessage(ws, msg) {
-		if (typeof msg !== 'string' || msg.length > 65536) return;
-		for (const other of this.ctx.getWebSockets()) {
-			if (other === ws) continue;
-			try {
-				other.send(msg);
-			} catch {}
-		}
+		relay(this.ctx.getWebSockets(), ws, msg);
 	}
 
 	webSocketClose(ws, code) {
 		try {
 			ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye');
 		} catch {}
+		count(this.ctx.getWebSockets(), ws);
 	}
 }
 
@@ -452,7 +450,7 @@ async function pairRoute(req, op, env) {
 	return state ? json(state) : json({ Error: 'pair-gone' }, 404);
 }
 
-export async function accountRoute(req, u, env, roleOf) {
+export async function accountRoute(req, u, env, roleOf, mayJoin) {
 	if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 	if (!env.AUTH_SECRET) return json({ Error: 'unavailable' }, 503);
 	const op = u.pathname.slice(9);
@@ -510,6 +508,7 @@ export async function accountRoute(req, u, env, roleOf) {
 		stub = await accountByEmail(env, b.Email);
 	}
 	if (['signup', 'login', 'reset'].includes(op) && !isPass(b.Pass)) return json({ Error: 'bad-body' }, 400);
+	if (op === 'signup' && !await mayJoin()) return json({ Error: 'closed' }, 403);
 	const [status, out] = await stub.run(op, b, secret);
 	if (op === 'me' && status === 200) out.Role = await roleOf(out.Uid);
 	return json(out, status);

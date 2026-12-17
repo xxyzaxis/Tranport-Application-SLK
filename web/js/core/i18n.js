@@ -2,6 +2,8 @@ import { store } from './store.js';
 import { SETTINGS_TEXT } from './i18n-settings.js';
 import { ACCOUNT_TEXT } from './i18n-account.js';
 import { HUB_TEXT } from './i18n-hub.js';
+import { SYNC_TEXT } from './i18n-sync.js';
+import { HELP_TEXT } from './i18n-help.js';
 
 const dict = {
 	sk: {
@@ -302,7 +304,7 @@ const dict = {
 	},
 };
 
-for (const text of [SETTINGS_TEXT, ACCOUNT_TEXT, HUB_TEXT]) for (const [l, add] of Object.entries(text)) Object.assign(dict[l] ??= {}, add);
+for (const text of [SETTINGS_TEXT, ACCOUNT_TEXT, HUB_TEXT, SYNC_TEXT, HELP_TEXT]) for (const [l, add] of Object.entries(text)) Object.assign(dict[l] ??= {}, add);
 
 export const LANGUAGES = [
 	['sk', 'Slovenčina', 'sk-SK'],
@@ -333,6 +335,8 @@ export function t(key, vars) {
 	if (vars) for (const [k, v] of Object.entries(vars)) s = s.replace(`{${k}}`, v);
 	return s;
 }
+
+export const known = (key) => key in dict.en;
 
 export function locale() {
 	return LANGUAGES.find((x) => x[0] === lang())?.[2] ?? 'en-GB';

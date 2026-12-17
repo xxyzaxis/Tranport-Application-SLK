@@ -2,7 +2,10 @@ import { h, icon, patch, toast } from '../core/dom.js';
 import { t } from '../core/i18n.js';
 import { topBar, section, note } from '../ui/components.js';
 import { mountAccount, mountLink, mountPair, accountForm } from './account.js';
-import { createSync, joinSync, stopSync, syncState, formatCode, syncLink, parseCode, setPassword } from '../core/sync.js';
+import { confirmDialog } from '../ui/dialog.js';
+import { syncOptions, toggle } from './syncopts.js';
+import { store } from '../core/store.js';
+import { createSync, joinSync, stopSync, deleteSync, syncState, formatCode, syncLink, parseCode, setPassword } from '../core/sync.js';
 
 let qrLib = null;
 
@@ -70,6 +73,8 @@ export function mount(el, args, ctx) {
 	let busy = false;
 	let stream = null;
 	let scanTimer = 0;
+	let options = null;
+	let keep = true;
 
 	const stopScan = () => {
 		clearInterval(scanTimer);
@@ -87,12 +92,12 @@ export function mount(el, args, ctx) {
 		if (busy) return;
 		busy = true;
 		try {
-			await joinSync(value, password);
+			await joinSync(value, password, keep);
 			toast(t('SyncOn'));
 			stopScan();
 			ctx.go('sync', { replace: true });
 		} catch (e) {
-			toast(e.message === 'not-found' ? t('SyncBad') : e.message === 'protected' ? t('SyncNeedsPw') : e.message === 'taken' ? t('SyncTaken') : t('SyncFail'));
+			toast(e.message === 'not-found' ? t('SyncBad') : e.message === 'protected' ? t('SyncNeedsPw') : e.message === 'taken' ? t('SyncTaken') : e.message === 'closed' ? t('E_closed') : t('SyncFail'));
 		} finally {
 			busy = false;
 			draw();
@@ -118,7 +123,12 @@ export function mount(el, args, ctx) {
 
 	function draw() {
 		const st = syncState();
+		if (!st?.Code) {
+			options?.stop();
+			options = null;
+		}
 		if (st?.Code) {
+			options ??= syncOptions();
 			const qr = h('div', { class: 'sync-qr', 'aria-label': 'QR' });
 			qrInto(qr, syncLink(st.Code, st.Key));
 			const wordy = st.Key && /^[a-z0-9]+(-[a-z0-9]+){2,}$/.test(st.Key);
@@ -138,7 +148,12 @@ export function mount(el, args, ctx) {
 					),
 				)),
 				st.Key ? note(t('SyncProtectedPw')) : null,
-				note(t('SyncOn'), t('SyncWarn'), 'warn'),
+				note(t('SyncCode'), t('SyncWarn'), 'warn'),
+				options.el,
+				h('button', { class: 'row', type: 'button', onclick: async () => {
+					if (!await confirmDialog({ title: t('SY_DeleteAsk'), text: t('SY_DeleteSub'), ok: t('SY_Delete'), cancel: t('Cancel'), danger: true })) return;
+					await deleteSync().then(draw, () => toast(t('SyncFail')));
+				} }, icon('trash'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('SY_Delete')), h('span', { class: 't2' }, t('SY_DeleteSub')))),
 			);
 			return;
 		}
@@ -162,6 +177,7 @@ export function mount(el, args, ctx) {
 			section(t('SyncUse'), h('div', { class: 'sync-box' },
 				input,
 				pass,
+				toggle('SY_Keep', 'SY_KeepSub', keep, (v) => { keep = v; }),
 				h('div', { class: 'sync-actions' },
 					h('button', { class: 'btn w', disabled: busy ? true : null, onclick: () => join(input.value, pass.value) }, t('Continue')),
 					'BarcodeDetector' in window && navigator.mediaDevices ? h('button', { class: 'btn', onclick: () => scan(camBox) }, t('SyncScan')) : null,
@@ -175,8 +191,8 @@ export function mount(el, args, ctx) {
 					try {
 						await createSync();
 						toast(t('SyncOn'));
-					} catch {
-						toast(t('SyncFail'));
+					} catch (e) {
+						toast(t(e.message === 'closed' ? 'E_closed' : 'SyncFail'));
 					}
 					busy = false;
 					draw();
@@ -188,5 +204,11 @@ export function mount(el, args, ctx) {
 	}
 
 	draw();
-	return stopScan;
+	// The code can disappear while this page is open: deleted on another device.
+	const off = store.On('sync', (v) => !v && options && draw());
+	return () => {
+		stopScan();
+		off();
+		options?.stop();
+	};
 }

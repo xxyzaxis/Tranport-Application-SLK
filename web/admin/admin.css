@@ -276,3 +276,8 @@ option{background:var(--card);color:var(--ink)}
 .tag.live{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good)}
 .tag.ended{background:var(--fill);color:var(--ink2)}
 .tag.warn{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+.findbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.findbar input[type=search]{flex:1 1 220px;min-height:42px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--page);color:inherit}
+.item select{max-width:260px}
+[hidden]{display:none!important}
+@media (max-width:560px){.item select{max-width:46vw}}

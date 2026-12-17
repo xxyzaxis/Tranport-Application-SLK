@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.5.0
+
+- Syncing: a favorite you remove stays removed on every device, also when one of them was asleep or offline. Changes made on two devices at once are combined instead of one replacing the other.
+- Mirroring: closing a stop closes it everywhere, and choosing or clearing a direction shows on every device.
+- New sync options: choose what each device syncs and what it mirrors, see when it last synced and how many devices are open, sync now, keep or replace your favorites when joining, and delete a code for all devices.
+- Smart search: type a question such as "how do I get to the hospital tomorrow at 8" and the app offers the trip, stop, line or setting. If AI is not available, the normal search works as before. It can be turned off in Settings.
+- Every setting has a short description.
+- Zoomed in, stops are simple grey squares with an arrow for the direction, and easier to tap. Main stations keep their red sign.
+- Pointing at a bus shows only what matters: the delay if there is one, and Estimated if the position is not live.
+- Uses much less power: about a third of the graphics and processor work with a stop open, and almost nothing when left alone. Battery saver also draws the map with fewer pixels.
+- Admin panel: 53 new settings for screens, lists, search, syncing, accounts and what new people start with, a search across all settings, and saving them to a file.
+
 ## v4.4.1
 
 - A favorite for one direction now shows only that direction everywhere: in the list, when opened from the list or the map, and in widgets. Before, it loaded the whole station.

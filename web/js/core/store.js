@@ -49,3 +49,12 @@ export const store = {
 		return () => listeners.get(key).delete(fn);
 	},
 };
+
+// Another tab of the same browser changed something: use it here too, so this tab cannot write the old value back.
+addEventListener('storage', (e) => {
+	const key = e.key?.startsWith('sp.') ? e.key.slice(3) : '';
+	if (!(key in mem)) return;
+	delete mem[key];
+	const value = read(key);
+	for (const fn of listeners.get(key) ?? []) fn(value);
+});

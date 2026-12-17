@@ -69,6 +69,15 @@ function connect() {
 	};
 }
 
+// The very first start asks for the configuration before anything is shown, but never waits long for it.
+export async function firstConfig() {
+	if (preview || !(native || inBrowser)) return;
+	try {
+		const c = await (await fetch(`${base()}/hub/config`, { signal: AbortSignal.timeout?.(2500) })).json();
+		applyRemote(c.Values);
+	} catch {}
+}
+
 export function startHub() {
 	if (preview || navigator.webdriver && !localStorage.getItem('sp.hubtest') || !(native || inBrowser)) return;
 	sessionStorage.removeItem('sp.visit');

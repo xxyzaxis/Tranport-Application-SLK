@@ -187,6 +187,9 @@ export function control(item, draft, onChange) {
 	if (item.type === 'bool') {
 		inputs.push(h('input', { type: 'checkbox', class: 'tg', id, role: 'switch', onchange: (e) => set(e.target.checked, e.target) }));
 		el = h('div', { class: 'item' }, text, undo, inputs[0]);
+	} else if (item.type === 'choice') {
+		inputs.push(h('select', { id, onchange: (e) => set(e.target.value, e.target) }, item.options.map(([v, label]) => h('option', { value: v }, label))));
+		el = h('div', { class: 'item' }, text, undo, inputs[0]);
 	} else if (item.type === 'text') {
 		inputs.push(h('input', { id, type: 'text', maxLength: item.max, oninput: (e) => set(e.target.value, e.target) }));
 		el = h('div', { class: 'item wide' }, text, undo, inputs[0]);

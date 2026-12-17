@@ -1,9 +1,19 @@
 import { store } from './store.js';
 import { inBrowser } from './api.js';
-import { SITE, receive, pull } from './sync.js';
+import { SITE, receive, pull, setStatus } from './sync.js';
+import { pref } from './prefs.js';
+import { cfg } from './remote.js';
 import { onCamera, setCamera } from '../ui/map.js';
 
-const SKIP = /^#(settings|sync|widget|debug|admin)?(\/|$)/;
+// Screens that stay on their own device. While one is open the others see "nothing is open".
+const PRIVATE = /^#(settings|sync|widget|debug|admin)(\/|$)/;
+// Screens about something a person picked. Closing one closes it everywhere.
+const PICKED = /^#(stop|trip|line|lines|timetable|disruptions)\//;
+// These are never replaced from another device: a half-filled form or an unsaved change would be lost.
+const BUSY = /^#(sync|widget|admin)(\/|$)/;
+const NOTHING = '#';
+const PING = 45000;
+const ANSWER = 6000;
 const device = crypto.getRandomValues(new Uint32Array(2)).join('-');
 localStorage.removeItem('sp.device');
 
@@ -11,9 +21,15 @@ let ws = null;
 let code = '';
 let retry = 0;
 let timer = 0;
-let remote = '';
 let navigate = null;
 let camTimer = 0;
+let heard = 0;
+let waiting = 0;
+// What the devices last agreed is open, and when.
+let shown = { H: '', At: 0 };
+// The screen that is really open here, and whether the change under way came from another device.
+let mine = '';
+let silent = false;
 
 function url(c) {
 	const base = inBrowser && location.protocol.startsWith('http') && !window.__TAURI_INTERNALS__ ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}` : SITE.replace(/^http/, 'ws');
@@ -22,36 +38,80 @@ function url(c) {
 	return `${base}/live/${encodeURIComponent(c)}${key ? `?key=${encodeURIComponent(key)}` : ''}`;
 }
 
-const mirroring = () => !!store.Get('settings').Mirror;
+const mirroring = (what) => !!store.Get('settings').Mirror && cfg('MirrorOn') && pref(`MirrorUse.${what}`);
 
 function close() {
 	clearTimeout(timer);
+	clearTimeout(waiting);
 	if (ws) {
 		ws.onclose = null;
 		ws.close();
 	}
 	ws = null;
 	code = '';
+	setStatus({ Devices: 0 });
 }
 
 function send(m) {
 	if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ...m, D: device, At: m.At ?? Date.now() }));
 }
 
+const parts = (h) => h.slice(1).split('/').map((x) => {
+	try {
+		return decodeURIComponent(x);
+	} catch {
+		return x;
+	}
+});
+
+function open(hash) {
+	silent = true;
+	try {
+		navigate?.(hash);
+	} finally {
+		silent = false;
+	}
+}
+
+// Shows here what another device opened, chose or closed.
+function follow(h, at) {
+	const now = location.hash;
+	if (BUSY.test(now)) return;
+	// Someone changing their settings is interrupted only by a stop or trip, not by another device changing tabs.
+	if (PRIVATE.test(now) && !PICKED.test(h)) return;
+	shown = { H: h, At: at };
+	if (h === NOTHING) {
+		if (PICKED.test(now)) open('');
+		return;
+	}
+	if (now === h) return;
+	const a = parts(h), b = parts(now);
+	if (a[0] === 'stop' && b[0] === 'stop' && a[1] === b[1]) {
+		// The same stop: only the chosen direction or line differs, so the screen stays.
+		history.replaceState(history.state, '', h);
+		mine = h;
+		dispatchEvent(new CustomEvent('stop-view', { detail: { Only: a[2] ?? '', Line: a[3] ?? '' } }));
+	} else open(h.slice(1));
+}
+
+const valid = (h) => typeof h === 'string' && h.length < 2000 && (h === NOTHING || (/^#[a-z]/.test(h) && !PRIVATE.test(h)));
+
 function handle(m) {
 	if (!m || m.D === device) return;
+	if (m.T === 'here') return setStatus({ Devices: Math.max(0, Number(m.N) || 0) });
 	if (m.T === 'state') return receive({ At: m.At, Data: m.Data });
-	if (!mirroring()) return;
-	if (m.T === 'go' && typeof m.H === 'string' && m.H.startsWith('#') && !SKIP.test(m.H) && location.hash !== m.H) {
-		remote = m.H;
-		navigate?.(m.H.slice(1));
-	} else if (m.T === 'cam' && m.C) {
+	if (m.T === 'newer') return pull();
+	if (m.T === 'go' && mirroring('Screens') && valid(m.H)) follow(m.H, Date.now());
+	// What the others had open while this device was asleep. Only something still open here is changed by it.
+	else if (m.T === 'now' && mirroring('Screens') && valid(m.H)) {
+		const at = Date.now() - (Number(m.Age) || 0);
+		if (at > shown.At && PICKED.test(location.hash)) follow(m.H, at);
+	} else if (m.T === 'cam' && m.C && mirroring('Camera')) {
 		setCamera(m.C);
-	} else if (m.T === 'plan' && m.P) {
+	} else if (m.T === 'plan' && m.P && mirroring('Planner')) {
 		dispatchEvent(new CustomEvent('mirror-plan', { detail: m.P }));
-		if (!location.hash.startsWith('#planner')) {
-			remote = '#planner';
-			navigate?.('planner');
+		if (!location.hash.startsWith('#planner') && !BUSY.test(location.hash)) {
+			open('planner');
 		}
 	}
 }
@@ -67,8 +127,15 @@ function connect() {
 	ws = sock;
 	sock.onopen = () => {
 		retry = 0;
+		heard = Date.now();
+		// Anything sent while the connection was down was missed.
+		pull();
 	};
 	sock.onmessage = (e) => {
+		heard = Date.now();
+		clearTimeout(waiting);
+		waiting = 0;
+		if (e.data === 'pong') return;
 		try {
 			handle(JSON.parse(e.data));
 		} catch {}
@@ -77,39 +144,55 @@ function connect() {
 		if (ws !== sock) return;
 		ws = null;
 		code = '';
+		setStatus({ Devices: 0 });
 		if (token && e.code === 4001) pull();
-		retry = Math.min(retry + 1, 3);
+		retry = Math.min(retry + 1, 6);
 		timer = setTimeout(connect, 1000 * 2 ** retry);
 	};
 }
 
-let lastSent = '';
+// A phone that slept can hold a connection that looks open but is dead. No answer to a ping means a new one.
+function check(quiet = 0) {
+	if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+	if (!ws) return connect();
+	if (ws.readyState !== WebSocket.OPEN || waiting || Date.now() - heard < quiet) return;
+	ws.send('ping');
+	waiting = setTimeout(() => {
+		waiting = 0;
+		close();
+		connect();
+	}, ANSWER);
+}
 
-function onHash() {
-	const h = location.hash;
-	if (h === remote) {
-		remote = '';
-		lastSent = h;
+function onView(hash) {
+	const h = PRIVATE.test(hash) ? NOTHING : hash;
+	const before = mine;
+	mine = hash;
+	if (silent) {
+		shown = { H: h, At: Date.now() };
 		return;
 	}
-	remote = '';
-	if (h === lastSent) return;
-	lastSent = h;
-	if (mirroring() && h && !SKIP.test(h)) send({ T: 'go', H: h });
+	if (h === shown.H) return;
+	// Going between a tab and Settings closes nothing on the other devices.
+	const tell = h === NOTHING ? PICKED.test(before) : PICKED.test(h) || !PRIVATE.test(before);
+	shown = { H: h, At: Date.now() };
+	if (tell && mirroring('Screens')) send({ T: 'go', H: h });
 }
 
 export function startMirror(go) {
 	navigate = go;
+	mine = location.hash;
+	shown = { H: mine.length > 1 ? mine : '', At: Date.now() };
 	connect();
-	addEventListener('navigated', onHash);
-	addEventListener('sync-pushed', (e) => send({ T: 'state', At: e.detail.At, Data: e.detail.Data }));
-	addEventListener('plan-changed', (e) => mirroring() && send({ T: 'plan', P: e.detail }));
+	addEventListener('navigated', (e) => onView(e.detail ?? location.hash));
+	addEventListener('plan-changed', (e) => mirroring('Planner') && send({ T: 'plan', P: e.detail }));
 	onCamera((c) => {
-		if (!mirroring()) return;
+		if (!mirroring('Camera')) return;
 		clearTimeout(camTimer);
 		camTimer = setTimeout(() => send({ T: 'cam', C: c }), 150);
 	});
 	store.On('sync', connect);
-	addEventListener('online', connect);
-	addEventListener('visibilitychange', () => document.visibilityState === 'visible' && connect());
+	addEventListener('online', () => check());
+	addEventListener('visibilitychange', () => check());
+	setInterval(() => check(PING), PING);
 }

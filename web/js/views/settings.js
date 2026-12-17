@@ -243,7 +243,7 @@ export function mount(el, args, ctx) {
 				);
 			case 'notify':
 				if (!pushAvailable()) return note(t('Notifications'), inBrowser && notificationsSupported() ? t('S_NotifyServerOnly') : t('NotifyUnsupported'));
-				return h('label', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Notifications'))), h('input', { type: 'checkbox', class: 'tg', checked: s.Notify.Enabled ? true : null, 'aria-label': t('Notifications'), onchange: async (e) => {
+				return h('label', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Notifications')), h('span', { class: 't2' }, t('D_Notify'))), h('input', { type: 'checkbox', class: 'tg', checked: s.Notify.Enabled ? true : null, 'aria-label': t('Notifications'), onchange: async (e) => {
 					const v = e.target.checked;
 					setPref('Notify.Enabled', v);
 					const ok = await sync(v).catch(() => false);
@@ -262,7 +262,7 @@ export function mount(el, args, ctx) {
 					if (!await confirmDialog({ title: t('S_ClearAsk'), text: t('S_ClearText'), ok: t('S_ClearOk'), cancel: t('Cancel'), danger: true })) return;
 					store.Set('recent', { Places: [], Plans: [] });
 					toast(t('S_Cleared'));
-				} }, icon('history'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('S_ClearRecent'))));
+				} }, icon('history'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('S_ClearRecent')), h('span', { class: 't2' }, t('D_ClearRecent'))));
 			case 'location':
 				return perm === 'granted'
 					? h('div', { class: 'sw-row' }, h('div', { class: 'main' }, h('span', { class: 't1' }, t('Location'))), icon('locate', 's'))

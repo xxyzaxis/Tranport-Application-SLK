@@ -1,10 +1,13 @@
 import { api } from './api.js';
 import { store } from './store.js';
+import { cfg } from './remote.js';
+import { favKey } from './merge.js';
+
+export { favKey };
 
 // A favorite stop is either the whole station or, with Dir, one direction. The engine answers for the
 // whole station whichever of its ids it is asked for, so one direction has to be picked out here.
 export const favOnly = (f) => (f.Dir ? f.Ids[0] : '');
-export const favKey = (f) => `${[...f.Ids].sort().join(',')}${f.Dir ? '|dir' : ''}`;
 
 const all = () => store.Get('favorites').Stops;
 
@@ -33,7 +36,7 @@ export function toggleFavoriteStop(place, category, station = place.Stops) {
 	return true;
 }
 
-export async function favoriteDepartures(f, { signal, limit = 3, window = 7200 } = {}) {
+export async function favoriteDepartures(f, { signal, limit = cfg('FavDepartures'), window = 7200 } = {}) {
 	const only = favOnly(f);
 	const r = await api('/api/departures', { signal, params: { stops: f.Ids, limit: only ? 60 : limit, window } });
 	return only ? { ...r, Items: r.Items.filter((d) => d.Stop?.Id === only).slice(0, limit) } : r;

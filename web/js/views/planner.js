@@ -11,6 +11,7 @@ import { resolve } from '../core/arrival.js';
 import { pref, keepHistory } from '../core/prefs.js';
 import { setRoute, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
 import { stopsFeed } from './shared.js';
+import { cfg } from '../core/remote.js';
 
 const state = { From: null, To: null, Time: null, Result: null, Open: -1 };
 let mounted = null;
@@ -321,7 +322,7 @@ export function mount(el, args, ctx) {
 		});
 		try {
 			if (!fromRemote) dispatchEvent(new CustomEvent('plan-changed', { detail: { From: state.From, To: state.To, Time: state.Time } }));
-			state.Result = await api('/api/plan', { signal: ctl.signal, params: { from: state.From.Spec, to: state.To.Spec, time: state.Time ?? undefined, providers, limit: 6, transfers: pref('Planner.MaxTransfers'), walk: pref('Planner.MaxWalk'), pace: { slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? undefined, change: pref('Planner.Change'), modes: pref('Planner.Modes') } });
+			state.Result = await api('/api/plan', { signal: ctl.signal, params: { from: state.From.Spec, to: state.To.Spec, time: state.Time ?? undefined, providers, limit: cfg('PlanCount'), transfers: pref('Planner.MaxTransfers'), walk: pref('Planner.MaxWalk'), pace: { slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? undefined, change: pref('Planner.Change'), modes: pref('Planner.Modes') } });
 		} catch (e) {
 			if (isAbort(e)) return;
 			state.Result = { Journeys: [], Error: 'failed' };
