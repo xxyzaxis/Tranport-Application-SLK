@@ -74,6 +74,7 @@ function engine() {
 	if (clockSec) worker.postMessage({ clock: clockSec });
 	worker.onmessage = (e) => {
 		if (e.data.log) return logDebug({ Kind: 'upstream', ...e.data.log });
+		if (e.data.pushed) return dispatchEvent(new CustomEvent('live-push'));
 		const w = waiting.get(e.data.id);
 		waiting.delete(e.data.id);
 		w?.resolve(e.data);

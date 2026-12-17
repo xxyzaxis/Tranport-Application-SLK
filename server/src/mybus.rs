@@ -745,6 +745,29 @@ pub fn vehicle_feed(rows: &[Vec<Value>], ts: u64) -> FeedMessage {
 	feed
 }
 
+#[cfg(target_arch = "wasm32")]
+pub async fn live(base: &str) -> Result<FeedMessage, String> {
+	let url = crate::gtfs::source::upstream(&format!("{}/AllVehicles", base.trim_end_matches('/')));
+	let started = now_ms();
+	let r = http_client().get(&url).timeout(Duration::from_secs(10)).send().await.map_err(|e| e.to_string())?;
+	crate::rt::note(&url, r.status().as_u16(), started, None);
+	if !r.status().is_success() {
+		return Err(format!("AllVehicles: HTTP {}", r.status().as_u16()));
+	}
+	let age = r.headers().get("age").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0).min(60);
+	let xml = r.text().await.map_err(|e| e.to_string())?;
+	all_vehicles(&xml, age)
+}
+
+/// The site's combined answer for every line, as old as `age` seconds.
+pub fn all_vehicles(xml: &str, age: u64) -> Result<FeedMessage, String> {
+	if !xml.contains("<VL") {
+		return Err("AllVehicles: unexpected answer".into());
+	}
+	Ok(vehicle_feed(&parse_vehicles(xml), (now_ms() / 1000).saturating_sub(age)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub async fn live(base: &str) -> Result<FeedMessage, String> {
 	let l = lines(base).await?;
 	let got: Vec<Result<String, String>> = stream::iter(l).map(|line| async move { get(base, &format!("CNR_GetVehicles?r={line}&d=&nb=&krs=")).await }).buffer_unordered(PARALLEL).collect().await;

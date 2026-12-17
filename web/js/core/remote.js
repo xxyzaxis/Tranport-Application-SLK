@@ -74,7 +74,7 @@ export const SCHEMA = [
 	{ id: 'sync', page: 'sync', label: 'Syncing', items: [
 		flag('SyncOpen', 'People can create new sync codes', true, 'Codes that already exist keep working.'),
 		num('SyncDelay', 'Wait before sending a change', 400, 100, 5000, 100, 'ms', 'Several quick changes are sent together.'),
-		num('SyncEvery', 'Check for missed changes every', 60, 15, 600, 15, 's', 'Changes arrive at once anyway. This is the safety net.'),
+		num('SyncEvery', 'Check for missed changes every', 300, 15, 900, 15, 's', 'Changes arrive at once anyway. This is the safety net. Without a live connection it is at most a minute.'),
 	] },
 	{ id: 'mirror', page: 'sync', label: 'Mirroring', items: [
 		flag('MirrorOn', 'Devices can mirror each other', true, 'Off stops it for everyone. Their own choice comes back when you turn it on again.'),

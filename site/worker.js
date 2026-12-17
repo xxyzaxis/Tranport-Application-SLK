@@ -1,21 +1,40 @@
 import init, { Engine } from './spoje_engine.js';
 import { RELEASE_REPO } from '/js/core/version.js';
+import { createFeed } from '/js/core/feed.js';
 
+const SITE = 'https://slovaktransit.xyz';
 const origin = self.location.origin;
 let debug = false;
+let running = null;
 const realFetch = self.fetch.bind(self);
 
+// Inside the Windows and Android app the page has its own address, so the connection goes to the site.
+const inApp = !/^https?:$/.test(self.location.protocol) || /\.localhost$/.test(self.location.hostname);
+const feed = createFeed({
+	url: `${(inApp ? SITE : origin).replace(/^http/, 'ws')}/up/ws`,
+	onBuses: (text, age) => {
+		if (!running?.push_vehicles) return false;
+		const seen = running.push_vehicles(text, age);
+		if (seen) self.postMessage({ pushed: true });
+		return seen;
+	},
+});
+
 self.fetch = async (input, opts) => {
-	if (!debug) return realFetch(input, opts);
-	const url = typeof input === 'string' ? input : input.url;
+	const url = typeof input === 'string' ? input : input.url ?? String(input);
+	const live = url.startsWith(`${origin}/up/`);
 	const started = performance.now();
+	let pushed = false;
 	try {
-		const res = await realFetch(input, opts);
-		const size = Number(res.headers.get('content-length')) || null;
-		self.postMessage({ log: { Url: url, Status: res.status, Ms: Math.round(performance.now() - started), Note: [size ? `${Math.round(size / 1024)} KB` : '', res.headers.get('cache-status')?.includes('hit') ? 'shared cache hit' : ''].filter(Boolean).join(' · ') } });
+		const normal = () => realFetch(input, opts);
+		const res = live ? await feed(url.slice(origin.length), normal, () => pushed = true) : await normal();
+		if (debug) {
+			const size = Number(res.headers.get('content-length')) || null;
+			self.postMessage({ log: { Url: url, Status: res.status, Ms: Math.round(performance.now() - started), Note: [size ? `${Math.round(size / 1024)} KB` : '', pushed ? 'live connection' : '', res.headers.get('cache-status')?.includes('hit') ? 'shared cache hit' : ''].filter(Boolean).join(' · ') } });
+		}
 		return res;
 	} catch (e) {
-		self.postMessage({ log: { Url: url, Status: 0, Ms: Math.round(performance.now() - started), Errors: [String(e?.message ?? e)] } });
+		if (debug) self.postMessage({ log: { Url: url, Status: 0, Ms: Math.round(performance.now() - started), Errors: [String(e?.message ?? e)] } });
 		throw e;
 	}
 };
@@ -30,6 +49,7 @@ function boot() {
 		engine.set_clock?.(clock);
 		setInterval(() => engine.sweep(), 60000);
 		booted = true;
+		running = engine;
 		return engine;
 	});
 	ready.catch(() => {

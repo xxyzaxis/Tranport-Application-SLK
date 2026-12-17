@@ -3,6 +3,9 @@ import { onClock } from './clock.js';
 import { cfg } from './remote.js';
 
 const tasks = new Set();
+const SOON = 15;
+const GRACE = 2500;
+let pushedAt = 0;
 
 function factor() {
 	const r = store.Get('settings').Refresh;
@@ -49,8 +52,10 @@ export class LiveTask {
 		if (this.Stopped) return;
 		clearTimeout(this.Timer);
 		const backoff = Math.min(8, 2 ** this.Failures);
-		const sec = Math.max(this.Min, this.Interval * factor() * (this.Failures ? backoff : 1));
-		this.Timer = setTimeout(() => this.Tick(), sec * 1000);
+		const ms = Math.max(this.Min, this.Interval * factor() * (this.Failures ? backoff : 1)) * 1000;
+		// While buses are pushed, the next push comes about now and brings newer ones than asking first.
+		const wait = this.Interval <= SOON && Date.now() - pushedAt < 12000 ? GRACE : 0;
+		this.Timer = setTimeout(() => this.Tick(), ms + wait);
 	}
 
 	Now() {
@@ -80,6 +85,13 @@ document.addEventListener('visibilitychange', () => {
 			t.Schedule();
 		}
 	}
+});
+
+// New positions are on the device: everything that shows them is drawn now, not at its next turn.
+addEventListener('live-push', () => {
+	pushedAt = Date.now();
+	if (document.visibilityState === 'hidden') return;
+	for (const t of tasks) if (t.Interval <= SOON && !t.Controller && t.Age() > Math.min(t.Interval * factor(), SOON) * 700) t.Tick();
 });
 
 onClock((reason) => {

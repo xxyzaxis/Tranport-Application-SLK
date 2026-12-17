@@ -13,6 +13,8 @@ let applying = false;
 let timer = 0;
 let poll = 0;
 let started = false;
+let linked = false;
+let relink = null;
 
 // Five random words and a number: about 10^14 combinations, so codes cannot be guessed.
 export function newCode() {
@@ -95,6 +97,13 @@ export const syncStatus = () => ({ ...state });
 export function setStatus(x) {
 	Object.assign(state, x);
 	dispatchEvent(new CustomEvent('sync-status', { detail: syncStatus() }));
+}
+
+// With a live connection to the other devices, asking for missed changes can be rare.
+export function setLinked(on) {
+	if (on === linked) return;
+	linked = on;
+	relink?.();
 }
 
 async function call(code, method, body, extra = {}) {
@@ -250,8 +259,9 @@ export function startSync() {
 		poll = setTimeout(() => {
 			if (document.visibilityState === 'visible') pull();
 			wait();
-		}, cfg('SyncEvery') * 1000);
+		}, (linked ? cfg('SyncEvery') : Math.min(60, cfg('SyncEvery'))) * 1000);
 	};
+	relink = wait;
 	wait();
 	addEventListener('visibilitychange', () => (document.visibilityState === 'visible' ? pull() : flush()));
 	addEventListener('pagehide', flush);

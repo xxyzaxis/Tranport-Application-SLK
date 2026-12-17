@@ -148,7 +148,8 @@ struct StopPred {
 	seq: Option<i32>,
 }
 
-const STOP_PRED_EVERY: i64 = 10;
+// In the browser the answers come through the site, which shares them, so every push of live data can bring new ones.
+const STOP_PRED_EVERY: i64 = if cfg!(target_arch = "wasm32") { 7 } else { 10 };
 const STOP_PRED_MAX_AGE: i64 = 90;
 
 pub struct Provider {
@@ -682,6 +683,17 @@ impl Provider {
 		match self.stop_pred(f, ti, date, st, p.scheduled) {
 			Some(sp) => Pred { scheduled: p.scheduled, predicted: Some(sp.time), delay: Some(sp.time - p.scheduled), status: "live", vehicle: p.vehicle, at: Some(sp.at) },
 			None => p,
+		}
+	}
+
+	/// Puts pushed positions of all MyBus vehicles in place. Returns whether someone is watching them.
+	pub fn push_vehicles(&self, xml: &str, age: u64) -> bool {
+		if self.mybus_base().is_none() {
+			return false;
+		}
+		match (&self.rt_tu, crate::mybus::all_vehicles(xml, age)) {
+			(Some(src), Ok(feed)) => src.accept(feed),
+			_ => false,
 		}
 	}
 

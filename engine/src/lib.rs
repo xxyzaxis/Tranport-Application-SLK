@@ -38,6 +38,10 @@ impl Engine {
 		transit::util::time::set_clock_offset(offset_sec.round() as i64);
 	}
 
+	pub fn push_vehicles(&self, xml: String, age: f64) -> bool {
+		self.registry.providers.iter().filter(|p| p.push_vehicles(&xml, age.max(0.0) as u64)).count() > 0
+	}
+
 	pub fn sweep(&self) {
 		self.registry.sweep();
 	}

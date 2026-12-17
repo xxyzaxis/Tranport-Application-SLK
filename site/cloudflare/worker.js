@@ -1,28 +1,12 @@
 import { cors, json, same, limited, random, mac } from './shared.js';
 import { cleanNotice, translate } from './notices.js';
 import { Room } from './rooms.js';
+import { Live } from './live.js';
+import { ALL, allBuses, pick, upstream } from './feeds.js';
 import { cleanAsk, understand } from './ask.js';
 import { Account, accountRoute, accountByEmail, identify, normEmail } from './accounts.js';
 
-export { Account, Room };
-
-const HOSTS = {
-	jbb: 'https://jbb.ghsq.de',
-	mybus: 'https://www.mybus.dpmz.sk',
-	zilina: 'https://opendata.zilina.sk',
-};
-
-// Allowed upstream paths, how long answers are shared, and the only query parameters each accepts
-// (anything else is dropped, so the proxy cannot be used to send arbitrary requests upstream).
-const RULES = [
-	[/^\/up\/jbb\/gtfs\/zsr\/(VehiclePositions|TripUpdates|Alerts)$/, 10, {}],
-	[/^\/up\/mybus\/Home\/CNR_GetVehicles$/, 8, { r: /^[\w-]{0,8}$/, d: /^[\w-]{0,8}$/, nb: /^[\w-]{0,8}$/, krs: /^[\w-]{0,8}$/ }],
-	[/^\/up\/mybus\/Home\/GetNextDepartues$/, 5, { busStopId: /^\d{1,6}$/ }],
-	[/^\/up\/mybus\/Home\/CNR_GetVehicleTimeTable$/, 5, { n: /^\d{1,6}$/ }],
-	[/^\/up\/mybus\/Home\/GetRouteList$/, 3600, { ttId: /^\d{1,6}$/ }],
-	[/^\/up\/mybus\/Home\/GetDispatcherMessages$/, 120, {}],
-	[/^\/up\/zilina\/api\/datasets\/v1\/public-transport\/stops\/list$/, 5, { stopId: /^\d{1,6}$/, extras: /^\{"departures":true\}$/ }],
-];
+export { Account, Live, Room };
 
 const REPO = 'xxyzaxis/Tranport-Application-SLK';
 const ASSET = /^(Spoje-Windows\.exe|Spoje-Android\.apk)$/;
@@ -41,48 +25,40 @@ async function download(req, file, env, ctx) {
 	return new Response(r.body, { headers });
 }
 
-async function up(req, u, ctx) {
-	const rule = RULES.find(([re]) => re.test(u.pathname));
-	if (!rule || req.method !== 'GET') return new Response('not allowed', { status: 404 });
-	const ttl = rule[1];
-	const params = new URLSearchParams();
-	for (const [name, re] of Object.entries(rule[2])) {
-		const v = u.searchParams.get(name);
-		if (v === null) continue;
-		if (!re.test(v)) return new Response('bad parameter', { status: 400 });
-		params.set(name, v);
+async function up(req, u, env, ctx) {
+	if (u.pathname === '/up/ws') {
+		if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
+		if (await limited(env, 'HUB_LIMIT', req, 'feed')) return new Response('slow down', { status: 429 });
+		return env.LIVE.get(env.LIVE.idFromName('main'), { locationHint: 'eeur' }).fetch(req);
 	}
-	const search = params.size ? `?${params}` : '';
-	const key = u.pathname + search;
+	const what = req.method === 'GET' ? pick(u) : null;
+	if (!what) return new Response('not allowed', { status: 404 });
 	const now = Date.now();
-	const hit = memory.get(key);
-	const aged = (at) => String(Math.max(0, Math.floor((now - at) / 1000)));
-	if (hit && now - hit.At < ttl * 1000) return new Response(hit.Body, { status: 200, headers: { 'content-type': hit.Type, 'cache-control': 'public, max-age=0, must-revalidate', 'x-cache': 'hit', age: aged(hit.At) } });
+	const answer = (x, state) => new Response(x.Body, { status: 200, headers: { 'content-type': x.Type, 'cache-control': 'public, max-age=0, must-revalidate', 'x-cache': state, age: String(Math.max(0, Math.floor((now - x.At) / 1000))) } });
+	const hit = memory.get(what.Key);
+	if (hit && now - hit.At < what.Ttl * 1000) return answer(hit, 'hit');
 	const cache = caches.default;
-	const cacheKey = new Request(`https://cache.spoje${key}`);
+	const cacheKey = new Request(`https://cache.spoje${what.Key}`);
 	const cached = await cache.match(cacheKey);
 	if (cached) {
-		const body = await cached.arrayBuffer();
-		const type = cached.headers.get('content-type') ?? 'application/octet-stream';
-		const at = Number(cached.headers.get('x-at')) || now;
-		memory.set(key, { At: at, Body: body, Type: type });
-		return new Response(body, { status: 200, headers: { 'content-type': type, 'cache-control': 'public, max-age=0, must-revalidate', 'x-cache': 'hit', age: aged(at) } });
+		const x = { At: Number(cached.headers.get('x-at')) || now, Body: await cached.arrayBuffer(), Type: cached.headers.get('content-type') ?? 'application/octet-stream' };
+		memory.set(what.Key, x);
+		return answer(x, 'hit');
 	}
-	const [, , host, ...rest] = u.pathname.split('/');
-	let r;
+	let got = null;
 	try {
-		r = await fetch(`${HOSTS[host]}/${rest.join('/')}${search}`, { headers: { 'x-requested-with': 'XMLHttpRequest', accept: req.headers.get('accept') ?? '*/*', 'user-agent': 'spoje-web (+https://slovaktransit.xyz)' }, signal: AbortSignal.timeout(15000) });
-	} catch {
-		return new Response('upstream unreachable', { status: 502, headers: { 'cache-control': 'no-store' } });
-	}
-	const body = await r.arrayBuffer();
-	const type = r.headers.get('content-type') ?? 'application/octet-stream';
-	if (r.ok) {
-		memory.set(key, { At: now, Body: body, Type: type });
-		if (memory.size > 500) memory.delete(memory.keys().next().value);
-		ctx.waitUntil(cache.put(cacheKey, new Response(body, { headers: { 'content-type': type, 'cache-control': `public, max-age=${ttl}`, 'x-at': String(now) } })));
-	}
-	return new Response(body, { status: r.status, headers: { 'content-type': type, 'cache-control': r.ok ? 'public, max-age=0, must-revalidate' : 'no-store', 'x-cache': 'miss', age: '0' } });
+		if (what.Key === ALL) {
+			const all = await allBuses();
+			if (all) got = { Ok: true, Type: 'text/xml; charset=utf-8', Body: new TextEncoder().encode(all.Text) };
+		} else got = await upstream(what.Key, req.headers.get('accept') ?? '*/*');
+	} catch {}
+	if (!got) return new Response('upstream unreachable', { status: 502, headers: { 'cache-control': 'no-store' } });
+	if (!got.Ok) return new Response(got.Body, { status: got.Status, headers: { 'content-type': got.Type, 'cache-control': 'no-store', 'x-cache': 'miss', age: '0' } });
+	const x = { At: now, Body: got.Body, Type: got.Type };
+	memory.set(what.Key, x);
+	if (memory.size > 500) memory.delete(memory.keys().next().value);
+	ctx.waitUntil(cache.put(cacheKey, new Response(got.Body, { headers: { 'content-type': got.Type, 'cache-control': `public, max-age=${what.Ttl}`, 'x-at': String(now) } })));
+	return answer(x, 'miss');
 }
 
 function normCode(raw) {
@@ -511,7 +487,7 @@ export default {
 		if (u.pathname.startsWith('/download/')) return download(req, u.pathname.slice(10), env, ctx);
 		if (u.pathname.startsWith('/hub/')) return hubRoute(req, u, env);
 		if (u.pathname === '/up/time') return new Response(JSON.stringify({ Now: Date.now() }), { headers: { ...cors, 'content-type': 'application/json' } });
-		if (u.pathname.startsWith('/up/')) return up(req, u, ctx);
+		if (u.pathname.startsWith('/up/')) return up(req, u, env, ctx);
 		return env.ASSETS.fetch(req);
 	},
 };

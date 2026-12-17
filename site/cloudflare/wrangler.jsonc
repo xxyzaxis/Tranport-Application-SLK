@@ -13,8 +13,8 @@
 		"run_worker_first": ["/up/*", "/download/*", "/sync/*", "/live/*", "/hub/*", "/account/*", "/ask"]
 	},
 	"kv_namespaces": [{ "binding": "SYNC", "id": "23e1a5213f7849a3908ca9420c84b4cb" }],
-	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "HUB", "class_name": "Hub" }, { "name": "ACCOUNTS", "class_name": "Account" }] },
-	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Hub"] }, { "tag": "v3", "new_sqlite_classes": ["Account"] }],
+	"durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "HUB", "class_name": "Hub" }, { "name": "ACCOUNTS", "class_name": "Account" }, { "name": "LIVE", "class_name": "Live" }] },
+	"migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Hub"] }, { "tag": "v3", "new_sqlite_classes": ["Account"] }, { "tag": "v4", "new_sqlite_classes": ["Live"] }],
 	"send_email": [{ "name": "EMAIL" }],
 	"ai": { "binding": "AI" },
 	"ratelimits": [

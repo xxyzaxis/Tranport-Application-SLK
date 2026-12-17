@@ -74,6 +74,17 @@ impl RealtimeSource {
 		out.filter(|_| now_ms().saturating_sub(self.fetched_at()) <= self.max_age_ms())
 	}
 
+	/// Live data that was pushed here instead of asked for. Returns whether anyone looked at this source lately.
+	pub fn accept(&self, feed: FeedMessage) -> bool {
+		let mut s = self.state.lock().unwrap();
+		if s.data.as_ref().map(|d| d.timestamp <= feed.timestamp).unwrap_or(true) {
+			s.data = Some(Arc::new(feed));
+			s.fetched_at = now_ms().max(s.fetched_at + 1);
+			s.last_error = None;
+		}
+		now_ms().saturating_sub(s.last_demand) < 45_000
+	}
+
 	pub fn max_age_ms(&self) -> u64 {
 		(self.refresh_sec * 6).max(60) * 1000
 	}
@@ -147,6 +158,10 @@ impl RealtimeSource {
 		let mut s = self.state.lock().unwrap();
 		match result {
 			Ok(feed) => {
+				let pushed = self.url.starts_with(crate::mybus::PREFIX) && s.fetched_at >= started && s.data.as_ref().map(|d| d.timestamp > feed.timestamp).unwrap_or(false);
+				if pushed {
+					return s.data.clone();
+				}
 				s.data = Some(Arc::new(feed));
 				s.fetched_at = now_ms();
 				s.last_error = None;
@@ -179,6 +194,18 @@ impl RealtimeSource {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn pushed_data_never_goes_back() {
+		let src = RealtimeSource::new("mybus:x".into(), 8, HashMap::new());
+		let feed = |timestamp| FeedMessage { timestamp, ..Default::default() };
+		assert!(!src.accept(feed(100)), "nobody asked for it yet");
+		src.accept(feed(90));
+		assert_eq!(src.state.lock().unwrap().data.as_ref().unwrap().timestamp, 100);
+		src.age_ms();
+		assert!(src.accept(feed(108)));
+		assert_eq!(src.state.lock().unwrap().data.as_ref().unwrap().timestamp, 108);
+	}
 
 	#[tokio::test]
 	async fn old_feed_is_not_served_after_a_failed_refresh() {

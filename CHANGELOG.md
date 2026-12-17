@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.11.0
+
+- Live buses are pushed to the app the moment new positions are known, and the screen redraws right then. They still come every 8 seconds.
+- Much less traffic: the site reads the live data once and shares it with everyone over one connection, instead of every device asking for each bus line. An open map went from about 150 requests a minute to almost none.
+- If that connection is blocked or breaks, the app asks the normal way by itself, with one request for all buses.
+- A bus no longer disappears for a moment when MyBus fails to answer for its line once.
+- Sync checks for missed changes less often while its live connection works. Changes still arrive at once.
+
 ## v4.10.0
 
 - Your trip plan syncs. Plan on one device and every other one with your account or sync code gets that exact plan: places, time, how to go and the trip you opened, also if it was asleep or offline. With mirroring on it opens by itself, otherwise a small bar offers it.

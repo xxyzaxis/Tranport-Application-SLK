@@ -1,6 +1,6 @@
 import { store } from './store.js';
 import { inBrowser } from './api.js';
-import { SITE, receive, pull, setStatus } from './sync.js';
+import { SITE, receive, pull, setLinked, setStatus } from './sync.js';
 import { pref } from './prefs.js';
 import { cfg } from './remote.js';
 import { onCamera, setCamera } from '../ui/map.js';
@@ -50,6 +50,7 @@ function close() {
 	}
 	ws = null;
 	code = '';
+	setLinked(false);
 	setStatus({ Devices: 0 });
 }
 
@@ -130,6 +131,7 @@ function connect() {
 	sock.onopen = () => {
 		retry = 0;
 		heard = Date.now();
+		setLinked(true);
 		// Anything sent while the connection was down was missed.
 		pull();
 	};
@@ -146,6 +148,7 @@ function connect() {
 		if (ws !== sock) return;
 		ws = null;
 		code = '';
+		setLinked(false);
 		setStatus({ Devices: 0 });
 		if (token && e.code === 4001) pull();
 		retry = Math.min(retry + 1, 6);
