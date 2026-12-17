@@ -13,6 +13,7 @@ import { placeRow, section, skeleton, empty, note, staleNote, topBar, badge, tic
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { homeParts } from '../core/layout.js';
 import { pref } from '../core/prefs.js';
+import { currentPlan } from '../core/plans.js';
 import { allWays, setWays } from '../core/ways.js';
 import { favOnly, favoriteDepartures } from '../core/favorites.js';
 import { smartBox } from './smart.js';
@@ -55,6 +56,8 @@ export function mount(el, args, ctx) {
 	const smart = smartBox({ go: ctx.go, openPlace: (p) => openPlace(p) });
 	// One tap to a plan with everything that serves this city.
 	const ways = category === 'city' && cfg('TabPlanner') ? allWays() : [];
+	const plan = category === 'city' && cfg('TabPlanner') ? currentPlan() : null;
+	const myPlan = plan ? h('button', { class: 'row planrow', type: 'button', onclick: () => ctx.go('planner') }, h('span', { class: 'ico' }, icon('flag')), h('div', { class: 'main' }, h('span', { class: 't1' }, `${plan.From.Label} → ${plan.To.Label}`), h('span', { class: 't2' }, [t('PN_Mine'), plan.Trip ? `${hm(plan.Trip.Departure)} – ${hm(plan.Trip.Arrival)}` : ''].filter(Boolean).join(' · '))), icon('chev', 's')) : null;
 	const planBtn = ways.length ? h('button', { class: 'row planrow', type: 'button', onclick: () => {
 		setWays(ways);
 		sessionStorage.setItem('sp.newplan', '1');
@@ -90,7 +93,7 @@ export function mount(el, args, ctx) {
 	const parts = homeParts().filter((x) => x.On).map((x) => x.Id);
 	const shown = (id) => parts.includes(id);
 	const part = {
-		plan: planBtn,
+		plan: [myPlan, planBtn],
 		news: live.disruptions,
 		favorites: live.favs,
 		tickets: ticketButtons(usable(category)),

@@ -11,6 +11,7 @@ const PRIVATE = /^#(settings|sync|widget|debug|admin)(\/|$)/;
 const PICKED = /^#(stop|trip|line|lines|timetable|disruptions)\//;
 // These are never replaced from another device: a half-filled form or an unsaved change would be lost.
 const BUSY = /^#(sync|widget|admin)(\/|$)/;
+export const busy = () => BUSY.test(location.hash);
 const NOTHING = '#';
 const PING = 45000;
 const ANSWER = 6000;
@@ -38,7 +39,7 @@ function url(c) {
 	return `${base}/live/${encodeURIComponent(c)}${key ? `?key=${encodeURIComponent(key)}` : ''}`;
 }
 
-const mirroring = (what) => !!store.Get('settings').Mirror && cfg('MirrorOn') && pref(`MirrorUse.${what}`);
+export const mirroring = (what) => !!store.Get('settings').Mirror && cfg('MirrorOn') && pref(`MirrorUse.${what}`);
 
 function close() {
 	clearTimeout(timer);
@@ -108,6 +109,7 @@ function handle(m) {
 		if (at > shown.At && PICKED.test(location.hash)) follow(m.H, at);
 	} else if (m.T === 'cam' && m.C && mirroring('Camera')) {
 		setCamera(m.C);
+	// Versions before 4.10 send plans this way. Now they are part of the shared copy, see plans.js.
 	} else if (m.T === 'plan' && m.P && mirroring('Planner')) {
 		dispatchEvent(new CustomEvent('mirror-plan', { detail: m.P }));
 		if (!location.hash.startsWith('#planner') && !BUSY.test(location.hash)) {
@@ -185,7 +187,6 @@ export function startMirror(go) {
 	shown = { H: mine.length > 1 ? mine : '', At: Date.now() };
 	connect();
 	addEventListener('navigated', (e) => onView(e.detail ?? location.hash));
-	addEventListener('plan-changed', (e) => mirroring('Planner') && send({ T: 'plan', P: e.detail }));
 	onCamera((c) => {
 		if (!mirroring('Camera')) return;
 		clearTimeout(camTimer);

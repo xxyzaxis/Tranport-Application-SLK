@@ -18,7 +18,7 @@ export const DEFAULTS = {
 	History: { Keep: true, Days: 0 },
 	Layout: { Home: [], HomeOff: [], Tabs: [], TabsOff: [], FavSort: 'own' },
 	// This device only: which groups it syncs and what it takes part in when mirroring.
-	SyncUse: { Favorites: true, Recent: true, Look: true, Place: true, Notify: true, Other: true },
+	SyncUse: { Favorites: true, Recent: true, Plan: true, Look: true, Place: true, Notify: true, Other: true },
 	MirrorUse: { Screens: true, Camera: true, Planner: true },
 	Quick: ['Theme', 'TimeFormat', 'Refresh', 'ShowEstimated', 'Vibrate', 'Mirror'],
 };

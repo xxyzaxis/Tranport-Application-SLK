@@ -27,7 +27,7 @@ const LISTS = {
 const CAP = { Places: 8, Plans: 6 };
 
 // What can be switched off for one device. Everything in settings that has no group of its own is 'Other'.
-export const GROUPS = ['Favorites', 'Recent', 'Look', 'Place', 'Notify', 'Other'];
+export const GROUPS = ['Favorites', 'Recent', 'Plan', 'Look', 'Place', 'Notify', 'Other'];
 const LOOK = new Set(['Theme', 'Accent', 'TextSize', 'Map']);
 const PLACE = new Set(['City', 'Providers', 'Scope']);
 const NOTIFY = new Set(['Notify', 'Vibrate']);
@@ -79,6 +79,35 @@ export function mergeList(base, local, remote, id) {
 	return [...fresh, ...kept];
 }
 
+// The shared trip plan, see plans.js. A plan is over some time after its trip.
+export const active = (p, now) => !!p?.Id && !!p.From && !!p.To && p.End > now;
+
+const samePlan = (a, b) => a.From.Spec === b.From.Spec && a.To.Spec === b.To.Spec && Math.abs((a.Time ?? a.Rev / 1000) - (b.Time ?? b.Rev / 1000)) < 300;
+
+export function mergePlan(base, local, remote, now = Date.now() / 1000) {
+	const tidy = (v) => {
+		const [Now, Or] = [v?.Now, v?.Or].map((p) => (active(p, now) ? p : null));
+		return Now ? { Now, Or } : { Now: Or, Or: null };
+	};
+	const l = tidy(local), r = tidy(remote), b = tidy(base);
+	// A version of the app that knows no plans leaves them out. That removes nothing.
+	if (!remote || equal(l, r)) return l;
+	if (base && equal(l, b)) return r;
+	if (base && equal(r, b)) return l;
+	// Removed on one side: that counts, unless the other side made a new plan in the meantime.
+	if (!l.Now) return b.Now && r.Now?.Id === b.Now.Id ? l : r;
+	if (!r.Now) return b.Now && l.Now.Id === b.Now.Id ? r : l;
+	if (l.Now.Id === r.Now.Id) return l.Now.Rev > r.Now.Rev ? l : r;
+	// One replaced the other knowing it, or the question was already answered.
+	if (l.Now.Beat?.includes(r.Now.Id)) return l;
+	if (r.Now.Beat?.includes(l.Now.Id)) return r;
+	if (r.Or?.Id === l.Now.Id) return r;
+	if (l.Or?.Id === r.Now.Id) return l;
+	if (samePlan(l.Now, r.Now) || (l.Now.By?.D && l.Now.By.D === r.Now.By?.D)) return l.Now.Rev > r.Now.Rev ? { Now: l.Now, Or: null } : { Now: r.Now, Or: null };
+	// Two plans made apart from each other: the person decides.
+	return { Now: r.Now, Or: l.Now };
+}
+
 function mergeSettings(base, local, remote, on, skip) {
 	const b = flat(base, skip), l = flat(local, skip), r = flat(remote, skip);
 	const out = new Map();
@@ -115,6 +144,12 @@ export function merge({ base, local, remote, use = {}, was = use, skip = [] }) {
 			out[part][name] = list;
 		}
 	}
+	if (!on('Plan')) {
+		if (remote?.plan) out.plan = remote.plan;
+	} else {
+		const plan = mergePlan(on.known('Plan') ? base.plan ?? {} : null, local.plan, remote?.plan);
+		if (plan.Now || remote?.plan) out.plan = plan;
+	}
 	return out;
 }
 
@@ -128,5 +163,6 @@ export function project(doc, local, use = {}, skip = []) {
 	out.settings = settings;
 	if (on('Favorites') && doc.favorites) out.favorites = { ...local.favorites, ...doc.favorites };
 	if (on('Recent') && doc.recent) out.recent = { ...local.recent, ...doc.recent };
+	if (on('Plan') && doc.plan) out.plan = doc.plan;
 	return out;
 }

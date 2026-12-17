@@ -9,6 +9,7 @@ import { LiveTask } from '../core/live.js';
 import { legPath } from '../core/path.js';
 import { stopPlaces, walkMeters, walkRoute } from '../core/streets.js';
 import { statusNotes } from './home.js';
+import { currentPlan, dropPlan, newPlan, pickTrip, rivals } from '../core/plans.js';
 import { lastPosition, requestPosition } from '../core/location.js';
 import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../core/format.js';
 import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor, countdownEl } from '../ui/components.js';
@@ -18,16 +19,26 @@ import { setRoute, setVehicles, fit, whenMap, on, popup, closePopup, setPin, set
 import { majorFeed, stopsFeed, vehicleItem } from './shared.js';
 import { cfg } from '../core/remote.js';
 
-export const state = { From: null, To: null, Time: null, Result: null, Open: -1 };
+// Plan: the shared plan shown here. Want: the trip of it that was opened, on this or another device.
+export const state = { From: null, To: null, Time: null, Result: null, Open: -1, Plan: '', Rev: 0, Want: null, Ways: null, Own: false };
 let mounted = null;
 addEventListener('mirror-plan', (e) => {
 	const p = e.detail ?? {};
 	state.From = p.From ?? null;
 	state.To = p.To ?? null;
 	state.Time = p.Time ?? null;
-	state.Result = null;
+	Object.assign(state, { Result: null, Plan: '', Rev: 0, Want: null, Ways: null, Own: !!p.Own });
 	mounted?.();
 });
+
+// Takes over the plan the devices share. Returns false when it is already the one shown.
+function loadPlan(p) {
+	if (!p || (p.Id === state.Plan && p.Rev <= state.Rev)) return false;
+	const same = p.Id === state.Plan;
+	Object.assign(state, { From: p.From, To: p.To, Time: p.Time ?? null, Plan: p.Id, Rev: p.Rev, Ways: p.Ways ?? null, Want: p.Pick && p.Trip ? { Key: p.Pick, Trip: p.Trip, At: p.Rev / 1000 } : null, Own: false });
+	if (!same) state.Result = null;
+	return true;
+}
 
 function placeLabel(p) {
 	return p?.Label ?? '';
@@ -146,9 +157,12 @@ function sortJourneys(list) {
 export function mount(el, args, ctx) {
 	const fresh = sessionStorage.getItem('sp.newplan');
 	sessionStorage.removeItem('sp.newplan');
-	if (fresh) Object.assign(state, { From: null, To: null, Time: null, Result: null });
+	if (fresh) Object.assign(state, { From: null, To: null, Time: null, Result: null, Plan: '', Rev: 0, Want: null, Ways: null });
+	else if (!state.Own) loadPlan(currentPlan());
 	defaultPlaces();
-	let providers = chosenWays();
+	// A shared plan brings its own choice of how to go.
+	const waysOf = () => state.Ways?.filter((id) => provider(id)) ?? [];
+	let providers = waysOf().length ? waysOf() : chosenWays();
 	const fromIn = h('input', { placeholder: t('From'), 'aria-label': t('From'), autocomplete: 'off', value: placeLabel(state.From) });
 	const toIn = h('input', { placeholder: t('To'), 'aria-label': t('To'), autocomplete: 'off', value: placeLabel(state.To) });
 	const sug = h('ul', { class: 'sug' });
@@ -177,7 +191,11 @@ export function mount(el, args, ctx) {
 	const dayDd = dropdown({ label: t('Leave'), value: String(dayOffset), options: dayOptions, onChange: (v) => { dayOffset = +v; apply(); } });
 	const timeDd = dropdown({ label: t('Leave'), value: hhmm, options: timeOptions, onChange: (v) => { hhmm = v; apply(); } });
 	const timeIn = h('div', { style: { display: 'flex', gap: '6px', flex: 1, justifyContent: 'flex-end' } }, dayDd, timeDd);
-	const nowChip = h('button', { class: `chip ${state.Time ? '' : 'on'}`, onclick: () => { state.Time = null; nowChip.classList.add('on'); run(); } }, icon('clock', 's'), t('LeaveNow'));
+	const nowChip = h('button', { class: `chip ${state.Time ? '' : 'on'}`, onclick: () => {
+		// The day and time menus start again at now as well.
+		Object.assign(state, { Time: null, Result: null, Own: true });
+		ctx.Refresh();
+	} }, icon('clock', 's'), t('LeaveNow'));
 	const swap = h('button', { class: 'ib sw', 'aria-label': 'Swap', onclick: () => {
 		[state.From, state.To] = [state.To, state.From];
 		fromIn.value = placeLabel(state.From);
@@ -190,6 +208,7 @@ export function mount(el, args, ctx) {
 	let wayTimer = 0;
 	const wayDd = ways.length > 1 ? dropdown({ label: t('WaysTitle'), value: providers, multi: wayText, options: [['', t('Way_all'), 'route'], ...ways.map((id) => [id, provider(id).Short, WAY_ICON[provider(id).Category] ?? 'bus', t(`Way_${provider(id).Category}`)])], onChange: (v) => {
 		providers = v;
+		state.Ways = null;
 		setWays(v);
 		clearTimeout(wayTimer);
 		wayTimer = setTimeout(() => {
@@ -207,7 +226,12 @@ export function mount(el, args, ctx) {
 	const sign = (to) => (modern ? h('span', { class: `sym ${to ? 'to' : ''}`.trim() }, icon(to ? 'flag' : 'pin')) : h('span', { class: `mk ${to ? 'to' : ''}`.trim() }));
 	const box = h('div', { class: 'pl' }, sign(false), fromIn, swap, h('span', { class: 'dv' }), sign(true), toIn);
 	const results = h('div', { class: 'multi' });
-	patch(el, topBar({ title: t('Planner') }), box, h('div', { class: 'pltime', style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), h('div', { class: 'plways' }, wayDd ? h('span', { class: 'lab' }, t('WaysTitle')) : null, wayDd, directChip), sug, results);
+	const clear = iconButton('close', t('PN_Clear'), () => {
+		dropPlan();
+		reset();
+	});
+	const twoBar = h('div');
+	patch(el, topBar({ title: t('Planner'), actions: [clear] }), twoBar, box, h('div', { class: 'pltime', style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), h('div', { class: 'plways' }, wayDd ? h('span', { class: 'lab' }, t('WaysTitle')) : null, wayDd, directChip), sug, results);
 
 	let active = null, ctl = null, timer = 0, pickMode = null;
 
@@ -410,6 +434,7 @@ export function mount(el, args, ctx) {
 	}
 
 	function draw() {
+		drawHead();
 		const r = state.Result;
 		if (!state.From || !state.To) {
 			const favs = store.Get('favorites').Journeys;
@@ -457,6 +482,10 @@ export function mount(el, args, ctx) {
 				const wrap = h('div');
 				const row = h('button', { class: `jr ${i === Math.max(0, state.Open) ? 'shown' : ''}`.trim(), 'aria-expanded': state.Open === i ? 'true' : 'false', onclick: () => {
 					state.Open = state.Open === i ? -1 : i;
+					state.Want = state.Open < 0 ? null : { Key: tripKey(j), Trip: j };
+					if (state.Plan) {
+						save(() => pickTrip(state.Plan, state.Want?.Key ?? '', j));
+					}
 					draw();
 					buses.Now();
 					showOnMap();
@@ -477,20 +506,85 @@ export function mount(el, args, ctx) {
 		);
 	}
 
+	function reset() {
+		ctl?.abort();
+		mapTurn++;
+		Object.assign(state, { From: null, To: null, Time: null, Result: null, Open: -1, Plan: '', Rev: 0, Want: null, Ways: null });
+		ctx.Refresh();
+	}
+
+	const drawHead = () => {
+		clear.hidden = !state.From && !state.To;
+		patch(twoBar, rivals() ? h('button', { class: 'note warn twoplans', type: 'button', onclick: () => dispatchEvent(new CustomEvent('plan-ask')) }, icon('alert'), h('div', null, h('b', null, t('PN_Two')))) : null);
+	};
+
+	// Another device changed, replaced or removed the plan. A plan that is still in question stays as it is.
+	let saving = false;
+	const save = (fn) => {
+		saving = true;
+		try {
+			fn();
+		} finally {
+			saving = false;
+		}
+		state.Rev = currentPlan()?.Rev ?? 0;
+	};
+	const offPlan = store.On('plan', () => {
+		drawHead();
+		if (saving || rivals()) return;
+		const p = currentPlan();
+		if (!p) {
+			if (state.Plan) reset();
+			return;
+		}
+		const same = p.Id === state.Plan && state.Result && (!p.Pick || state.Result.Journeys.some((j) => tripKey(j) === p.Pick));
+		if (!loadPlan(p)) return;
+		// Another plan: the whole screen starts again with its places, time and way to go.
+		if (!same) {
+			state.Result = null;
+			return ctx.Refresh();
+		}
+		pin();
+		draw();
+		buses.Now();
+		showOnMap();
+	});
+
+	// Opens the wanted trip among the results.
+	function pin() {
+		const list = state.Result?.Journeys;
+		if (!list) return;
+		const { Want } = state;
+		if (!Want) {
+			state.Open = -1;
+			return;
+		}
+		// The other device may have newer live times of it. The way on foot is the one drawn here.
+		const k = list.findIndex((j) => tripKey(j) === Want.Key);
+		if (k >= 0 && Want.At > (state.Result.Time ?? 0)) {
+			const old = list[k];
+			list[k] = { ...Want.Trip, Legs: Want.Trip.Legs.map((l, i) => (l.Kind === 'walk' && old.Legs[i]?.Kind === 'walk' ? { ...l, Way: old.Legs[i].Way, Guess: old.Legs[i].Guess } : l)) };
+		}
+		state.Open = sortJourneys(list).findIndex((j) => tripKey(j) === Want.Key);
+		if (state.Open < 0) state.Want = null;
+	}
+
 	mounted = () => {
 		fromIn.value = placeLabel(state.From);
 		toIn.value = placeLabel(state.To);
+		nowChip.classList.toggle('on', !state.Time);
 		drawPins();
-		run(true);
+		run(!state.Own);
+		state.Own = false;
 	};
 
 	const limits = () => ({ limit: 8, transfers: pref('Planner.Direct') ? 0 : pref('Planner.MaxTransfers'), pace: { slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? undefined, change: pref('Planner.Change'), modes: pref('Planner.Modes') });
 
 	// Asks the engine and checks every trip it offers. A change that cannot be walked is told back to the
 	// engine, which then looks for another one. Only trips that really work are returned.
-	async function find(signal, reach) {
+	async function find(signal, reach, start = state.Time ?? nowSec()) {
 		const { From, To } = state;
-		const soon = state.Time ?? nowSec();
+		const soon = start;
 		const [fromWalk, toWalk] = await within(9000, Promise.all([stopsOnFoot(From, providers, reach), stopsOnFoot(To, providers, reach)]), ['', '']);
 		signal.throwIfAborted();
 		const changes = new Map();
@@ -533,6 +627,8 @@ export function mount(el, args, ctx) {
 			state.Open = -1;
 			return draw();
 		}
+		// A search made here is a new plan of its own.
+		if (!quiet && !fromRemote) Object.assign(state, { Plan: '', Rev: 0, Want: null });
 		const open = quiet && state.Open >= 0 ? tripKey(shownTrip()) : '';
 		const shown = quiet && shownTrip() ? tripKey(shownTrip()) : '';
 		ctl?.abort();
@@ -558,15 +654,33 @@ export function mount(el, args, ctx) {
 				if (wider.Journeys.length) r = { ...wider, Wider: true };
 			}
 			state.Result = r;
+			if (state.Want) {
+				// The opened trip may be beyond this search: already under way, or later. It is looked up again,
+				// so a canceled or missed one is not kept.
+				const { Trip, Key } = state.Want;
+				const mine = (j) => tripKey(j) === Key;
+				if (!r.Journeys.some(mine) && Trip.Arrival > nowSec()) {
+					const going = Trip.Departure <= nowSec() + 60;
+					const found = going ? await within(6000, onStreets(Trip, state.From, state.To), null) : (await find(signal, r.Wider ? 3000 : reach, Trip.Departure - 180)).Journeys.find(mine);
+					signal.throwIfAborted();
+					if (found && !found.Dead) r.Journeys = [...r.Journeys, found].sort((a, b) => a.Departure - b.Departure);
+				}
+				const had = !!state.Want;
+				pin();
+				if (had && !state.Want) toast(t('PS_Gone'));
+			}
 		} catch (e) {
 			if (signal.aborted || isAbort(e) || quiet) return;
 			state.Result = { Journeys: [], Error: 'failed' };
 		} finally {
 			if (ctl.signal === signal) finding = false;
 		}
-		if (quiet) {
+		if (quiet && !state.Want) {
 			state.Open = open ? sortJourneys(state.Result.Journeys).findIndex((j) => tripKey(j) === open) : -1;
 			if (open && state.Open < 0) toast(t('PS_Gone'));
+		}
+		if (!quiet && !fromRemote && state.Result.Journeys.length) {
+			save(() => { state.Plan = newPlan({ From: state.From, To: state.To, Time: state.Time, Ways: providers, Pick: '', Trip: shownTrip() }); });
 		}
 		draw();
 		if (!quiet) showPlan();
@@ -626,7 +740,10 @@ export function mount(el, args, ctx) {
 	}
 	feed();
 
-	if (state.From && state.To && (!state.Result || nowSec() - (state.Result.Time ?? 0) > 120)) run(true);
+	if (state.From && state.To && (!state.Result || nowSec() - (state.Result.Time ?? 0) > 120)) {
+		run(!state.Own);
+		state.Own = false;
+	}
 	else {
 		draw();
 		showOnMap();
@@ -669,6 +786,7 @@ export function mount(el, args, ctx) {
 		ctl?.abort();
 		buses.Stop();
 		keeper.Stop();
+		offPlan();
 		setVehicles([]);
 		stopFeed();
 		on('point', null);

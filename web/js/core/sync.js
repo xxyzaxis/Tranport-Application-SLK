@@ -8,7 +8,7 @@ import { cfg } from './remote.js';
 export const SITE = 'https://slovaktransit.xyz';
 export const BASE = inBrowser && !window.__TAURI_INTERNALS__ ? '' : SITE;
 
-const PARTS = ['settings', 'favorites', 'recent'];
+const PARTS = ['settings', 'favorites', 'recent', 'plan'];
 let applying = false;
 let timer = 0;
 let poll = 0;

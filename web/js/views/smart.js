@@ -24,7 +24,7 @@ export function smartBox({ go, openPlace }) {
 		await import('./planner.js');
 		const pos = route.From ? null : lastPosition();
 		const From = route.From ?? (pos ? { Label: t('CurrentLocation'), Spec: `${pos.Lat.toFixed(5)},${pos.Lon.toFixed(5)}`, Lat: pos.Lat, Lon: pos.Lon } : null);
-		dispatchEvent(new CustomEvent('mirror-plan', { detail: { From, To: route.To, Time: route.Time } }));
+		dispatchEvent(new CustomEvent('mirror-plan', { detail: { From, To: route.To, Time: route.Time, Own: true } }));
 		go('planner');
 	}
 

@@ -6,7 +6,7 @@ import { cfg } from '../core/remote.js';
 import { section } from '../ui/components.js';
 import { syncNow, syncStatus } from '../core/sync.js';
 
-const WHAT = [['Favorites', 'Favorites'], ['Recent', 'SY_Recent'], ['Look', 'SY_Look'], ['Place', 'SY_Place'], ['Notify', 'Notifications'], ['Other', 'SY_Other']];
+const WHAT = [['Favorites', 'Favorites'], ['Recent', 'SY_Recent'], ['Plan', 'PN_Plan'], ['Look', 'SY_Look'], ['Place', 'SY_Place'], ['Notify', 'Notifications'], ['Other', 'SY_Other']];
 const MIRROR = [['Screens', 'SY_Screens', 'SY_ScreensSub'], ['Camera', 'SY_Camera'], ['Planner', 'Planner']];
 
 function since(ms) {

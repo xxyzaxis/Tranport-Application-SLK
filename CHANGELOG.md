@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.10.0
+
+- Your trip plan syncs. Plan on one device and every other one with your account or sync code gets that exact plan: places, time, how to go and the trip you opened, also if it was asleep or offline. With mirroring on it opens by itself, otherwise a small bar offers it.
+- When two devices made two different plans apart from each other, both ask which one is right. The one you choose opens everywhere, the other is dropped.
+- The plan stays after a restart, is on the city screen as Your plan, and can be cleared for all devices at once. It goes away by itself half an hour after the trip.
+- Now in the planner also sets the day and time menus back to now.
+
 ## v4.9.0
 
 - Žilina city transport has the right timetable for school holidays and Christmas, from the operator's published plan: weekend service on December 28 to 31, the last departures on December 24 with the extra line 50, and the first departures on January 1. Before, these days showed buses that do not run.

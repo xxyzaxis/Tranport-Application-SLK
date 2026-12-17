@@ -356,6 +356,7 @@ async function boot() {
 	if (!preview) import('./core/mirror.js').then((m) => m.startMirror((hash) => (hash ? go(hash, { root: ALL_TABS.some((tb) => tb.Id === hash) }) : go(currentTab, { root: true })))).catch(() => {});
 	import('./core/hub.js').then((m) => m.startHub()).catch(() => {});
 	addEventListener('sync-gone', () => toast(t('SY_Gone')));
+	if (!preview) Promise.all([import('./ui/planask.js'), import('./core/mirror.js')]).then(([p, m]) => p.startPlans({ open: () => go('planner', { root: true }), follow: () => m.mirroring('Planner') && !m.busy() })).catch(() => {});
 	startNotice();
 	if ('serviceWorker' in navigator && window.__TAURI_INTERNALS__) {
 		navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
