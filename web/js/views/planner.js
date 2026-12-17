@@ -6,6 +6,7 @@ import { store } from '../core/store.js';
 import { provider } from '../core/catalog.js';
 import { allWays, chosenWays, setWays } from '../core/ways.js';
 import { LiveTask } from '../core/live.js';
+import { legPath } from '../core/path.js';
 import { lastPosition, requestPosition } from '../core/location.js';
 import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../core/format.js';
 import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor, countdownEl } from '../ui/components.js';
@@ -212,13 +213,28 @@ export function mount(el, args, ctx) {
 		});
 	}
 
-	function legChips(j) {
+	const walkTime = (l) => walkMin(l.Distance) * 60;
+
+	// The trip as one bar: every ride in the color of its line, walking and waiting between them, as long
+	// as they take.
+	function timeBar(j) {
 		const out = [];
-		j.Legs.forEach((l, i) => {
-			if (i) out.push(icon('chev', 'ch'));
-			if (l.Kind === 'walk') out.push(h('span', { class: 'w', 'data-tip': `${t('Walk')} ${walkMin(l.Distance)} ${t('Min')}` }, icon('walk', 's'), `${walkMin(l.Distance)}`));
-			else out.push(h('span', { class: 'm' }, icon(l.Line.Mode, 's'), badge(l.Line)));
-		});
+		let at = j.Departure;
+		for (const l of j.Legs) {
+			if (l.Kind === 'walk') {
+				const n = walkMin(l.Distance);
+				out.push(h('span', { class: 'jb walk', style: { flexGrow: walkTime(l) }, 'data-tip': `${t('Walk')} ${n} ${t('Min')}` }, icon('walk', 's'), String(n)));
+				at += walkTime(l);
+				continue;
+			}
+			const wait = l.Start - at;
+			if (out.length && wait >= 60) out.push(h('span', { class: 'jb wait', style: { flexGrow: wait }, 'data-tip': t('PS_Wait', { n: Math.round(wait / 60) }) }));
+			const b = badge(l.Line);
+			b.classList.add('jb', 'ride');
+			b.style.flexGrow = Math.max(60, l.End - l.Start);
+			out.push(b);
+			at = l.End;
+		}
 		return out;
 	}
 
@@ -231,16 +247,20 @@ export function mount(el, args, ctx) {
 		const isFav = favs.some((f) => sameJourney(f, state));
 		const rides = j.Legs.filter((l) => l.Kind === 'ride');
 		return h('div', { class: 'jdet fade' },
-			j.Legs.map((l, i) => l.Kind === 'walk'
-				? (i > 0 && i < j.Legs.length - 1
-					? h('div', { class: 'xfer' }, icon('transfer', 's'), `${t('Change')} · ${t('Walk')} ${walkMin(l.Distance)} ${t('Min')} (${dist(l.Distance)})`)
-					: h('div', { class: 'lg' }, h('div', { class: 'ic' }, icon('walk', 's'), h('span', { class: 'ln walk' })), h('div', { class: 'h' }, `${t('Walk')} ${walkMin(l.Distance)} ${t('Min')}`), h('div', { class: 's' }, `${dist(l.Distance)}${l.To ? ` · ${l.To}` : ''}`)))
-				: h('button', { class: 'lg ride', style: { '--c': legColor(l) }, onclick: () => ctx.go(`trip/${l.Provider}/${encodeURIComponent(l.Trip)}/${l.FromSeq}`) },
-					h('div', { class: 'ic' }, h('span', { class: 'pt' }), h('span', { class: 'ln' }), h('span', { class: 'pt' })),
-					h('div', { class: 's' }, h('b', null, hm(l.Realtime.Departure ?? l.Start)), h('span', null, l.From.Name), l.From.Platform ? h('span', null, `${t('Platform')} ${l.From.Platform}`) : null),
-					h('div', { class: 'h' }, h('span', { class: 'mode' }, icon(l.Line.Mode, 's')), badge(l.Line), h('span', null, l.Headsign), l.Realtime.Status === 'live' ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : null, l.Realtime.Status === 'cancelled' ? h('span', { class: 'tag cancel' }, t('Cancelled')) : l.Realtime.Delay >= 60 ? h('span', { class: `dl ${l.Realtime.Delay >= 300 ? 'bad' : ''}` }, icon('timer', 's'), delayText(l.Realtime.Delay)) : null),
-					h('div', { class: 's' }, h('b', null, hm(l.Realtime.Arrival ?? l.End)), h('span', null, l.To.Name), h('span', { class: 'muted' }, `${l.Stops} ${t('Stops')}`)),
-				)),
+			j.Legs.map((l, i) => {
+				const next = j.Legs[i + 1], prev = j.Legs[i - 1];
+				if (l.Kind === 'walk') return h('div', { class: 'lg' }, h('div', { class: 'ic' }, icon('walk', 's'), h('span', { class: 'ln walk' })),
+					h('div', { class: 'h' }, next ? t('PS_WalkTo', { name: next.From.Name }) : t('PS_WalkEnd')), h('div', { class: 's' }, `${walkMin(l.Distance)} ${t('Min')} · ${dist(l.Distance)}`));
+				const before = prev?.Kind === 'ride' ? prev : prev && i > 1 ? j.Legs[i - 2] : null;
+				const wait = before ? Math.round((l.Start - before.End - (prev.Kind === 'walk' ? walkTime(prev) : 0)) / 60) : 0;
+				return [before ? h('div', { class: 'xfer' }, icon('transfer', 's'), [t('Change'), wait > 0 ? t('PS_Wait', { n: wait }) : ''].filter(Boolean).join(' · ')) : null,
+					h('button', { class: 'lg ride', style: { '--c': legColor(l) }, onclick: () => ctx.go(`trip/${l.Provider}/${encodeURIComponent(l.Trip)}/${l.FromSeq}`) },
+						h('div', { class: 'ic' }, h('span', { class: 'pt' }), h('span', { class: 'ln' }), h('span', { class: 'pt' })),
+						h('div', { class: 's stp' }, h('b', null, hm(l.Realtime.Departure ?? l.Start)), h('span', null, h('small', null, t('PS_Board')), h('strong', null, l.From.Name)), l.From.Platform ? h('span', { class: 'plt' }, `${t('Platform')} ${l.From.Platform}`) : null),
+						h('div', { class: 'h' }, h('span', { class: 'mode' }, icon(l.Line.Mode, 's')), badge(l.Line), h('span', null, l.Headsign), h('span', { class: 'muted' }, `${l.Stops} ${t('Stops')} · ${Math.round((l.End - l.Start) / 60)} ${t('Min')}`), l.Realtime.Status === 'live' ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : null, l.Realtime.Status === 'cancelled' ? h('span', { class: 'tag cancel' }, t('Cancelled')) : l.Realtime.Delay >= 60 ? h('span', { class: `dl ${l.Realtime.Delay >= 300 ? 'bad' : ''}` }, icon('timer', 's'), delayText(l.Realtime.Delay)) : null),
+						h('div', { class: 's stp' }, h('b', null, hm(l.Realtime.Arrival ?? l.End)), h('span', null, h('small', null, t('PS_Off')), h('strong', null, l.To.Name))),
+					)];
+			}),
 			h('div', { style: { display: 'flex', gap: '8px', marginTop: '6px' } },
 				h('button', { class: 'btn w', onclick: () => {
 					store.Set('tracked', { Label: `${state.From.Label} → ${state.To.Label}`, Legs: rides.map((l) => ({ Provider: l.Provider, Trip: l.Trip, FromSeq: l.FromSeq, ToSeq: l.ToSeq, Line: l.Line, Headsign: l.Headsign })) });
@@ -257,12 +277,41 @@ export function mount(el, args, ctx) {
 		);
 	}
 
-	function showOnMap(j) {
-		const pts = [];
-		for (const l of j.Legs) if (l.Kind === 'ride') pts.push([l.From.Lat, l.From.Lon], [l.To.Lat, l.To.Lon]);
-		if (!pts.length) return;
-		setRoute(null, j.Legs.filter((l) => l.Kind === 'ride').flatMap((l) => [{ Id: l.From.Id, Lat: l.From.Lat, Lon: l.From.Lon, Color: lineColor(l.Line), Name: l.From.Name, Label: hm(l.Realtime.Departure ?? l.Start) }, { Id: l.To.Id, Lat: l.To.Lat, Lon: l.To.Lon, Color: lineColor(l.Line), Name: l.To.Name, Label: hm(l.Realtime.Arrival ?? l.End) }]));
-		whenMap().then(() => fit(pts, 15));
+	const shownTrip = () => sortJourneys(state.Result?.Journeys ?? [])[Math.max(0, state.Open)] ?? null;
+	let mapTurn = 0;
+	let wayOnly = false;
+	let stopFeed = () => {};
+
+	// The shown trip on the map: each ride in the color of its line along the road it really takes, dots for
+	// the stops on the way, a dotted line for walking. Where the operator gives no road (trains), only the dots.
+	async function showOnMap() {
+		const turn = ++mapTurn;
+		const j = state.From && state.To ? shownTrip() : null;
+		// The signs of other stations would cover the way. Zoomed in, all stops are still there.
+		if (!!j !== wayOnly) {
+			wayOnly = !!j;
+			feed();
+		}
+		if (!j) return setRoute(null, []);
+		const rides = j.Legs.filter((l) => l.Kind === 'ride');
+		const point = (p) => (Number.isFinite(p?.Lat) ? [p.Lat, p.Lon] : null);
+		const walks = j.Legs.map((l, i) => (l.Kind === 'walk' ? [point(i ? j.Legs[i - 1].To : state.From), point(j.Legs[i + 1]?.From ?? state.To)] : null)).filter((w) => w?.[0] && w[1]);
+		const show = (legs) => {
+			const parts = [...walks.map((Shape) => ({ Kind: 'walk', Shape, Color: '' })), ...legs.flatMap((x) => (x.Path ?? []).map((Shape) => ({ Kind: 'ride', Shape, Color: lineColor(x.l.Line) })))];
+			const stop = (l, s, label, more) => ({ Id: s.Id, Lat: s.Lat, Lon: s.Lon, Color: lineColor(l.Line), Name: s.Name, Label: label, ...more });
+			setRoute(parts.length ? { Parts: parts } : null, [
+				...legs.flatMap((x) => x.Between.map((s) => stop(x.l, s, '', { Mid: true }))),
+				...rides.flatMap((l) => [stop(l, l.To, `${l.To.Name}\n${hm(l.Realtime.Arrival ?? l.End)}`), stop(l, l.From, `${l.From.Name}\n${l.Line.Name} · ${hm(l.Realtime.Departure ?? l.Start)}`)]),
+			]);
+			return parts;
+		};
+		show([]);
+		const ends = [point(state.From), point(state.To), ...rides.flatMap((l) => [point(l.From), point(l.To)])].filter(Boolean);
+		const legs = await Promise.all(rides.map((l) => api(`/api/trips/${l.Provider}/${encodeURIComponent(l.Trip)}`, { ttl: 600000, params: { static: 1 } }).then((x) => ({ l, ...legPath(x, l.FromSeq, l.ToSeq) }), () => ({ l, Path: null, Between: [] }))));
+		if (turn !== mapTurn || !mounted) return;
+		const parts = show(legs);
+		await whenMap();
+		if (turn === mapTurn && mounted) fit([...ends, ...parts.flatMap((x) => x.Shape)], 16);
 	}
 
 	function draw() {
@@ -303,16 +352,16 @@ export function mount(el, args, ctx) {
 				const fresh = dep ? resolve(dep) : null;
 				const live = fresh?.Live ? fresh.At : null;
 				const wrap = h('div');
-				const row = h('button', { class: 'jr', 'aria-expanded': state.Open === i ? 'true' : 'false', onclick: () => {
+				const row = h('button', { class: `jr ${i === Math.max(0, state.Open) ? 'shown' : ''}`.trim(), 'aria-expanded': state.Open === i ? 'true' : 'false', onclick: () => {
 					state.Open = state.Open === i ? -1 : i;
 					draw();
 					buses.Now();
-					if (state.Open === i) showOnMap(j);
+					showOnMap();
 				} },
 					h('div', { class: 'a' }, h('span', { class: 'tt' }, `${hm(j.Departure)} – ${hm(j.Arrival)}`), dayLabel(j.Departure) ? h('span', { class: 'tm' }, dayLabel(j.Departure)) : null, h('span', { class: 'du' }, duration(j.Duration))),
-					h('div', { class: 'legs' }, legChips(j)),
+					h('div', { class: 'jbar' }, timeBar(j)),
 					h('div', { class: 'meta' },
-						first ? h('span', null, live ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : icon('clock', 's'), `${hm(live ?? first.Start)} ${first.From.Name} · `, countdownEl(dep, 'cd')) : null,
+						first ? h('span', null, live ? h('span', { class: 'livedot', 'aria-label': t('Live'), role: 'img' }) : icon('clock', 's'), `${hm(live ?? first.Start)} ${first.From.Name}`, (live ?? first.Start) - nowSec() < 3600 ? [' · ', countdownEl(dep, 'cd')] : null) : null,
 						h('span', null, icon('transfer', 's'), j.Transfers ? `${j.Transfers} ${j.Transfers === 1 ? t('Transfer') : t('Transfers')}` : t('Direct')),
 						j.Walk > 50 ? h('span', null, icon('walk', 's'), `${walkMin(j.Walk)} ${t('Min')}`) : null,
 						j.Cancelled ? h('span', { class: 'tag cancel' }, t('Cancelled')) : null,
@@ -336,6 +385,8 @@ export function mount(el, args, ctx) {
 		state.Open = -1;
 		if (!state.From || !state.To) return draw();
 		state.Result = null;
+		mapTurn++;
+		setRoute(null, []);
 		draw();
 		ctl?.abort();
 		ctl = new AbortController();
@@ -360,16 +411,18 @@ export function mount(el, args, ctx) {
 	function showPlan() {
 		buses.Now();
 		const pts = [state.From, state.To].filter((p) => Number.isFinite(p?.Lat)).map((p) => [p.Lat, p.Lon]);
-		if (pts.length === 2 && state.Open < 0) {
-			setRoute(null, []);
-			whenMap().then(() => fit(pts, 15));
+		showOnMap();
+		if (!shownTrip()) {
+			if (pts.length === 2) whenMap().then(() => fit(pts, 15));
+			return;
 		}
+		// On a phone the list makes room, so the way can be seen.
+		if (!matchMedia('(min-width:900px)').matches) ctx.setSnap?.('half');
 	}
 
-	// No traffic on this map: only the buses and trains of the trips found, or of the one that is open.
+	// No traffic on this map: only the buses and trains of the trip that is shown.
 	const buses = new LiveTask(async (signal) => {
-		const all = state.From && state.To ? state.Result?.Journeys ?? [] : [];
-		const list = state.Open >= 0 ? [sortJourneys(all)[state.Open]].filter(Boolean) : all;
+		const list = state.From && state.To ? [shownTrip()].filter(Boolean) : [];
 		const now = nowSec();
 		const rides = list.flatMap((j) => j.Legs).filter((l) => l.Kind === 'ride' && provider(l.Provider)?.Capabilities.VehiclePositions && l.Start < now + 5400 && (l.Realtime?.Arrival ?? l.End) > now - 60);
 		if (!rides.length) {
@@ -384,10 +437,9 @@ export function mount(el, args, ctx) {
 		return r.Refresh ?? 15;
 	}, { interval: 15, min: 5 });
 
-	let stopFeed = () => {};
 	function feed() {
 		stopFeed();
-		const stops = stopsFeed(providers), major = majorFeed(providers);
+		const stops = stopsFeed(providers), major = wayOnly ? () => {} : majorFeed(providers);
 		stopFeed = () => {
 			stops();
 			major();
@@ -396,7 +448,10 @@ export function mount(el, args, ctx) {
 	feed();
 
 	if (state.From && state.To && (!state.Result || nowSec() - (state.Result.Time ?? 0) > 120)) run(true);
-	else draw();
+	else {
+		draw();
+		showOnMap();
+	}
 
 	const fromPoint = (p) => (p.Stop ? { Label: p.Stop.Name, Spec: p.Stop.Id, Lat: p.Lat, Lon: p.Lon } : { Label: t('MapPoint'), Spec: `${p.Lat.toFixed(5)},${p.Lon.toFixed(5)}`, Lat: p.Lat, Lon: p.Lon });
 	whenMap().then(drawPins);

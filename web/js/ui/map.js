@@ -721,6 +721,7 @@ function vehicleFeatures(list) {
 }
 
 function routeFeatures(route) {
+	if (route?.Parts) return fc(route.Parts.map((p) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: p.Shape.map(([a, b]) => [b, a]) }, properties: { color: p.Color, part: p.Kind === 'walk' ? 'walk' : 'future' } })));
 	if (!route?.Shape?.length) return fc([]);
 	const line = route.Shape.map(([a, b]) => [b, a]);
 	const feature = (coords, part) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: { color: route.Color, part } });
@@ -754,7 +755,8 @@ function addLayers() {
 	const round = { 'line-join': 'round', 'line-cap': 'round' };
 	map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-opacity': .9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 16, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
 	map.addLayer({ id: 'lines', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2, 16, 4], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
-	map.addLayer({ id: 'route-casing', type: 'line', source: 'route', paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': 8, 'line-opacity': .9 }, layout: round });
+	map.addLayer({ id: 'route-casing', type: 'line', source: 'route', filter: ['!=', ['get', 'part'], 'walk'], paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': 8, 'line-opacity': .9 }, layout: round });
+	map.addLayer({ id: 'route-walk', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'walk'], paint: { 'line-color': dark ? '#d0d0d6' : '#4b5160', 'line-width': 4.5, 'line-dasharray': [0, 1.9] }, layout: round });
 	map.addLayer({ id: 'route-past', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'past'], paint: { 'line-color': dark ? '#636366' : '#a1a1a8', 'line-width': 4, 'line-dasharray': [1.2, 1.6] }, layout: { 'line-join': 'round' } });
 	map.addLayer({ id: 'route', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'future'], paint: { 'line-color': ['get', 'color'], 'line-width': 4.5 }, layout: round });
 	const acc = token('--acc', '#0a63d1');
@@ -812,12 +814,12 @@ function addLayers() {
 	const gray = muted;
 	const bad = token('--bad', '#c8243a');
 	map.addLayer({ id: 'route-stops', type: 'circle', source: 'route-stops', paint: {
-		'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 3.5, 16, 6],
+		'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, ['case', ['==', ['get', 'mid'], 1], 2, 3.5], 16, ['case', ['==', ['get', 'mid'], 1], 4, 6]],
 		'circle-color': ['case', ['==', ['get', 'past'], 1], ['get', 'color'], bg],
 		'circle-stroke-color': ['get', 'color'],
 		'circle-stroke-width': 2.2,
 	} });
-	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
+	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-justify': 'left', 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
 	map.addLayer({ id: 'major', type: 'symbol', source: 'major', maxzoom: modern ? SPLIT : 15.6, layout: {
 		...(modern ? { 'icon-anchor': ['case', ['==', ['get', 'fav'], 1], 'center', 'bottom'] } : {}),
 		'icon-image': modern ? bySteps(MAJOR_STEPS, (i) => ['case', ['==', ['get', 'fav'], 1], `major-fav@${i}`, `major@${i}`]) : ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
@@ -1082,6 +1084,7 @@ function fitCard(card) {
 }
 
 let tipEl = null;
+let touched = -1e9;
 let tipTimer = 0;
 
 function tipText(f) {
@@ -1097,7 +1100,8 @@ function tipText(f) {
 }
 
 function showTip(f, point, lift) {
-	if (!f || !map) return;
+	// The From and To box already says which stop it is.
+	if (!f || !map || popupRef?.isOpen()) return;
 	clearTimeout(tipTimer);
 	const [a, b] = tipText(f);
 	if (!a) return;
@@ -1238,7 +1242,7 @@ function push() {
 		linesPut = { src: lineSrc, value: lines };
 		lineSrc.setData(lines ?? fc([]));
 	}
-	put('route-stops', fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
+	put('route-stops', fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, mid: s.Mid ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
 	put('alerts', fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
 	put('major', fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, plat: s.Fav && !s.Whole ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
 	put('me', data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
@@ -1384,11 +1388,16 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 			}
 			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', 'alerts']) {
-				map.on('mousemove', l, (e) => showTip(e.features[0], e.point, 16));
+				// After a tap a phone also reports a mouse that moved there. It never leaves, so neither would the name.
+				map.on('mousemove', l, (e) => performance.now() - touched > 1500 && showTip(e.features[0], e.point, 16));
 				map.on('mouseleave', l, () => hideTip(0));
 				map.on('touchstart', l, (e) => showTip(e.features[0], e.point, 72));
 			}
-			map.on('touchend', () => hideTip(900));
+			map.on('touchstart', () => { touched = performance.now(); });
+			map.on('touchend', () => {
+				touched = performance.now();
+				hideTip(900);
+			});
 			map.on('touchcancel', () => hideTip(0));
 			map.on('dragstart', (e) => {
 				hideTip(0);
@@ -1770,7 +1779,7 @@ export function setLines(list) {
 }
 
 export function setRoute(route, stops = []) {
-	data.route = route ? { ...route, Shape: cleanShape(route.Shape), At: realPoint(route.At) ? route.At : null } : route;
+	data.route = route?.Parts ? { Parts: route.Parts.map((p) => ({ ...p, Shape: cleanShape(p.Shape) })).filter((p) => p.Shape.length > 1) } : route ? { ...route, Shape: cleanShape(route.Shape), At: realPoint(route.At) ? route.At : null } : route;
 	data.routeStops = stops.filter(located);
 	push();
 }
@@ -1906,6 +1915,18 @@ export function popup(lat, lon, element) {
 	closePopup();
 	if (!map || !lib) return;
 	popupRef = new lib.Popup({ closeButton: false, closeOnClick: true, offset: 12, className: 'mpop', maxWidth: '280px' }).setLngLat([lon, lat]).setDOMContent(element).addTo(map);
+	hideTip(0);
+	// Moves the map just enough that the list and the buttons do not cover the box.
+	const box = popupRef.getElement().getBoundingClientRect();
+	const view = map.getContainer().getBoundingClientRect();
+	const pad = map.getPadding();
+	const buttons = document.querySelector('.mapctl')?.getBoundingClientRect();
+	const right = buttons && buttons.left > view.left + view.width / 2 && box.top < buttons.bottom ? buttons.left : view.right;
+	const sheet = document.getElementById('sheet')?.getBoundingClientRect();
+	const low = sheet && sheet.left <= box.left && sheet.right >= box.right ? Math.min(view.bottom, sheet.top) : view.bottom - pad.bottom;
+	const dx = Math.max(0, box.right + 10 - right) - Math.max(0, view.left + 10 - box.left);
+	const dy = Math.max(0, box.bottom + 10 - low) - Math.max(0, view.top + 10 - box.top);
+	if (dx || dy) map.panBy([dx, dy], { duration: reducedMotion() ? 0 : 250 });
 }
 
 export function closePopup() {

@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.7.0
+
+- Planner: the trip is drawn on the map. Every ride is in the color of its line along the road it really takes, with the stops on the way, and walking is dotted. Trains have no published track shapes, so only their stops are marked.
+- Planner: each trip is a bar that shows at a glance which lines you take, how long each part lasts and where you walk or wait.
+- On a phone, the name of a tapped stop no longer sits on top of the From and To box, and the box is never hidden behind the list or the map buttons.
+- Planner: the steps say plainly where to get on, where to get off and how long you wait between.
+
 ## v4.6.0
 
 - Plan a trip: a button under the search on the city screen opens the planner with the city's buses, trains and regional buses all selected.
