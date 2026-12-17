@@ -43,7 +43,7 @@ impl Network {
 		for (fi, f) in self.feeds.iter().enumerate() {
 			for (o, d) in f.grid.within(&f.stop_lat, &f.stop_lon, la, lo, r, usize::MAX) {
 				let g = self.offsets[fi] + o;
-				if self.served[g as usize] {
+				if self.served[g as usize] && !f.guessed(o as usize) {
 					out.push((g, d));
 				}
 			}
@@ -134,6 +134,10 @@ fn build(providers: Vec<Arc<Provider>>, feeds: Vec<Arc<GtfsFeed>>, day: u32) -> 
 					times.push(base + f.st_arr[k]);
 					times.push(base + f.st_dep[k]);
 				}
+				// A mistake in the operator's data: nobody arrives before they left.
+				if times.windows(2).any(|w| w[1] < w[0]) {
+					continue;
+				}
 				patterns[pi].trips.push(TripRun { feed: fi, ti: ti as u32, date, times });
 			}
 		}
@@ -169,10 +173,13 @@ fn build(providers: Vec<Arc<Provider>>, feeds: Vec<Arc<GtfsFeed>>, day: u32) -> 
 			continue;
 		}
 		let fs = feed_of[s] as usize;
+		if feeds[fs].guessed(s - offsets[fs] as usize) {
+			continue;
+		}
 		for (fi, f) in feeds.iter().enumerate() {
 			for (o, d) in f.grid.within(&f.stop_lat, &f.stop_lon, lat[s], lon[s], 350.0, usize::MAX) {
 				let g = offsets[fi] + o;
-				if g as usize == s || !served[g as usize] {
+				if g as usize == s || !served[g as usize] || f.guessed(o as usize) {
 					continue;
 				}
 				foot.push((s as u32, g, (d * 1.25 / 1.3).round() as i32 + if fi != fs { 120 } else { 60 }));

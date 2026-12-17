@@ -16,7 +16,7 @@ impl GridIndex {
 	pub fn new(lat: &[f64], lon: &[f64]) -> GridIndex {
 		let mut g = GridIndex { cell: 0.01, cells: HashMap::new() };
 		for i in 0..lat.len() {
-			if lat[i] == 0.0 && lon[i] == 0.0 {
+			if lat[i].abs() < 2.0 && lon[i].abs() < 2.0 {
 				continue;
 			}
 			let k = g.key(lat[i], lon[i]);

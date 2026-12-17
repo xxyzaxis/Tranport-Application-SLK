@@ -12,8 +12,10 @@ async fn main() {
 	set_clock_offset(cfg.clock_offset_sec);
 	let registry = Arc::new(Registry::new());
 	if std::env::args().any(|a| a == "--prefetch") {
+		// Operators named after --prefetch, or all of them.
+		let only: Vec<String> = std::env::args().skip_while(|a| a != "--prefetch").skip(1).collect();
 		let mut failed = 0;
-		for p in registry.providers.iter().filter(|p| p.has_static()) {
+		for p in registry.providers.iter().filter(|p| p.has_static() && (only.is_empty() || only.iter().any(|o| o == p.id()))) {
 			match p.ensure().await {
 				Ok(_) => println!("[prefetch] {} ok", p.id()),
 				Err(e) => {

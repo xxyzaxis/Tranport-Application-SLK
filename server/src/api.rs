@@ -404,7 +404,7 @@ async fn plan_route(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let (Some(from), Some(to)) = (q.get("from"), q.get("to")) else { return Err(fail(400, "bad-places")) };
 	let limit = num(q, "limit").map(|v| v as usize).filter(|v| *v > 0).unwrap_or(5).min(8);
 	let d = crate::planner::plan::PlanOptions::default();
-	let ways = |k: &str| -> Vec<(String, f64)> { ids(q, k).iter().take(400).filter_map(|x| x.rsplit_once('~').and_then(|(id, m)| Some((id.to_string(), m.parse::<f64>().ok().filter(|m| (0.0..=10000.0).contains(m))?)))).collect() };
+	let ways = |k: &str| -> Vec<(String, f64)> { ids(q, k).iter().take(600).filter_map(|x| x.rsplit_once('~').and_then(|(id, m)| Some((id.to_string(), m.parse::<f64>().ok().filter(|m| (0.0..=10000.0).contains(m))?)))).collect() };
 	let o = crate::planner::plan::PlanOptions {
 		max_transfers: num(q, "transfers").map(|v| v as usize).unwrap_or(d.max_transfers).min(4),
 		max_walk: num(q, "walk").filter(|v| *v >= 100.0).unwrap_or(d.max_walk).min(3000.0),
@@ -413,6 +413,10 @@ async fn plan_route(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 		modes: ids(q, "modes"),
 		from_walk: ways("fromWalk"),
 		to_walk: ways("toWalk"),
+		change_walk: ids(q, "changeWalk").iter().take(60).filter_map(|x| {
+			let mut p = x.split('~');
+			Some((p.next()?.to_string(), p.next()?.to_string(), p.next()?.parse::<f64>().ok().filter(|m| m.is_finite())?))
+		}).collect(),
 	};
 	let mut v = crate::planner::plan::plan_with(reg, from, to, num(q, "time").map(|t| t as i64), &ids(q, "providers"), limit, &o).await;
 	v["Time"] = json!(now());

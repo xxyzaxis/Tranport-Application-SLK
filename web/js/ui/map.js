@@ -1,3 +1,4 @@
+import { fold, snapTo } from '../core/stopspots.js';
 import { store } from '../core/store.js';
 import { t } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
@@ -264,7 +265,6 @@ function stopImage(sel, dark) {
 	});
 }
 
-const fold = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(',')[0].replace(/\s+/g, ' ').trim();
 let osmStops = [];
 let osmKey = '';
 
@@ -295,36 +295,6 @@ function refreshOsm() {
 	osmKey = key;
 	osmStops = out;
 	return true;
-}
-
-function meters(a, b) {
-	const x = (b.Lon - a.Lon) * Math.cos((a.Lat * Math.PI) / 180) * 111320;
-	const y = (b.Lat - a.Lat) * 110540;
-	return Math.hypot(x, y);
-}
-
-function snapStops(list) {
-	if (!osmStops.length) return list.map((s) => ({ ...s, Osm: false }));
-	const pairs = [];
-	list.forEach((s, i) => {
-		const name = fold(s.Name);
-		osmStops.forEach((o, j) => {
-			const d = meters(s, o);
-			const same = name && o.Name && (o.Name.includes(name) || name.includes(o.Name));
-			if (d < (same ? 90 : 25)) pairs.push({ i, j, score: d - (same ? 60 : 0) });
-		});
-	});
-	pairs.sort((a, b) => a.score - b.score);
-	const usedS = new Set();
-	const usedO = new Set();
-	const out = list.map((s) => ({ ...s, Osm: false }));
-	for (const p of pairs) {
-		if (usedS.has(p.i) || usedO.has(p.j)) continue;
-		usedS.add(p.i);
-		usedO.add(p.j);
-		out[p.i] = { ...list[p.i], Lat: osmStops[p.j].Lat, Lon: osmStops[p.j].Lon, Osm: true };
-	}
-	return out;
 }
 
 function alertImage() {
@@ -1232,7 +1202,7 @@ function push() {
 	syncLate();
 	if (!map?.getSource('vehicles') || !map.getSource('route-stops')) return;
 	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
-	snapped = snapStops(data.stops);
+	snapped = snapTo(data.stops, osmStops);
 	drawStops();
 	dodge();
 	put('route', routeFeatures(data.route));

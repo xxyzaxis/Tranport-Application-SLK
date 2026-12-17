@@ -37,11 +37,23 @@ pub struct Options {
 	pub walk_factor: f64,
 	pub max_walk_sec: i32,
 	pub allowed: Option<Vec<bool>>,
+	// Seconds on foot between two stops where the client found the real way. INF: there is none.
+	pub foot: HashMap<(u32, u32), i32>,
 }
 
 impl Default for Options {
 	fn default() -> Self {
-		Options { max_rounds: 5, min_transfer: 60, walk_factor: 1.0, max_walk_sec: i32::MAX, allowed: None }
+		Options { max_rounds: 5, min_transfer: 60, walk_factor: 1.0, max_walk_sec: i32::MAX, allowed: None, foot: HashMap::new() }
+	}
+}
+
+impl Options {
+	// Seconds of the i-th way on foot of the network, which starts at stop s.
+	pub fn walk(&self, net: &Network, s: u32, i: usize) -> i32 {
+		match self.foot.get(&(s, net.foot_to[i])) {
+			Some(&d) => d,
+			None => (net.foot_dur[i] as f64 * self.walk_factor).round() as i32,
+		}
 	}
 }
 
@@ -53,6 +65,8 @@ pub fn raptor_with(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], 
 	let (max_rounds, min_transfer) = (opt.max_rounds.max(1), opt.min_transfer);
 	let n = net.n;
 	let mut tau: Vec<Vec<i32>> = vec![];
+	// Arrivals by ride alone, for getting off: from there the way to the destination is known.
+	let mut rode_at: Vec<Vec<i32>> = vec![vec![]];
 	let mut best = vec![INF; n];
 	let mut trip_parent: Vec<Vec<Option<TripParent>>> = vec![vec![]];
 	let mut walk_parent: Vec<Vec<Option<WalkParent>>> = vec![vec![]];
@@ -68,12 +82,8 @@ pub fn raptor_with(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], 
 	}
 	tau.push(r0);
 	let egress_map: HashMap<u32, i32> = egress.iter().copied().collect();
+	// Walking all the way may be quicker than the first ride. The ride is offered all the same.
 	let mut target_best = INF;
-	for &(s, w) in egress {
-		if tau[0][s as usize] < INF {
-			target_best = target_best.min(tau[0][s as usize] + w);
-		}
-	}
 	let mut queue_pos = vec![u32::MAX; net.patterns.len()];
 	let mut queue: Vec<usize> = vec![];
 	for k in 1..=max_rounds {
@@ -154,24 +164,27 @@ pub fn raptor_with(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], 
 			break;
 		}
 		let mut walk_marked = vec![];
+		// Walks start only where a ride ended. A stop can be reached by a ride and, earlier, on foot from
+		// another one; mixing the two up would lose a ride from the trip.
+		let rode = cur.clone();
 		for s in 0..n {
 			if !next_marked[s] {
 				continue;
 			}
 			for i in net.foot_offsets[s] as usize..net.foot_offsets[s + 1] as usize {
 				let m = net.foot_to[i] as usize;
-				let dur = (net.foot_dur[i] as f64 * opt.walk_factor).round() as i32;
-				if net.foot_dur[i] > opt.max_walk_sec {
+				let dur = opt.walk(net, s as u32, i);
+				if dur == INF || net.foot_dur[i] > opt.max_walk_sec {
 					continue;
 				}
-				let t = cur[s].saturating_add(dur);
+				let t = rode[s].saturating_add(dur);
 				if t < best[m] && t < target_best {
 					cur[m] = t;
 					best[m] = t;
 					wp[m] = Some(WalkParent { from: s as u32, dur });
-					tp[m] = None;
 					walk_marked.push(m);
-					if let Some(e) = egress_map.get(&(m as u32)) {
+					// Two walks in a row are never needed: the way to the destination is known from every stop.
+					if let Some(e) = egress_map.get(&(m as u32)).filter(|e| **e == 0) {
 						if t + e < target_best {
 							target_best = t + e;
 						}
@@ -183,6 +196,7 @@ pub fn raptor_with(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], 
 			next_marked[m] = true;
 		}
 		tau.push(cur);
+		rode_at.push(rode);
 		trip_parent.push(tp);
 		walk_parent.push(wp);
 		marked = next_marked;
@@ -192,7 +206,7 @@ pub fn raptor_with(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], 
 	for k in 1..tau.len() {
 		let (mut best_s, mut best_t) = (None, INF);
 		for &(s, w) in egress {
-			let v = tau[k][s as usize];
+			let v = if w > 0 { rode_at[k][s as usize] } else { tau[k][s as usize] };
 			if v < INF && v + w < best_t {
 				best_t = v + w;
 				best_s = Some(s);
@@ -209,16 +223,25 @@ pub fn raptor_with(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], 
 		let mut guard = 0;
 		while round > 0 && guard < 50 {
 			guard += 1;
-			if let Some(w) = walk_parent[round][s as usize] {
+			// The last leg before a known way on foot is a ride, even if the stop is also reached on foot.
+			let by_ride = round == k && egress_map[&bs] > 0;
+			if let Some(w) = walk_parent[round][s as usize].filter(|_| !by_ride) {
 				legs.insert(0, Leg::Transfer { from: w.from, to: s, dur: w.dur });
 				s = w.from;
 			}
-			let Some(t) = trip_parent[round][s as usize] else { break };
+			let Some(t) = trip_parent[round][s as usize] else {
+				legs.clear();
+				break;
+			};
 			legs.insert(0, Leg::Ride { pattern: t.p, trip: t.t, from: t.from, to: t.to });
 			s = net.patterns[t.p].stops[t.from];
 			round -= 1;
 		}
-		let acc = access.iter().find(|a| a.0 == s).map(|a| a.1).unwrap_or(0);
+		// A trip that cannot be followed back to the start is never shown.
+		let Some(acc) = access.iter().find(|a| a.0 == s).map(|a| a.1) else { continue };
+		if legs.is_empty() || round > 0 {
+			continue;
+		}
 		journeys.push(Journey { arrival: best_t, egress: (bs, egress_map[&bs]), access: (s, acc), legs });
 	}
 	journeys

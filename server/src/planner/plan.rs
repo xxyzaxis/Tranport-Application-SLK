@@ -30,17 +30,36 @@ pub struct PlanOptions {
 	// client along the streets; without them the straight distance is used.
 	pub from_walk: Vec<(String, f64)>,
 	pub to_walk: Vec<(String, f64)>,
+	// The same between two stops, for changes: both ids and meters, negative when there is no way.
+	pub change_walk: Vec<(String, String, f64)>,
 }
 
 impl Default for PlanOptions {
 	fn default() -> Self {
-		PlanOptions { max_transfers: 4, max_walk: 1500.0, walk_factor: 1.0, min_transfer: 60, modes: vec![], from_walk: vec![], to_walk: vec![] }
+		PlanOptions { max_transfers: 4, max_walk: 1500.0, walk_factor: 1.0, min_transfer: 60, modes: vec![], from_walk: vec![], to_walk: vec![], change_walk: vec![] }
 	}
 }
 
 fn is_coord(spec: &str) -> Option<(f64, f64)> {
 	let (a, b) = spec.split_once(',')?;
 	Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+fn changes_on_foot(net: &Network, o: &PlanOptions) -> HashMap<(u32, u32), i32> {
+	let find = |id: &str| -> Option<u32> {
+		let (pid, stop) = id.split_once(':')?;
+		let fi = net.providers.iter().position(|p| p.id() == pid)?;
+		Some(net.offsets[fi] + *net.feeds[fi].stop_idx.get(stop)?)
+	};
+	let mut out = HashMap::new();
+	for (a, b, meters) in &o.change_walk {
+		let (Some(a), Some(b)) = (find(a), find(b)) else { continue };
+		// A minute more than the walk itself, to find the other stop.
+		let sec = if *meters < 0.0 { super::raptor::INF } else { (meters / 1.3 * o.walk_factor).round() as i32 + 60 };
+		out.insert((a, b), sec);
+		out.insert((b, a), sec);
+	}
+	out
 }
 
 // Puts the known ways on foot in place of the guessed ones. Stops without one cannot be reached.
@@ -53,7 +72,7 @@ fn on_foot(place: Option<Place>, ways: &[(String, f64)], net: &Network, o: &Plan
 	for (id, meters) in ways {
 		let Some((pid, stop)) = id.split_once(':') else { continue };
 		let Some(fi) = net.providers.iter().position(|p| p.id() == pid) else { continue };
-		let Some(&si) = net.feeds[fi].stop_idx.get(stop) else { continue };
+		let Some(&si) = net.feeds[fi].stop_idx.get(stop).filter(|&&s| !net.feeds[fi].guessed(s as usize)) else { continue };
 		let g = net.offsets[fi] + si;
 		if !place.points.iter().any(|p| p.0 == g) {
 			place.points.push((g, (meters / 1.3 * o.walk_factor).round() as i32, meters / 1.3));
@@ -192,11 +211,11 @@ fn refine(net: &Network, j: &mut Journey, access: &[(u32, i32)], egress: &[(u32,
 				} else {
 					let (x, y) = (net.foot_offsets[s as usize] as usize, net.foot_offsets[s as usize + 1] as usize);
 					match (x..y).find(|&e| net.foot_to[e] == b.stops[k]) {
-						Some(e) => (net.foot_dur[e] as f64 * o.walk_factor).round() as i32,
+						Some(e) => o.walk(net, s, e),
 						None => continue,
 					}
 				};
-				if dur < best.0 && ta[i * 2] + dur + o.min_transfer.max(60) <= tb[k * 2 + 1] {
+				if dur < best.0 && dur < i32::MAX / 4 && ta[i * 2] + dur + o.min_transfer.max(60) <= tb[k * 2 + 1] {
 					best = (dur, i, k);
 				}
 			}
@@ -247,7 +266,7 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 			})
 			.collect::<Vec<bool>>()
 	});
-	let ropt = Options { max_rounds: o.max_transfers.min(4) + 1, min_transfer: o.min_transfer.clamp(0, 900), walk_factor: o.walk_factor, max_walk_sec: walk_sec(o.max_walk), allowed };
+	let ropt = Options { max_rounds: o.max_transfers.min(4) + 1, min_transfer: o.min_transfer.clamp(0, 900), walk_factor: o.walk_factor, max_walk_sec: walk_sec(o.max_walk), allowed, foot: changes_on_foot(&net, o) };
 	if a.points.is_empty() || b.points.is_empty() {
 		return json!({ "Journeys": [], "Error": "no-stops-nearby" });
 	}
@@ -335,7 +354,7 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 	json!({
 		"From": { "Name": a.name, "Lat": a.lat, "Lon": a.lon },
 		"To": { "Name": b.name, "Lat": b.lat, "Lon": b.lon },
-		"WalkOnly": if direct < o.max_walk.max(500.0) { json!({ "Distance": (direct * 1.3).round() as i64, "Duration": (walk_sec(direct * 1.3) as f64 * o.walk_factor).round() as i64 }) } else { Value::Null },
+		"WalkOnly": if direct < o.max_walk.max(4000.0) { json!({ "Distance": (direct * 1.3).round() as i64, "Duration": (walk_sec(direct * 1.3) as f64 * o.walk_factor).round() as i64 }) } else { Value::Null },
 		"Journeys": pareto,
 		"Providers": providers.iter().map(|p| p.id().to_string()).collect::<Vec<_>>(),
 	})
@@ -392,7 +411,7 @@ async fn describe(net: &Network, j: &Journey, a: &Place, b: &Place, rt_cache: &m
 				let mode = line.mode;
 				let stop = |st: usize| {
 					let s = f.st_stop[st] as usize;
-					json!({ "Id": format!("{}:{}", prov.id(), f.stop_ids[s]), "Name": f.stop_names[s], "Platform": non_empty(&f.stop_platform[s]), "Lat": f.stop_lat[s], "Lon": f.stop_lon[s] })
+					json!({ "Id": format!("{}:{}", prov.id(), f.stop_ids[s]), "Name": f.stop_names[s], "Platform": non_empty(&f.stop_platform[s]), "Approx": f.guessed(s), "Lat": f.stop_lat[s], "Lon": f.stop_lon[s] })
 				};
 				let (start, end) = (abs(run.times[from * 2 + 1]), abs(run.times[to * 2]));
 				rides.push((start, end, pb.predicted, pa.predicted, status, mode));

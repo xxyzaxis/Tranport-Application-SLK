@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.9.0
+
+- Žilina city transport has the right timetable for school holidays and Christmas, from the operator's published plan: weekend service on December 28 to 31, the last departures on December 24 with the extra line 50, and the first departures on January 1. Before, these days showed buses that do not run.
+- Planner: every trip is checked before it is shown. The bus runs that day, there is time for each change on foot, and every walk has a real way. What fails is left out and another trip is looked for.
+- Planner: walking never crosses a river, a railway or a motorway where there is no bridge or path, keeps off yards with gates, and goes to where the stop really is.
+- Planner: canceled buses and changes missed because of a delay are not offered. Plans for now refresh by themselves.
+- Planner: when walking the whole way is quicker than the next bus, it says so. When no stop is near, a timetable is missing or the streets did not load, it says that too.
+- Fixed: in rare cases a trip could lose its first bus, or a closer connection was not found.
+- Stops whose place an operator did not publish are marked as approximate, and nobody is sent to them on foot.
+
 ## v4.8.0
 
 - Planner: you get on, change and get off where it makes sense. Before, it could send you to a faraway stop although the same bus passes one next to you.

@@ -379,6 +379,10 @@ pub fn is_holiday(date: u32) -> bool {
 	if [101, 106, 501, 705, 829, 1101, 1224, 1225, 1226].contains(&md) {
 		return true;
 	}
+	// Working days in 2026 only (law 241/1993, § 4b).
+	if [508, 915].contains(&md) && date / 10000 != 2026 {
+		return true;
+	}
 	let (m, d) = easter((date / 10000) as i32);
 	let sunday = (date / 10000) * 10000 + m * 100 + d;
 	date == add_days(sunday, -2) || date == add_days(sunday, 1)
@@ -390,8 +394,65 @@ fn day_code(date: u32, today: u32, today_code: Option<&str>, days: &BTreeMap<Str
 			return Some(c.to_string());
 		}
 	}
-	let want = if weekday(date) >= 5 || is_holiday(date) { "SN" } else { "PC" };
-	days.contains_key(want).then(|| want.to_string())
+	let known = plan()["days"][date.to_string()]["code"].as_str().map(String::from);
+	let want = known.unwrap_or_else(|| if weekday(date) >= 5 || is_holiday(date) { "SN" } else if school_break(date) && days.contains_key("PL") { "PL" } else { "PC" }.into());
+	days.contains_key(&want).then_some(want)
+}
+
+// Days known ahead: school breaks and the Christmas service, see the file.
+fn plan() -> &'static Value {
+	static PLAN: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+	PLAN.get_or_init(|| serde_json::from_str(include_str!("dpmz-days.json")).expect("dpmz-days.json"))
+}
+
+fn school_break(date: u32) -> bool {
+	arr(&plan()["breaks"]).iter().any(|b| (b[0].as_u64().unwrap_or(0)..=b[1].as_u64().unwrap_or(0)).contains(&(date as u64)))
+}
+
+fn minutes(v: &Value) -> i32 {
+	v.as_str().and_then(|x| x.split_once(':')).and_then(|(h, m)| Some(h.parse::<i32>().ok()? * 60 + m.parse::<i32>().ok()?)).unwrap_or(0)
+}
+
+struct Run<'a> {
+	line: &'a str,
+	day: &'a str,
+	headsign: &'a str,
+	// Stop names with the minute of the day.
+	calls: Vec<(String, i32)>,
+}
+
+// Whether a trip runs on a day with its own rules. A rule names the last (or first) departure from a stop;
+// a trip that fits none of the named ones is kept only when it is safe for all of them.
+fn runs_on(date: u32, code: &str, run: &Run) -> bool {
+	let rule = &plan()["days"][date.to_string()]["lines"][run.line];
+	if rule["off"].as_bool() == Some(true) || run.day != rule["code"].as_str().unwrap_or(code) {
+		return false;
+	}
+	let Some(start) = run.calls.first().map(|c| c.1) else { return false };
+	if let Some(only) = rule["only"].as_array() {
+		return only.iter().any(|t| minutes(t) == start);
+	}
+	for (key, sign) in [("until", 1), ("from", -1)] {
+		let list = arr(&rule[key]);
+		if list.is_empty() {
+			continue;
+		}
+		let fits: Vec<(i32, i32)> = list
+			.iter()
+			.filter(|e| e[2].as_str().is_none_or(|h| h == run.headsign))
+			.filter_map(|e| {
+				let name = e[1].as_str()?;
+				// With a direction the named stop may lie on the way, otherwise it is where the trip starts.
+				let calls = if e[2].is_string() { &run.calls[..] } else { &run.calls[..1] };
+				calls.iter().find(|c| name == "*" || c.0.starts_with(name)).map(|c| (c.1, minutes(&e[0])))
+			})
+			.collect();
+		let good = if fits.is_empty() { list.iter().all(|e| sign * start <= sign * minutes(&e[0])) } else { fits.iter().all(|(at, end)| sign * at <= sign * end) };
+		if !good {
+			return false;
+		}
+	}
+	true
 }
 
 fn hms(min: i32) -> String {
@@ -445,14 +506,18 @@ fn build_zip(base: &str, versions: &[(Version, u32, u32)], today: u32, today_cod
 	let (mut start, mut end) = (u32::MAX, 0u32);
 	for (v, from, to) in versions {
 		let mut date = *from;
+		let mut codes: Vec<(u32, String)> = vec![];
 		while date <= *to {
 			if let Some(code) = day_code(date, today, today_code, &v.days) {
 				cal_rows.push(vec![format!("{}-{code}", v.id), date.to_string(), "1".into()]);
 				start = start.min(date);
 				end = end.max(date);
+				codes.push((date, code));
 			}
 			date = add_days(date, 1);
 		}
+		let special: Vec<&(u32, String)> = codes.iter().filter(|(d, _)| plan()["days"][d.to_string()]["lines"].is_object()).collect();
+		let mut services: BTreeMap<(String, Vec<u32>), String> = BTreeMap::new();
 		for (vid, var) in &v.variants {
 			for (k, p) in var.shape.iter().enumerate() {
 				shape_rows.push(vec![format!("{}-{vid}", v.id), format!("{:.6}", p[0]), format!("{:.6}", p[1]), k.to_string()]);
@@ -464,10 +529,54 @@ fn build_zip(base: &str, versions: &[(Version, u32, u32)], today: u32, today_cod
 			let first = t.times.iter().position(|x| x.is_some());
 			let last = t.times.iter().rposition(|x| x.is_some());
 			let (Some(a), Some(b)) = (first, last) else { continue };
-			trip_rows.push(vec![tid.clone(), var.route.clone(), format!("{}-{}", v.id, t.day), var.headsign.clone(), format!("{}-{}", v.id, t.variant)]);
+			let run = Run { line: &var.route, day: &t.day, headsign: &var.headsign, calls: (a..=b).filter_map(|k| Some((base_name(&v.stops.get(&var.stops[k])?.name), t.times[k]?))).collect() };
+			// Trips that differ from their day type on some days get a service of their own.
+			let odd: Vec<u32> = special.iter().filter(|(d, code)| runs_on(*d, code, &run) != (*code == t.day)).map(|(d, _)| *d).collect();
+			let service = if odd.is_empty() {
+				format!("{}-{}", v.id, t.day)
+			} else {
+				let n = services.len();
+				services.entry((t.day.clone(), odd)).or_insert_with(|| format!("{}-{}-x{n}", v.id, t.day)).clone()
+			};
+			trip_rows.push(vec![tid.clone(), var.route.clone(), service, var.headsign.clone(), format!("{}-{}", v.id, t.variant)]);
 			for k in a..=b {
 				let time = t.times[k].map(hms).unwrap_or_default();
 				st_rows.push(vec![tid.clone(), time.clone(), time, var.stops[k].to_string(), (k + 1).to_string()]);
+			}
+		}
+		for ((day, odd), service) in &services {
+			for (date, code) in &codes {
+				if (code == day) != odd.contains(date) {
+					cal_rows.push(vec![service.clone(), date.to_string(), "1".into()]);
+				}
+			}
+		}
+	}
+	for (v, from, to) in versions {
+		for (date, day) in plan()["days"].as_object().into_iter().flatten() {
+			let Some(date) = date.parse::<u32>().ok().filter(|d| from <= d && d <= to) else { continue };
+			for (n, x) in arr(&day["extra"]).iter().enumerate() {
+				let offsets = arr(&x["offsets"]);
+				let name = |id: i64| v.stops.get(&id).map(|s| base_name(&s.name)).unwrap_or_default();
+				// The stops come from the same line's regular way, the times from the published table.
+				let way = v.variants.iter().find(|(_, w)| {
+					Some(w.route.as_str()) == x["line"].as_str() && w.stops.len() == offsets.len() && name(w.stops[0]).starts_with(x["first"].as_str().unwrap_or("-")) && w.stops.last().is_some_and(|e| name(*e).starts_with(x["last"].as_str().unwrap_or("-")))
+				});
+				let Some((vid, way)) = way else { continue };
+				let service = format!("{}-extra-{date}", v.id);
+				if n == 0 {
+					cal_rows.push(vec![service.clone(), date.to_string(), "1".into()]);
+				}
+				for (m, t) in arr(&x["starts"]).iter().enumerate() {
+					let tid = format!("{}-x{date}{n}{m:02}", v.id);
+					let whole = offsets.iter().all(|o| !o.is_null());
+					trip_rows.push(vec![tid.clone(), way.route.clone(), service.clone(), st(&x["headsign"]), if whole { format!("{}-{vid}", v.id) } else { String::new() }]);
+					for (k, o) in offsets.iter().enumerate() {
+						let Some(o) = o.as_i64() else { continue };
+						let time = hms(minutes(t) + o as i32);
+						st_rows.push(vec![tid.clone(), time.clone(), time, way.stops[k].to_string(), (k + 1).to_string()]);
+					}
+				}
 			}
 		}
 	}
@@ -933,5 +1042,32 @@ mod tests {
 		assert!(is_holiday(20270326));
 		assert!(is_holiday(20270329));
 		assert!(!is_holiday(20261214));
+		assert!(!is_holiday(20260915));
+		assert!(is_holiday(20270915));
+	}
+
+	#[test]
+	fn days_ahead() {
+		let days: BTreeMap<String, String> = ["PC", "PL", "SN"].iter().map(|c| (c.to_string(), String::new())).collect();
+		let code = |d| day_code(d, 20261217, None, &days).unwrap();
+		assert_eq!((code(20261222).as_str(), code(20261223).as_str(), code(20261224).as_str()), ("PC", "PL", "SN"));
+		assert_eq!((code(20261228).as_str(), code(20261231).as_str(), code(20270104).as_str(), code(20270108).as_str()), ("SN", "SN", "PL", "PC"));
+		assert_eq!((code(20270201).as_str(), code(20270202).as_str(), code(20270217).as_str(), code(20270220).as_str()), ("PL", "PC", "PL", "SN"));
+	}
+
+	#[test]
+	fn christmas_trips() {
+		let run = |line: &'static str, day: &'static str, headsign: &'static str, calls: &[(&str, i32)]| Run { line, day, headsign, calls: calls.iter().map(|c| (c.0.to_string(), c.1)).collect() };
+		let eve = 20261224;
+		assert!(runs_on(eve, "SN", &run("3", "SN", "Solinky", &[("Jaseňová", 802)])));
+		assert!(!runs_on(eve, "SN", &run("3", "SN", "Solinky", &[("Jaseňová", 832)])));
+		assert!(!runs_on(eve, "SN", &run("3", "PC", "Solinky", &[("Jaseňová", 600)])));
+		assert!(!runs_on(eve, "SN", &run("26", "SN", "x", &[("Dolná", 600)])));
+		assert!(runs_on(eve, "SN", &run("21", "SN", "Považský Chlmec", &[("Bánová", 1080), ("Hurbanova", 1098)])));
+		assert!(!runs_on(eve, "SN", &run("21", "SN", "Považský Chlmec", &[("Bánová", 1110), ("Hurbanova", 1128)])));
+		assert!(runs_on(20261228, "SN", &run("26", "PL", "x", &[("Dolná", 600)])));
+		assert!(!runs_on(20261228, "SN", &run("26", "SN", "x", &[("Dolná", 600)])));
+		assert!(!runs_on(20270101, "SN", &run("4", "SN", "x", &[("Fatranská", 300)])));
+		assert!(runs_on(20270101, "SN", &run("4", "SN", "x", &[("Fatranská", 371)])));
 	}
 }

@@ -32,6 +32,8 @@ pub struct GtfsFeed {
 	pub stop_lat: Vec<f64>,
 	pub stop_lon: Vec<f64>,
 	pub stop_platform: Vec<String>,
+	// Stops whose place is only a guess (see place_unlocated). Nobody is sent there on foot.
+	pub stop_guess: Vec<bool>,
 	pub stop_type: Vec<u8>,
 	pub stop_idx: HashMap<String, u32>,
 	pub stop_parent: Vec<i32>,
@@ -110,6 +112,7 @@ impl GtfsFeed {
 			stop_lat: vec![],
 			stop_lon: vec![],
 			stop_platform: vec![],
+			stop_guess: vec![],
 			stop_type: vec![],
 			stop_idx: HashMap::new(),
 			stop_parent: vec![],
@@ -351,7 +354,12 @@ impl GtfsFeed {
 			let p = near.unwrap_or(h);
 			self.stop_lat[i] = p.0;
 			self.stop_lon[i] = p.1;
+			self.stop_guess[i] = true;
 		}
+	}
+
+	pub fn guessed(&self, s: usize) -> bool {
+		self.stop_guess.get(s).copied().unwrap_or(false)
 	}
 
 	/// Some operators publish stops without a position (0,0 or -1,-1, which would put them off the
@@ -366,6 +374,7 @@ impl GtfsFeed {
 		let n = self.stop_ids.len();
 		self.drop_misplaced();
 		let real: Vec<bool> = (0..n).map(|i| self.located(i)).collect();
+		self.stop_guess = real.iter().map(|r| !r).collect();
 		if real.iter().all(|&r| r) {
 			return;
 		}
@@ -473,6 +482,7 @@ impl GtfsFeed {
 				if let Some((la, lo)) = super::places::osm_stop(&self.stop_names[i], (self.stop_lat[i], self.stop_lon[i])) {
 					self.stop_lat[i] = la;
 					self.stop_lon[i] = lo;
+					self.stop_guess[i] = false;
 				}
 			}
 		}

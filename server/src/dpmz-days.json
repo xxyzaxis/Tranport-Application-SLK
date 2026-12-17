@@ -1,0 +1,83 @@
+{
+	"about": "Days the DPMŽ website does not tell in advance. Breaks: Ministry of Education, terms of school holidays 2026/2027 and 2027/2028 (Žilina region). Days: DPMŽ, Prevádzka MHD počas vianočného obdobia (dpmz.sk/userfiles, VIANOCE 2026.pdf and vianoce 2026 mimoriadne spoje.pdf). Codes: PC school weekday, PL school holiday weekday, SN weekend and holiday. until: last departures, from: first departures, as [time, stop, headsigns].",
+	"breaks": [[20261029, 20261030], [20261223, 20270107], [20270201, 20270201], [20270215, 20270219], [20270325, 20270330], [20270701, 20270831], [20271028, 20271029], [20271223, 20280107], [20280204, 20280204], [20280306, 20280310], [20280413, 20280418], [20280703, 20280901]],
+	"days": {
+		"20261224": {
+			"code": "SN",
+			"lines": {
+				"1": { "off": true },
+				"3": { "until": [["13:22", "Jaseňová"]] },
+				"4": { "until": [["13:11", "Fatranská"]] },
+				"5": { "until": [["13:22", "Fatranská"], ["13:26", "Jaseňová"]] },
+				"6": { "until": [["13:12", "DUBEŇ obch. centrum"], ["13:13", "Stodolova"], ["13:26", "Matice slovenskej"]] },
+				"7": { "off": true },
+				"14": { "until": [["13:23", "Matice slovenskej"]] },
+				"16": { "off": true },
+				"20": { "off": true },
+				"21": { "until": [["18:18", "Hurbanova", "Považský Chlmec"], ["18:40", "Hurbanova", "Bánová"]] },
+				"22": { "until": [["18:23", "Železničná stanica", "Brodno"], ["18:32", "Železničná stanica", "Bytčica"]] },
+				"23": { "until": [["16:05", "Železničná stanica"], ["16:18", "Dolná"]] },
+				"24": { "until": [["18:30", "Železničná stanica", "Priehradná"], ["18:40", "Železničná stanica", "Magočovská"]] },
+				"26": { "off": true },
+				"27": { "until": [["16:19", "Hurbanova", "Stodolova"], ["18:35", "Hurbanova", "Zástranie"]] },
+				"29": { "until": [["16:36", "Železničná stanica"], ["17:02", "Žilinská Lehota"]] },
+				"30": { "until": [["16:33", "Železničná stanica"], ["16:47", "Vranie"]] },
+				"31": { "until": [["17:42", "Železničná stanica", "Kvačalova, DPMŽ"], ["18:16", "Železničná stanica", "Asanačný podnik"]] },
+				"50": { "until": [["12:00", "*"]] },
+				"67": { "off": true }
+			},
+			"extra": [
+				{
+					"line": "50", "headsign": "Stodolova", "first": "Železničná stanica", "last": "Stodolova",
+					"offsets": [0, 2, 4, 6, 7, 9, 12, 13, 15, 17, 20, 21, 23, 24, 27, 28, 29, 32, 33, 34, 35, 36, 37, 38, 40, 41, 43],
+					"starts": ["14:15", "14:45", "15:15", "15:45", "16:15", "16:45", "17:45", "18:45", "19:40", "20:40", "21:40", "22:40"]
+				},
+				{
+					"line": "50", "headsign": "Železničná stanica", "first": "Stodolova", "last": "Železničná stanica",
+					"offsets": [0, 1, 2, 5, 6, 7, 8, 10, 11, 13, 14, 15, 16, 18, 20, 21, 23, 26, 28, 29, 30, 33, 34, 36, 37],
+					"starts": ["13:35", "14:05", "14:35", "15:05", "15:35", "16:05", "16:35", "17:05", "18:40", "19:45", "20:45", "21:45"]
+				},
+				{
+					"line": "50", "headsign": "Železničná stanica", "first": "Stodolova", "last": "Železničná stanica",
+					"offsets": [0, 1, 2, 5, 6, 7, 8, 10, 11, 13, 14, 15, 16, 18, 20, 21, 23, 26, 28, 29, 30, null, null, 36, 37],
+					"starts": ["17:40"]
+				}
+			]
+		},
+		"20261225": { "code": "SN", "lines": { "50": { "from": [["12:00", "*"]] } } },
+		"20261226": { "code": "SN" },
+		"20261227": { "code": "SN" },
+		"20261228": { "code": "SN", "lines": { "26": { "code": "PL" } } },
+		"20261229": { "code": "SN" },
+		"20261230": { "code": "SN", "lines": { "26": { "code": "PL" } } },
+		"20261231": { "code": "SN" },
+		"20270101": {
+			"code": "SN",
+			"lines": {
+				"1": { "off": true },
+				"3": { "from": [["06:02", "Jaseňová"]] },
+				"4": { "from": [["06:11", "Fatranská"]] },
+				"5": { "from": [["06:02", "Fatranská"], ["06:06", "Jaseňová"]] },
+				"6": { "from": [["06:06", "Matice slovenskej"], ["06:13", "Stodolova"]] },
+				"7": { "off": true },
+				"14": { "from": [["06:03", "Matice slovenskej"]] },
+				"16": { "off": true },
+				"20": { "off": true },
+				"21": { "from": [["06:01", "Považský Chlmec"], ["06:06", "Bánová"]] },
+				"22": { "from": [["06:06", "Brodno"], ["06:09", "Bytčica"]] },
+				"24": { "from": [["06:00", "Magočovská"], ["06:12", "Priehradná"]] },
+				"27": { "from": [["06:12", "Zástranie"], ["07:37", "Stodolova"]] },
+				"29": { "from": [["06:41", "Železničná stanica"], ["07:07", "Žilinská Lehota"]] },
+				"30": { "from": [["06:53", "Železničná stanica"], ["07:07", "Vranie"]] },
+				"31": { "from": [["06:07", "Kvačalova, DPMŽ"], ["06:41", "Rybné nám", "Železničná stanica"]] },
+				"50": { "only": ["04:50"] }
+			}
+		},
+		"20270102": { "code": "SN" },
+		"20270103": { "code": "SN" },
+		"20270104": { "code": "PL" },
+		"20270105": { "code": "PL" },
+		"20270106": { "code": "SN" },
+		"20270107": { "code": "PL" }
+	}
+}
