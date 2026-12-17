@@ -1,4 +1,6 @@
 import { favKey } from '../core/favorites.js';
+import { FIXED_TABS, homeParts, ordered, switchPart, tabOn } from '../core/layout.js';
+import { sorter } from '../ui/sorter.js';
 import { confirmDialog } from '../ui/dialog.js';
 import { reapply } from '../ui/sheet.js';
 import { signOut } from '../core/account.js';
@@ -18,7 +20,7 @@ import { api, post, inBrowser } from '../core/api.js';
 import { APP_VERSION } from '../core/version.js';
 import { checkForUpdate, isNative } from './update.js';
 import { widgetsSupported, listWidgets, widgetName, typeOf } from '../core/widgets.js';
-import { pref, setPref, PRESETS, applyPreset, matchPreset } from '../core/prefs.js';
+import { DEFAULTS, pref, setPref, PRESETS, applyPreset, matchPreset } from '../core/prefs.js';
 import { clockOffsetSec } from '../core/clock.js';
 import { normalize } from '../core/text.js';
 import { CATEGORIES, ITEMS, itemValue, setItem, quickEligible } from './settings-items.js';
@@ -255,6 +257,15 @@ export function mount(el, args, ctx) {
 			case 'widgets':
 				if (!widgets) return skeleton(3);
 				return h('div', null, h('div', { class: 'sub-h' }, t('S_WidgetList')), widgets.length ? widgets.map((w) => h('button', { class: 'row', onclick: () => ctx.go(`widget/${w.Id}`) }, icon({ next: 'timer', departures: 'list', route: 'route', nearby: 'locate', favorites: 'star', alerts: 'alert' }[typeOf(w)] ?? 'list'), h('div', { class: 'main' }, h('span', { class: 't1' }, widgetName(typeOf(w))), h('span', { class: 't2' }, w.Config?.Title || (w.Config?.From && w.Config?.To ? `${w.Config.From.Name} → ${w.Config.To.Name}` : '') || w.Config?.Stop?.Name || (['favorites', 'nearby', 'alerts'].includes(typeOf(w)) ? '' : t('WidgetPickStop')))), icon('chev', 's'))) : h('div', { class: 'note' }, icon('info'), h('div', null, t('WidgetNone'))), h('div', { class: 'sub-h' }, t('S_WDefaults'), h('span', { class: 't2' }, t('S_WDefaultsDesc'))));
+			case 'homeOrder':
+				return h('div', null, h('div', { class: 'sub-h' }, t('L_Home'), h('span', { class: 't2' }, t('L_HomeDesc'))), order(homeParts(), 'Layout.Home', 'Layout.HomeOff'));
+			case 'tabOrder': {
+				const list = [['city', 'city', 'City'], ['trains', 'train', 'Trains', 'TabTrains'], ['sad', 'coach', 'SAD', 'TabSad'], ['planner', 'route', 'Planner', 'TabPlanner'], ['settings', 'gear', 'Settings']];
+				const tabs = list.filter((x) => !x[3] || cfg(x[3])).map(([Id, Icon, Label]) => ({ Id, Icon, Label, On: tabOn(Id), Fixed: FIXED_TABS.includes(Id) }));
+				return h('div', null, h('div', { class: 'sub-h' }, t('L_Tabs'), h('span', { class: 't2' }, t('L_TabsDesc'))), order(ordered(tabs, pref('Layout.Tabs', s)), 'Layout.Tabs', 'Layout.TabsOff'));
+			}
+			case 'layoutReset':
+				return h('button', { class: 'row', type: 'button', onclick: () => setPref('Layout', structuredClone(DEFAULTS.Layout)) }, icon('sync'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('L_Reset'))));
 			case 'favorites':
 				return favorites();
 			case 'clearRecent':
@@ -324,6 +335,11 @@ export function mount(el, args, ctx) {
 		}
 	}
 
+	const order = (list, path, off) => sorter(list.map((x) => ({
+		Key: x.Id, Name: t(x.Label), Body: [icon(x.Icon, 's'), h('div', { class: 'main' }, h('span', { class: 't1' }, t(x.Label)))],
+		End: x.Fixed ? null : h('input', { type: 'checkbox', class: 'tg', checked: x.On ? true : null, 'aria-label': t(x.Label), onchange: (e) => switchPart(off, x.Id, e.target.checked) }),
+	})), (keys) => setPref(path, keys));
+
 	function favorites() {
 		const fav = store.Get('favorites');
 		const del = (fn) => (e) => {
@@ -332,12 +348,19 @@ export function mount(el, args, ctx) {
 			toast(t('Removed'));
 		};
 		const bin = (fn) => h('button', { class: 'ib', 'aria-label': t('Remove'), title: t('Remove'), onclick: del(fn) }, icon('trash'));
-		const group = (title, list, render) => h('div', null, h('div', { class: 'sub-h' }, title), list.length ? list.map(render) : h('div', { class: 't2 pad' }, t('S_NoneYet')));
+		// Dragging means "my order", so it also switches the sorting of the city screen to it.
+		const group = (title, name, key, body, text) => {
+			const list = fav[name] ?? [];
+			return h('div', null, h('div', { class: 'sub-h' }, title), list.length ? sorter(list.map((x) => ({ Key: key(x), Name: text(x), Body: body(x), End: bin((y) => { y[name] = y[name].filter((z) => key(z) !== key(x)); }) })), (keys) => {
+				store.Update('favorites', (y) => { y[name] = ordered(y[name], keys, key); });
+				if (name === 'Stops') setPref('Layout.FavSort', 'own');
+			}) : h('div', { class: 't2 pad' }, t('S_NoneYet')));
+		};
 		return h('div', null,
-			group(t('S_FavStops'), fav.Stops, (f) => h('div', { class: 'sw-row' }, icon('star', 's'), h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name), f.Dir ? h('span', { class: 't2' }, f.Dir) : null), bin((x) => { x.Stops = x.Stops.filter((y) => favKey(y) !== favKey(f)); }))),
-			group(t('S_FavLines'), fav.Lines, (l) => h('div', { class: 'sw-row' }, badge(l), h('div', { class: 'main' }, h('span', { class: 't1' }, (l.Destinations ?? []).join(' ↔ '))), bin((x) => { x.Lines = x.Lines.filter((y) => !(y.Provider === l.Provider && y.Id === l.Id)); }))),
-			group(t('S_FavTrips'), fav.Trips ?? [], (x) => h('div', { class: 'sw-row' }, badge(x.Line), h('div', { class: 'main' }, h('span', { class: 't1' }, `${x.From} → ${x.Headsign}`), h('span', { class: 't2' }, x.Number ? `${t('TrainNo')} ${x.Number}` : x.Time)), bin((y) => { y.Trips = (y.Trips ?? []).filter((z) => !(z.Provider === x.Provider && z.TripId === x.TripId)); }))),
-			group(t('S_FavJourneys'), fav.Journeys, (j) => h('div', { class: 'sw-row' }, icon('route', 's'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${j.From.Label} → ${j.To.Label}`)), bin((x) => { x.Journeys = x.Journeys.filter((y) => !(y.From.Spec === j.From.Spec && y.To.Spec === j.To.Spec)); }))),
+			group(t('S_FavStops'), 'Stops', favKey, (f) => [icon('star', 's'), h('div', { class: 'main' }, h('span', { class: 't1' }, f.Name), f.Dir ? h('span', { class: 't2' }, f.Dir) : null)], (f) => f.Name),
+			group(t('S_FavLines'), 'Lines', (l) => `${l.Provider}|${l.Id}`, (l) => [badge(l), h('div', { class: 'main' }, h('span', { class: 't1' }, (l.Destinations ?? []).join(' ↔ ')))], (l) => l.Name),
+			group(t('S_FavTrips'), 'Trips', (x) => `${x.Provider}|${x.TripId}`, (x) => [badge(x.Line), h('div', { class: 'main' }, h('span', { class: 't1' }, `${x.From} → ${x.Headsign}`), h('span', { class: 't2' }, x.Number ? `${t('TrainNo')} ${x.Number}` : x.Time))], (x) => x.Headsign),
+			group(t('S_FavJourneys'), 'Journeys', (j) => `${j.From.Spec}|${j.To.Spec}`, (j) => [icon('route', 's'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${j.From.Label} → ${j.To.Label}`))], (j) => `${j.From.Label} → ${j.To.Label}`),
 		);
 	}
 

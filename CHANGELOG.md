@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.6.0
+
+- Plan a trip: a button under the search on the city screen opens the planner with the city's buses, trains and regional buses all selected.
+- Planner: choose how to go. Tick any mix of the city operator, ZSSK and each regional operator.
+- Planner: Direct only shows just the lines that go all the way to your destination.
+- Make the app yours: in Settings, Layout (or Edit this screen under the city screen) drag the parts of the home screen and the menu into your order and switch off what you do not use.
+- Favorites can be dragged into your own order, or sorted by next departure or name.
+- The planner leaves out rides that need more walking than going on foot the whole way.
+- The planner map shows stops and main stations at every zoom. Traffic is hidden, only the buses and trains of the trips found are on it.
+
 ## v4.5.1
 
 - A stop always shows all of its sides. Before, only those with a bus in the next 3 hours existed, so in the evening a side vanished from the map and the star favorited the whole station.

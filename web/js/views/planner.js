@@ -3,14 +3,16 @@ import { modern } from '../core/design.js';
 import { t, locale } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
-import { usableIds } from '../core/catalog.js';
+import { provider } from '../core/catalog.js';
+import { allWays, chosenWays, setWays } from '../core/ways.js';
+import { LiveTask } from '../core/live.js';
 import { lastPosition, requestPosition } from '../core/location.js';
 import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../core/format.js';
 import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor, countdownEl } from '../ui/components.js';
 import { resolve } from '../core/arrival.js';
-import { pref, keepHistory } from '../core/prefs.js';
-import { setRoute, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
-import { stopsFeed } from './shared.js';
+import { pref, setPref, keepHistory } from '../core/prefs.js';
+import { setRoute, setVehicles, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
+import { majorFeed, stopsFeed, vehicleItem } from './shared.js';
 import { cfg } from '../core/remote.js';
 
 const state = { From: null, To: null, Time: null, Result: null, Open: -1 };
@@ -32,11 +34,7 @@ function sameJourney(a, b) {
 	return a && b && a.From.Spec === b.From.Spec && a.To.Spec === b.To.Spec;
 }
 
-function plannerProviders() {
-	const all = usableIds(null);
-	const chosen = pref('Planner.Providers').filter((id) => all.includes(id));
-	return chosen.length ? chosen : all;
-}
+const WAY_ICON = { city: 'bus', rail: 'train', regional: 'coach' };
 
 function defaultPlaces() {
 	if (state.From || state.To) return;
@@ -54,8 +52,11 @@ function sortJourneys(list) {
 }
 
 export function mount(el, args, ctx) {
+	const fresh = sessionStorage.getItem('sp.newplan');
+	sessionStorage.removeItem('sp.newplan');
+	if (fresh) Object.assign(state, { From: null, To: null, Time: null, Result: null });
 	defaultPlaces();
-	const providers = plannerProviders();
+	let providers = chosenWays();
 	const fromIn = h('input', { placeholder: t('From'), 'aria-label': t('From'), autocomplete: 'off', value: placeLabel(state.From) });
 	const toIn = h('input', { placeholder: t('To'), 'aria-label': t('To'), autocomplete: 'off', value: placeLabel(state.To) });
 	const sug = h('ul', { class: 'sug' });
@@ -92,10 +93,29 @@ export function mount(el, args, ctx) {
 		drawPins();
 		run();
 	} }, icon('swap'));
+	const ways = allWays();
+	const wayText = (ids) => (ways.every((id) => ids.includes(id)) ? t('Way_all') : ids.map((id) => provider(id).Short).join(' + '));
+	let wayTimer = 0;
+	const wayDd = ways.length > 1 ? dropdown({ label: t('WaysTitle'), value: providers, multi: wayText, options: [['', t('Way_all'), 'route'], ...ways.map((id) => [id, provider(id).Short, WAY_ICON[provider(id).Category] ?? 'bus', t(`Way_${provider(id).Category}`)])], onChange: (v) => {
+		providers = v;
+		setWays(v);
+		clearTimeout(wayTimer);
+		wayTimer = setTimeout(() => {
+			feed();
+			run();
+		}, 500);
+	} }) : null;
+	const directChip = h('button', { class: `chip ${pref('Planner.Direct') ? 'on' : ''}`, type: 'button', 'aria-pressed': pref('Planner.Direct') ? 'true' : 'false', onclick: () => direct(!pref('Planner.Direct')) }, t('DirectOnly'));
+	function direct(on) {
+		setPref('Planner.Direct', on);
+		directChip.classList.toggle('on', on);
+		directChip.setAttribute('aria-pressed', on ? 'true' : 'false');
+		run();
+	}
 	const sign = (to) => (modern ? h('span', { class: `sym ${to ? 'to' : ''}`.trim() }, icon(to ? 'flag' : 'pin')) : h('span', { class: `mk ${to ? 'to' : ''}`.trim() }));
 	const box = h('div', { class: 'pl' }, sign(false), fromIn, swap, h('span', { class: 'dv' }), sign(true), toIn);
 	const results = h('div', { class: 'multi' });
-	patch(el, topBar({ title: t('Planner') }), box, h('div', { class: 'pltime', style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), sug, results);
+	patch(el, topBar({ title: t('Planner') }), box, h('div', { class: 'pltime', style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), h('div', { class: 'plways' }, wayDd ? h('span', { class: 'lab' }, t('WaysTitle')) : null, wayDd, directChip), sug, results);
 
 	let active = null, ctl = null, timer = 0, pickMode = null;
 
@@ -184,6 +204,7 @@ export function mount(el, args, ctx) {
 				try {
 					const r = await api('/api/stops/search', { signal: ctl.signal, params: { q, providers, lat: pos?.Lat?.toFixed(3), lon: pos?.Lon?.toFixed(3) } });
 					showSug(r.Places.slice(0, 8).map((p) => ({ Label: p.Name, Spec: p.Stops[0], Icon: p.Modes?.[0] ?? 'pin', Sub: p.Lines?.slice(0, 6).map((l) => l.Name).join(' · '), Lat: p.Lat, Lon: p.Lon })));
+					if (!r.Places.length) patch(sug, h('li', null, empty(t('NoResults'), 'search')));
 				} catch (e) {
 					if (!isAbort(e)) showSug([]);
 				}
@@ -273,7 +294,7 @@ export function mount(el, args, ctx) {
 			);
 		}
 		if (!r) return patch(results, skeleton(4));
-		if (r.Error === 'no-stops-nearby' || !r.Journeys.length) return patch(results, empty(t('NoJourneys')), r.WalkOnly ? note(`${t('Walk')} ${dist(r.WalkOnly.Distance)}`, `${walkMin(r.WalkOnly.Distance)} ${t('Min')}`) : null);
+		if (r.Error === 'no-stops-nearby' || !r.Journeys.length) return patch(results, pref('Planner.Direct') ? [empty(t('NoDirect')), h('button', { class: 'btn w', type: 'button', onclick: () => direct(false) }, icon('transfer'), t('WithChange'))] : empty(t('NoJourneys')), r.WalkOnly ? note(`${t('Walk')} ${dist(r.WalkOnly.Distance)}`, `${walkMin(r.WalkOnly.Distance)} ${t('Min')}`) : null);
 		patch(results,
 			r.WalkOnly && r.WalkOnly.Duration < 900 ? h('div', { class: 'row' }, icon('walk'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${t('Walk')} ${dist(r.WalkOnly.Distance)}`)), h('span', { class: 'tm' }, `${walkMin(r.WalkOnly.Distance)} ${t('Min')}`)) : null,
 			sortJourneys(r.Journeys).map((j, i) => {
@@ -285,6 +306,7 @@ export function mount(el, args, ctx) {
 				const row = h('button', { class: 'jr', 'aria-expanded': state.Open === i ? 'true' : 'false', onclick: () => {
 					state.Open = state.Open === i ? -1 : i;
 					draw();
+					buses.Now();
 					if (state.Open === i) showOnMap(j);
 				} },
 					h('div', { class: 'a' }, h('span', { class: 'tt' }, `${hm(j.Departure)} – ${hm(j.Arrival)}`), dayLabel(j.Departure) ? h('span', { class: 'tm' }, dayLabel(j.Departure)) : null, h('span', { class: 'du' }, duration(j.Duration))),
@@ -322,19 +344,61 @@ export function mount(el, args, ctx) {
 		});
 		try {
 			if (!fromRemote) dispatchEvent(new CustomEvent('plan-changed', { detail: { From: state.From, To: state.To, Time: state.Time } }));
-			state.Result = await api('/api/plan', { signal: ctl.signal, params: { from: state.From.Spec, to: state.To.Spec, time: state.Time ?? undefined, providers, limit: cfg('PlanCount'), transfers: pref('Planner.MaxTransfers'), walk: pref('Planner.MaxWalk'), pace: { slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? undefined, change: pref('Planner.Change'), modes: pref('Planner.Modes') } });
+			state.Result = await api('/api/plan', { signal: ctl.signal, params: { from: state.From.Spec, to: state.To.Spec, time: state.Time ?? undefined, providers, limit: cfg('PlanCount'), transfers: pref('Planner.Direct') ? 0 : pref('Planner.MaxTransfers'), walk: pref('Planner.MaxWalk'), pace: { slow: 1.3, fast: 0.8 }[pref('Planner.Pace')] ?? undefined, change: pref('Planner.Change'), modes: pref('Planner.Modes') } });
+			// A ride that takes more walking than going on foot the whole way helps nobody.
+			const foot = state.Result.WalkOnly?.Distance;
+			if (foot) state.Result.Journeys = state.Result.Journeys.filter((j) => (j.Walk ?? 0) < foot);
 		} catch (e) {
 			if (isAbort(e)) return;
 			state.Result = { Journeys: [], Error: 'failed' };
 		}
 		draw();
+		showPlan();
 	}
+
+	// The whole way on the map, so the stops along it are in view.
+	function showPlan() {
+		buses.Now();
+		const pts = [state.From, state.To].filter((p) => Number.isFinite(p?.Lat)).map((p) => [p.Lat, p.Lon]);
+		if (pts.length === 2 && state.Open < 0) {
+			setRoute(null, []);
+			whenMap().then(() => fit(pts, 15));
+		}
+	}
+
+	// No traffic on this map: only the buses and trains of the trips found, or of the one that is open.
+	const buses = new LiveTask(async (signal) => {
+		const all = state.From && state.To ? state.Result?.Journeys ?? [] : [];
+		const list = state.Open >= 0 ? [sortJourneys(all)[state.Open]].filter(Boolean) : all;
+		const now = nowSec();
+		const rides = list.flatMap((j) => j.Legs).filter((l) => l.Kind === 'ride' && provider(l.Provider)?.Capabilities.VehiclePositions && l.Start < now + 5400 && (l.Realtime?.Arrival ?? l.End) > now - 60);
+		if (!rides.length) {
+			setVehicles([]);
+			return 60;
+		}
+		const trips = new Set(rides.map((l) => `${l.Provider}|${l.Trip}`));
+		const la = rides.flatMap((l) => [l.From.Lat, l.To.Lat]), lo = rides.flatMap((l) => [l.From.Lon, l.To.Lon]);
+		const box = [Math.min(...la) - .12, Math.min(...lo) - .18, Math.max(...la) + .12, Math.max(...lo) + .18];
+		const r = await api('/api/vehicles', { signal, params: { bbox: box.map((x) => x.toFixed(4)), providers: [...new Set(rides.map((l) => l.Provider))], estimated: 0 } });
+		setVehicles(r.Vehicles.filter((v) => v.Trip && trips.has(`${v.Provider}|${v.Trip}`)).map(vehicleItem));
+		return r.Refresh ?? 15;
+	}, { interval: 15, min: 5 });
+
+	let stopFeed = () => {};
+	function feed() {
+		stopFeed();
+		const stops = stopsFeed(providers), major = majorFeed(providers);
+		stopFeed = () => {
+			stops();
+			major();
+		};
+	}
+	feed();
 
 	if (state.From && state.To && (!state.Result || nowSec() - (state.Result.Time ?? 0) > 120)) run(true);
 	else draw();
 
 	const fromPoint = (p) => (p.Stop ? { Label: p.Stop.Name, Spec: p.Stop.Id, Lat: p.Lat, Lon: p.Lon } : { Label: t('MapPoint'), Spec: `${p.Lat.toFixed(5)},${p.Lon.toFixed(5)}`, Lat: p.Lat, Lon: p.Lon });
-	const stopFeed = stopsFeed(providers);
 	whenMap().then(drawPins);
 	on('point', (p) => {
 		if (pickMode) {
@@ -359,9 +423,16 @@ export function mount(el, args, ctx) {
 		));
 	});
 
+	// On a phone the keyboard would cover the map, and tapping a stop there is the quicker way.
+	if (fresh && matchMedia('(min-width:900px)').matches) setTimeout(() => el.isConnected && mounted && (state.From ? toIn : fromIn).focus(), 380);
+	else if (fresh) ctx.setSnap?.('half');
+
 	return () => {
 		mounted = null;
+		clearTimeout(wayTimer);
 		ctl?.abort();
+		buses.Stop();
+		setVehicles([]);
 		stopFeed();
 		on('point', null);
 		closePopup();

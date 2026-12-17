@@ -612,6 +612,24 @@ html.compact .fcard{padding:var(--s2) var(--s3)}
 html.reduce-motion *,html.reduce-motion *::before,html.reduce-motion *::after{animation-duration:1ms!important;animation-iteration-count:1!important;transition-duration:1ms!important;scroll-behavior:auto!important}
 .sw-row .chips.wrap .chip::first-letter{text-transform:uppercase}
 
+.sorter>.sw-row{padding:3px 0;min-height:46px;background:var(--bg);transition:box-shadow var(--t-fast)}
+.sorter>.held{z-index:3;box-shadow:var(--shadow-pop);border-radius:var(--r-sm)}
+.grip{flex:none;width:36px;height:40px;margin-left:-8px;display:grid;place-items:center;color:var(--ink3);cursor:grab;touch-action:none;border-radius:var(--r-sm)}
+.grip svg{stroke-width:3}
+.grip:active{cursor:grabbing;color:var(--ink)}
+.sorter .main{overflow-wrap:anywhere}
+.editrow{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:var(--s4);font-size:var(--fs-sm);font-weight:600;color:var(--ink2);border-radius:var(--r-md)}
+.editrow:hover{background:var(--bg2);color:var(--ink)}
+.dd-menu.many button{min-height:46px}
+.dd-menu.many .ck{opacity:0}
+.dd-menu.many button[aria-selected=true] .ck{opacity:1}
+.dd-two{display:grid;flex:1;text-align:left;line-height:1.25}
+.dd-two small{font-size:12px;font-weight:400;color:var(--ink2)}
+.plways{display:flex;align-items:center;gap:8px;margin-top:8px}
+.plways .lab{font-size:var(--fs-sm);color:var(--ink2);white-space:nowrap}
+.plways .dd{flex:0 1 auto;min-width:0;max-width:none}
+.plways .chip{flex:none;margin-left:auto}
+.planrow{margin-bottom:var(--s2)}
 .notices{position:fixed;z-index:29;top:calc(var(--safe-t) + var(--s3));left:50%;transform:translateX(-50%);width:max-content;max-width:min(584px,100%);padding:0 var(--s3) var(--s4);max-height:60vh;overflow-y:auto;scrollbar-width:none;display:grid;gap:var(--s2);pointer-events:none}
 @media (min-width:900px){.notices{left:calc(50% + (var(--rail) + var(--panel))/2);max-width:min(584px,calc(100% - var(--rail) - var(--panel)))}}
 .notices>*{pointer-events:auto}

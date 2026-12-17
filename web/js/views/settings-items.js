@@ -11,6 +11,7 @@ export const widgetThemes = () => [['app', t('WidgetAsApp')], ['auto', t('System
 export const CATEGORIES = [
 	{ Id: 'general', Icon: 'sliders', Label: 'S_General', Sub: 'S_General_Sub' },
 	{ Id: 'appearance', Icon: 'palette', Label: 'S_Appearance', Sub: 'S_Appearance_Sub' },
+	{ Id: 'layout', Icon: 'list', Label: 'S_Layout', Sub: 'S_Layout_Sub' },
 	{ Id: 'map', Icon: 'map', Label: 'S_Map', Sub: 'S_Map_Sub' },
 	{ Id: 'transport', Icon: 'bus', Label: 'S_Transport', Sub: 'S_Transport_Sub' },
 	{ Id: 'planner', Icon: 'route', Label: 'S_Planner', Sub: 'S_Planner_Sub' },
@@ -101,6 +102,11 @@ export const ITEMS = [
 	{ Id: 'WInfo', Cat: 'widgets', Label: 'S_WInfo', Group: 'S_WDefaults', Kind: 'toggle', Path: 'Widget.ShowInfo' },
 	{ Id: 'WDelay', Cat: 'widgets', Label: 'S_WDelay', Group: 'S_WDefaults', Kind: 'toggle', Path: 'Widget.ShowDelay' },
 	{ Id: 'WRefresh', Cat: 'widgets', Label: 'S_WRefresh', Kind: 'seg', Path: 'Widget.Refresh', Options: opts(['saver', 'RefreshSaver'], ['auto', 'RefreshAuto'], ['fast', 'RefreshFast']) },
+
+	{ Id: 'HomeOrder', Cat: 'layout', Label: 'L_Home', Desc: 'L_HomeDesc', Kind: 'custom', Render: 'homeOrder', Keys: 'L_Tickets Nearby Favorites Disruptions AllLines PlanTrip' },
+	{ Id: 'TabOrder', Cat: 'layout', Label: 'L_Tabs', Desc: 'L_TabsDesc', Kind: 'custom', Render: 'tabOrder', Keys: 'Trains SAD Planner' },
+	{ Id: 'FavSort', Cat: 'layout', Label: 'L_FavSort', Desc: 'L_FavSortDesc', Kind: 'seg', Path: 'Layout.FavSort', Options: opts(['own', 'FS_own'], ['soon', 'FS_soon'], ['name', 'FS_name']) },
+	{ Id: 'LayoutReset', Cat: 'layout', Label: 'L_Reset', Kind: 'custom', Render: 'layoutReset' },
 
 	{ Id: 'Favs', Cat: 'favorites', Label: 'ManageFavorites', Group: 'G_Favs', Kind: 'custom', Render: 'favorites', Keys: 'S_FavStops S_FavLines S_FavTrips S_FavJourneys' },
 	{ Id: 'KeepHistory', Cat: 'favorites', Label: 'S_KeepHistory', Group: 'G_History', Kind: 'toggle', Path: 'History.Keep' },

@@ -11,6 +11,9 @@ import { dateLabel, nowSec, hm } from '../core/format.js';
 import { normalize } from '../core/text.js';
 import { placeRow, section, skeleton, empty, note, staleNote, topBar, badge, ticketButtons, newsItems, searchField, favCard, favStop, alertCard } from '../ui/components.js';
 import { flyTo, setMe, on, whenMap } from '../ui/map.js';
+import { homeParts } from '../core/layout.js';
+import { pref } from '../core/prefs.js';
+import { allWays, setWays } from '../core/ways.js';
 import { favOnly, favoriteDepartures } from '../core/favorites.js';
 import { smartBox } from './smart.js';
 import { stopHash, mapStopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
@@ -50,6 +53,13 @@ export function mount(el, args, ctx) {
 	search.addEventListener('focus', () => !search.value.trim() && showRecent());
 	const searchBar = h('div', { class: 'searchbar' }, field.el);
 	const smart = smartBox({ go: ctx.go, openPlace: (p) => openPlace(p) });
+	// One tap to a plan with everything that serves this city.
+	const ways = category === 'city' && cfg('TabPlanner') ? allWays() : [];
+	const planBtn = ways.length ? h('button', { class: 'row planrow', type: 'button', onclick: () => {
+		setWays(ways);
+		sessionStorage.setItem('sp.newplan', '1');
+		ctx.go('planner');
+	} }, h('span', { class: 'ico' }, icon('route')), h('div', { class: 'main' }, h('span', { class: 't1' }, t('PlanTrip')), h('span', { class: 't2' }, ways.map((id) => provider(id).Short).join(' · '))), icon('chev', 's')) : null;
 	patch(el, header, searchBar, smart.el, results, body);
 
 	function showRecent() {
@@ -77,7 +87,17 @@ export function mount(el, args, ctx) {
 	notes.push(...statusNotes(usable(category)));
 	patch(live.notes, notes);
 
-	patch(body, live.ops, live.disruptions, live.notes, live.favs, cfg('HomeTickets') ? ticketButtons(usable(category)) : null, live.nearby, cfg('HomeLines') && category !== 'rail' && providers.length ? section(t('Lines'), h('button', { class: 'row', onclick: () => ctx.go(`lines/${category}`) }, h('span', { class: 'ico' }, icon(category === 'city' ? 'bus' : 'coach')), h('div', { class: 'main' }, h('span', { class: 't1' }, t('AllLines'))), icon('chev', 's'))) : null);
+	const parts = homeParts().filter((x) => x.On).map((x) => x.Id);
+	const shown = (id) => parts.includes(id);
+	const part = {
+		plan: planBtn,
+		news: live.disruptions,
+		favorites: live.favs,
+		tickets: ticketButtons(usable(category)),
+		nearby: live.nearby,
+		lines: category !== 'rail' && providers.length ? section(t('Lines'), h('button', { class: 'row', onclick: () => ctx.go(`lines/${category}`) }, h('span', { class: 'ico' }, icon(category === 'city' ? 'bus' : 'coach')), h('div', { class: 'main' }, h('span', { class: 't1' }, t('AllLines'))), icon('chev', 's'))) : null,
+	};
+	patch(body, live.ops, live.notes, parts.map((id) => part[id]), h('button', { class: 'editrow', type: 'button', onclick: () => ctx.go('settings/layout') }, icon('sliders', 's'), t('L_Edit')));
 
 	let searchCtl = null;
 	let searchTimer = 0;
@@ -134,7 +154,7 @@ export function mount(el, args, ctx) {
 		const favs = store.Get('favorites').Stops.filter((s) => s.Category === category);
 		const favLines = store.Get('favorites').Lines.filter((l) => l.Category === category);
 		const favTrips = (store.Get('favorites').Trips ?? []).filter((x) => x.Category === category);
-		if (!cfg('HomeFavorites') || (!favs.length && !favLines.length && !favTrips.length)) {
+		if (!shown('favorites') || (!favs.length && !favLines.length && !favTrips.length)) {
 			patch(live.favs);
 			return 300;
 		}
@@ -142,6 +162,10 @@ export function mount(el, args, ctx) {
 			const r = await favoriteDepartures(f, { signal }).catch((e) => (isAbort(e) ? Promise.reject(e) : null));
 			return { ...f, Departures: r?.Items ?? [], Stops: f.Ids, Refresh: r?.Refresh };
 		}));
+		const by = pref('Layout.FavSort');
+		const next = (f) => f.Departures[0]?.Predicted ?? f.Departures[0]?.Scheduled ?? Infinity;
+		if (by === 'soon') rows.sort((a, b) => next(a) - next(b) || 0);
+		if (by === 'name') rows.sort((a, b) => a.Name.localeCompare(b.Name) || (a.Dir ?? '').localeCompare(b.Dir ?? ''));
 		patch(live.favs, section(t('Favorites'), h('div', null,
 			modern ? rows.map((p) => favStop(p, () => ctx.go(stopHash(p.Ids, favOnly(p))))) : rows.length ? h('div', { class: 'favs' }, rows.map((p) => favCard(p, () => ctx.go(stopHash(p.Ids, favOnly(p)))))) : null,
 			modern ? favLines.map((l) => h('button', { class: 'row', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l, 'big'), h('div', { class: 'main' }, h('span', { class: 't1' }, (l.Destinations ?? []).join(' ↔ ') || l.Name), h('span', { class: 't2' }, provider(l.Provider)?.Short ?? '')), icon('chev', 's'))) : favLines.length ? h('div', { class: 'chips', style: { margin: '8px -16px 2px' } }, favLines.map((l) => h('button', { class: 'chip', onclick: () => ctx.go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l), l.Destinations?.[0] ?? ''))) : null,
@@ -153,7 +177,7 @@ export function mount(el, args, ctx) {
 
 	const disTask = new LiveTask(async (signal) => {
 		const ids = scope().filter((id) => provider(id)?.Capabilities.Alerts);
-		if (!ids.length || !cfg('HomeNews')) return 600;
+		if (!ids.length || !shown('news')) return 600;
 		const r = await api('/api/disruptions', { signal, params: { providers: ids } });
 		const n = r.Items.length;
 		const open = () => ctx.go(`disruptions/${category}/${ids.join(',')}`);
@@ -207,7 +231,7 @@ export function mount(el, args, ctx) {
 		whenMap().then(() => flyTo(c.Lat, c.Lon, matchMedia('(min-width: 900px)').matches ? cfg('CityZoom') : cfg('CityZoom') - .7));
 	}
 
-	if (cfg('HomeNearby') && scope().length) permissionState().then((st) => {
+	if (shown('nearby') && scope().length) permissionState().then((st) => {
 		if (st === 'granted' || (lastPosition() && st !== 'denied')) startNearby();
 		else if (st !== 'denied') askNearby();
 	});

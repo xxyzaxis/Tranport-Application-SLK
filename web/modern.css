@@ -362,7 +362,7 @@ body:has(.adminpane) #splitter{display:none}
 .plhint{column-span:all;margin:0 0 14px}
 .multi:has(>.tl):not(:has(.tl li:nth-child(20))){columns:auto;max-width:640px}
 .multi>div>div:has(>.jr){break-inside:avoid}
-.searchbar,.pl,.pltime,.sug,.seg,.depbar,.view>.search{max-width:640px}
+.searchbar,.pl,.pltime,.plways,.planrow,.sug,.seg,.depbar,.view>.search{max-width:640px}
 .top h1{font-size:24px}
 }
 @container panel (min-width:1500px){.multi{columns:380px}}

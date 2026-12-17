@@ -11,6 +11,7 @@ import { startClock, setServerTime } from './core/clock.js';
 import { inBrowser } from './core/api.js';
 import { pref, pruneHistory } from './core/prefs.js';
 import { cfg, onRemote, preview } from './core/remote.js';
+import { ordered, tabOn } from './core/layout.js';
 import { startNotice } from './ui/notice.js';
 
 const tabsEl = document.getElementById('tabs');
@@ -109,8 +110,13 @@ async function drawAppIcon() {
 	localStorage.setItem('sp.appicon.2', key);
 }
 
+// What exists for everyone, then what this person wants in the menu and in which order.
+function pickTabs() {
+	tabs = ordered(ALL_TABS, pref('Layout.Tabs')).filter((tb) => (tb.Id === 'admin' ? mayAdmin() : (!HIDES[tb.Id] || cfg(HIDES[tb.Id])) && tabOn(tb.Id)));
+}
+
 function applyRemoteConfig() {
-	tabs = ALL_TABS.filter((tb) => (tb.Id === 'admin' ? mayAdmin() : !HIDES[tb.Id] || cfg(HIDES[tb.Id])));
+	pickTabs();
 	document.documentElement.style.setProperty('--t-page', `${cfg('PageMs')}ms`);
 	if (!tabs.some((tb) => tb.Id === currentTab)) currentTab = 'city';
 	applyTheme();
@@ -306,6 +312,8 @@ async function boot() {
 	});
 	store.On('settings', (v) => {
 		document.documentElement.lang = lang();
+		pickTabs();
+		renderTabs();
 	});
 	addEventListener('mapstyle', (e) => store.Update('settings', (x) => { x.Map = { ...x.Map, Style: e.detail }; }));
 	addEventListener('maplocate', async () => {

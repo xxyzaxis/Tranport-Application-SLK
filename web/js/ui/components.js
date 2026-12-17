@@ -362,22 +362,34 @@ function closeMenu(focusBack = false) {
 	if (focusBack) button.focus();
 }
 
-export function dropdown({ label, value, options, onChange }) {
+// With multi, value is a list: every row is a check mark, the menu stays open, and the row '' picks all.
+export function dropdown({ label, value, options, onChange, multi = null }) {
 	const current = () => options.find((o) => o[0] === value) ?? options[0];
-	const text = h('span', null, current()?.[1] ?? '');
+	const text = h('span', null, multi ? multi(value) : current()?.[1] ?? '');
 	const button = h('button', { class: 'dd', type: 'button', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', 'aria-label': label }, text, icon('down', 's'));
 	button.addEventListener('click', (e) => {
 		e.stopPropagation();
 		if (openMenu?.button === button) return closeMenu();
 		closeMenu();
-		const items = options.map(([v, l], i) => h('button', { type: 'button', role: 'option', 'aria-selected': v === value ? 'true' : 'false', 'data-i': i, onclick: () => {
+		const keys = options.map((o) => o[0]).filter(Boolean);
+		const on = (v) => (v ? value.includes(v) : keys.every((k) => value.includes(k)));
+		const mark = () => items.forEach((b, i) => b.setAttribute('aria-selected', on(options[i][0]) ? 'true' : 'false'));
+		const toggle = (v) => {
+			const next = !v ? keys : on(v) ? value.filter((x) => x !== v) : keys.filter((k) => k === v || value.includes(k));
+			if (!next.length) return;
+			value = next;
+			mark();
+			text.textContent = multi(value);
+			onChange(value);
+		};
+		const items = multi ? options.map(([v, l, ic, sub], i) => h('button', { type: 'button', role: 'option', 'aria-selected': on(v) ? 'true' : 'false', 'data-i': i, onclick: () => toggle(v) }, icon(ic), h('span', { class: 'dd-two' }, h('span', null, l), sub ? h('small', null, sub) : null), icon('check', 's ck'))) : options.map(([v, l], i) => h('button', { type: 'button', role: 'option', 'aria-selected': v === value ? 'true' : 'false', 'data-i': i, onclick: () => {
 			closeMenu(true);
 			if (v === value) return;
 			value = v;
 			text.textContent = l;
 			onChange(v);
 		} }, h('span', null, l), v === value ? icon('check', 's ck') : null));
-		const menu = h('div', { class: 'dd-menu', role: 'listbox', 'aria-label': label }, items);
+		const menu = h('div', { class: `dd-menu${multi ? ' many' : ''}`, role: 'listbox', 'aria-label': label, 'aria-multiselectable': multi ? 'true' : null }, items);
 		const r = button.getBoundingClientRect();
 		menu.style.minWidth = `${Math.max(180, r.width)}px`;
 		menu.style.maxWidth = `${innerWidth - 16}px`;
@@ -388,7 +400,7 @@ export function dropdown({ label, value, options, onChange }) {
 		menu.style.top = below ? `${Math.min(r.bottom + 6, innerHeight - mh - 8)}px` : `${Math.max(8, r.top - mh - 6)}px`;
 		menu.style.transformOrigin = below ? 'top right' : 'bottom right';
 		button.setAttribute('aria-expanded', 'true');
-		let act = Math.max(0, options.findIndex((o) => o[0] === value));
+		let act = multi ? 0 : Math.max(0, options.findIndex((o) => o[0] === value));
 		const focus = (i) => {
 			act = (i + items.length) % items.length;
 			items[act].focus();
