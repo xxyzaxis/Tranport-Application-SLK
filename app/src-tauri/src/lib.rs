@@ -183,7 +183,6 @@ fn percent_decode(s: &str) -> String {
 	String::from_utf8_lossy(&out).into_owned()
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 fn dir_size(dir: &std::path::Path) -> u64 {
 	std::fs::read_dir(dir).map(|it| it.flatten().map(|e| match e.metadata() {
 		Ok(m) if m.is_dir() => dir_size(&e.path()),
@@ -216,6 +215,7 @@ fn tidy(app: &tauri::App) {
 	}
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
 	#[cfg(windows)]
 	if install::run_first() {
