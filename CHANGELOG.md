@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.14.0
+
+- Traffic events show real road signs: roadworks, accident, queue, ice, flood, danger, no entry, no entry in one direction and a barrier for closed areas. The sign follows what the report says, also in the card and on planned trips.
+
 ## v4.13.1
 
 - Fixed: right after the site was updated, an open app could get the same traffic events two or three times.

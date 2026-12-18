@@ -19,6 +19,7 @@ import { setTrafficFocus, setRoute, setVehicles, fit, whenMap, on, popup, closeP
 import { majorFeed, stopsFeed, vehicleItem } from './shared.js';
 import { cfg } from '../core/remote.js';
 import { eventsAlong, onTraffic } from '../core/traffic.js';
+import { signOf, signUrl } from '../core/signs.js';
 
 // Plan: the shared plan shown here. Want: the trip of it that was opened, on this or another device.
 export const state = { From: null, To: null, Time: null, Result: null, Open: -1, Plan: '', Rev: 0, Want: null, Ways: null, Own: false };
@@ -410,7 +411,7 @@ export function mount(el, args, ctx) {
 	const wayNotes = () => wayHits.map((e) => h('button', { class: 'xfer warn', onclick: () => {
 		const pts = [...e.Points, ...e.Lines.flat(), ...e.Areas.flat()].map(([lo, la]) => [la, lo]);
 		if (pts.length) fit(pts, 16);
-	} }, icon('alert', 's'), h('span', null, [t('Tr_onWay'), e.Title || t(`Tr_${e.Type}`), e.Place].filter(Boolean).join(' · '))));
+	} }, h('img', { src: signUrl(signOf(e)), alt: '' }), h('span', null, [t('Tr_onWay'), e.Title || t(`Tr_${e.Type}`), e.Place].filter(Boolean).join(' · '))));
 	const situation = () => (wayHits.length ? h('span', { class: 'tag cancel' }, icon('alert', 's'), t('Tr_situation')) : null);
 	function checkWay() {
 		const seen = new Set();

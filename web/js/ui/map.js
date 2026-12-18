@@ -6,6 +6,7 @@ import { iconPath } from '../core/dom.js';
 import { modern, THEMES } from '../core/design.js';
 import { cfg, onRemote } from '../core/remote.js';
 import { observe, place as predictPlace, predicted as isPredicted } from '../core/predict.js';
+import { SIGNS, signOf, signUrl } from '../core/signs.js';
 
 const place = (key, t) => (motionOn() ? predictPlace(key, t) : null);
 const predicted = (key) => motionOn() && isPredicted(key);
@@ -309,16 +310,12 @@ function alertImage() {
 
 const CLOSED = ['closed', 'oneway', 'area'];
 
-// Road signs: a red no-entry disc for closures, a red-edged warning triangle for the rest.
-function trafficImage(closed) {
-	const svg = closed
-		? '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="#e30613" stroke="#fff" stroke-width="1.6"/><rect x="5.5" y="10" width="13" height="4" rx=".6" fill="#fff"/></svg>'
-		: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><path d="M12 1.8L23.2 21.6H.8z" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 4.6L20.6 19.8H3.4z" fill="#fff" stroke="#e30613" stroke-width="2.6" stroke-linejoin="round"/><path d="M12 9.6v4.6M12 16.6v.4" stroke="#1c1c1e" stroke-width="2.2" stroke-linecap="round"/></svg>';
+function signImage(key) {
 	return new Promise((resolve) => {
 		const img = new Image(64, 64);
 		img.onload = () => resolve(img);
 		img.onerror = () => resolve(null);
-		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+		img.src = signUrl(key);
 	});
 }
 
@@ -347,9 +344,8 @@ async function addModeImages(dark) {
 		alertImage().then((img) => {
 			if (img && map && !map.hasImage('alert-pin')) map.addImage('alert-pin', img, { pixelRatio: 2 });
 		}),
-		...[true, false].map((closed) => trafficImage(closed).then((img) => {
-			const id = closed ? 'traffic-closed' : 'traffic-warn';
-			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+		...Object.keys(SIGNS).map((key) => signImage(key).then((img) => {
+			if (img && map && !map.hasImage(`sign-${key}`)) map.addImage(`sign-${key}`, img, { pixelRatio: 2 });
 		})),
 		...(modern ? [] : [true, false]).map((fav) => majorImage(fav, dark).then((img) => {
 			const id = fav ? 'major-fav' : 'major';
@@ -842,7 +838,7 @@ function addLayers() {
 	}, paint: { 'text-color': '#ff9f0a', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.6 } });
 	map.addLayer({ id: 'traffic-hot', type: 'circle', source: 'traffic', filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'hot'], 1]], minzoom: 7, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 14, 12, 20, 16, 26], 'circle-color': 'rgba(227,6,19,.18)', 'circle-stroke-color': '#e30613', 'circle-stroke-width': 3 } });
 	map.addLayer({ id: 'traffic', type: 'symbol', source: 'traffic', filter: ['==', ['geometry-type'], 'Point'], minzoom: 7, layout: {
-		'icon-image': ['case', closedType, 'traffic-closed', 'traffic-warn'],
+		'icon-image': ['concat', 'sign-', ['get', 'sign']],
 		'icon-size': ['interpolate', ['linear'], ['zoom'], 7, ['case', ['==', ['get', 'hot'], 1], .7, .45], 12, ['case', ['==', ['get', 'hot'], 1], 1, .7], 16, ['case', ['==', ['get', 'hot'], 1], 1.2, .95]],
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['case', closedType, 0, 1],
@@ -1249,7 +1245,7 @@ function push() {
 	put('alerts', fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
 	put('major', fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, plat: s.Fav && !s.Whole ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
 	put('traffic', fc(data.traffic.flatMap((e) => {
-		const props = { id: e.Id, type: e.Type, name: e.Title || t(`Tr_${e.Type}`), hot: trafficHot.has(e.Id) ? 1 : 0 };
+		const props = { id: e.Id, type: e.Type, sign: signOf(e), name: e.Title || t(`Tr_${e.Type}`), hot: trafficHot.has(e.Id) ? 1 : 0 };
 		return [
 			...e.Areas.map((ring) => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: props })),
 			...e.Lines.map((line) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: props })),
@@ -1724,7 +1720,16 @@ function trafficCard(e, lat, lon) {
 		d.textContent = text;
 		el.append(d);
 	};
-	line('mpop-t', e.Title || t(`Tr_${e.Type}`));
+	const head = document.createElement('div');
+	head.className = 'tpop-h';
+	const sign = new Image(28, 28);
+	sign.src = signUrl(signOf(e));
+	sign.alt = '';
+	const name = document.createElement('div');
+	name.className = 'mpop-t';
+	name.textContent = e.Title || t(`Tr_${e.Type}`);
+	head.append(sign, name);
+	el.append(head);
 	line('mpop-s', [e.Title ? t(`Tr_${e.Type}`) : '', e.Place].filter(Boolean).join(' · '));
 	line('tpop-x', e.Text);
 	line('mpop-s', e.Delay ? t('Tr_delay', { n: e.Delay }) : '');
