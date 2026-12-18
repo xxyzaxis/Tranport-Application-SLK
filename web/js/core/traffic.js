@@ -1,10 +1,12 @@
 import { store } from './store.js';
 import { pref } from './prefs.js';
-import { upGet } from './api.js';
+import { upGet, wantRoads } from './api.js';
 
-// Traffic events from the Slovak police (closures, accidents, slow traffic). The site reads them once for
-// everybody every 5 minutes; this device asks at most as often, and only while they are shown.
+// Traffic events from the Slovak police (closures, accidents, slow traffic). The site reads them every
+// 5 minutes for everybody and pushes them over the live connection only when they change. Asking the normal
+// way is the fallback when nothing came through it.
 const EVERY = 300000;
+const WAIT = 5000;
 let timer = 0;
 let at = 0;
 let shown = [];
@@ -19,38 +21,56 @@ export function onTraffic(fn) {
 }
 
 function tell(list) {
-	shown = list;
-	for (const fn of listeners) fn(list);
+	at = Date.now();
+	shown = list.filter((e) => !e.To || e.To > at);
+	for (const fn of listeners) fn(shown);
 }
 
-async function load() {
+const wanted = () => !!pref('Map.Traffic') && document.visibilityState === 'visible';
+
+// Only when the pushed copy is missing or older than it should be.
+async function fallback() {
 	clearTimeout(timer);
-	if (!pref('Map.Traffic')) {
-		at = 0;
-		return tell([]);
-	}
-	if (document.visibilityState === 'visible') {
+	if (!wanted()) return;
+	if (Date.now() - at > EVERY + 60000) {
 		try {
 			const r = await upGet('/up/traffic');
-			const now = Date.now();
-			if (Array.isArray(r?.Events)) {
-				at = now;
-				tell(r.Events.filter((e) => !e.To || e.To > now));
-			}
+			if (Array.isArray(r?.Events)) tell(r.Events);
 		} catch {}
 	}
-	timer = setTimeout(load, at ? EVERY : 60000);
+	timer = setTimeout(fallback, EVERY + 60000);
+}
+
+function update() {
+	clearTimeout(timer);
+	const on = wanted();
+	wantRoads(on);
+	if (!pref('Map.Traffic')) {
+		at = 0;
+		if (shown.length) {
+			shown = [];
+			for (const fn of listeners) fn(shown);
+		}
+		return;
+	}
+	if (on) timer = setTimeout(fallback, at ? EVERY + 60000 : WAIT);
 }
 
 export function startTraffic() {
-	load();
+	addEventListener('roads-push', (e) => {
+		try {
+			const r = JSON.parse(e.detail);
+			if (Array.isArray(r?.Events)) tell(r.Events);
+		} catch {}
+	});
+	update();
 	let was = pref('Map.Traffic');
 	store.On('settings', () => {
 		if (pref('Map.Traffic') === was) return;
 		was = pref('Map.Traffic');
-		load();
+		update();
 	});
-	document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && Date.now() - at > EVERY && load());
+	document.addEventListener('visibilitychange', update);
 }
 
 const R = 6371000;

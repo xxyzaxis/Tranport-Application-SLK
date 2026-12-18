@@ -1,7 +1,8 @@
-import { ALL, allBuses, fetchKey, pick } from './feeds.js';
+import { ALL, TRAFFIC, allBuses, fetchKey, pick } from './feeds.js';
 
 const EVERY = 8000;
 const QUIET = 30000;
+const ROADS = 300000;
 const SILENT = 150000;
 const PER_MINUTE = 240;
 const enc = new TextEncoder();
@@ -30,6 +31,7 @@ export class Live {
 		this.state = state;
 		this.buses = null;
 		this.reading = false;
+		this.roads = null;
 		this.shared = new Map();
 		this.used = new WeakMap();
 		state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
@@ -42,7 +44,8 @@ export class Live {
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	watchers() {
+	// Open sockets that want something: buses (Watch), traffic events (Roads) or both.
+	watchers(what = 'Watch') {
 		const now = Date.now();
 		return this.state.getWebSockets().filter((ws) => {
 			const a = ws.deserializeAttachment() ?? {};
@@ -50,8 +53,34 @@ export class Live {
 				this.webSocketClose(ws, 1001);
 				return false;
 			}
-			return !!a.Watch;
+			return !!a[what];
 		});
+	}
+
+	roadFrame() {
+		return frame({ T: 'roads', A: Math.max(0, Math.round((Date.now() - this.roads.At) / 1000)) }, this.roads.Packed);
+	}
+
+	// The police data changes a few times a day. It is read every 5 minutes, and only a change is sent out.
+	async readRoads() {
+		const got = await fetchKey(TRAFFIC).catch(() => null);
+		if (!got?.Ok) return;
+		const text = new TextDecoder().decode(got.Body);
+		const same = JSON.stringify(JSON.parse(text).Events);
+		const old = this.roads?.Same ?? (await this.state.storage.get('roads'));
+		this.roads = { At: Date.now(), Same: same, Packed: await pack(got.Body) };
+		if (same === old) return;
+		await this.state.storage.put('roads', same);
+		const out = this.roadFrame();
+		for (const ws of this.watchers('Roads')) this.give(ws, out);
+	}
+
+	async plan() {
+		const now = Date.now();
+		const due = [];
+		if (this.watchers().length) due.push(now + EVERY);
+		if (this.watchers('Roads').length) due.push(Math.max(now + 1000, (this.roads?.At ?? 0) + ROADS));
+		if (due.length) await this.state.storage.setAlarm(Math.min(...due));
 	}
 
 	busFrame() {
@@ -60,8 +89,12 @@ export class Live {
 	}
 
 	async alarm() {
+		await this.plan();
+		if (this.watchers('Roads').length && Date.now() - (this.roads?.At ?? 0) >= ROADS - 2000) {
+			await this.readRoads();
+			await this.plan();
+		}
 		if (!this.watchers().length) return;
-		await this.state.storage.setAlarm(Date.now() + EVERY);
 		this.reading = true;
 		const got = await allBuses().catch(() => null);
 		this.reading = false;
@@ -94,8 +127,17 @@ export class Live {
 			m = typeof text === 'string' && text.length < 400 ? JSON.parse(text) : null;
 		} catch {}
 		if (!m) return;
+		if (typeof m.Roads === 'boolean') {
+			ws.serializeAttachment({ ...(ws.deserializeAttachment() ?? {}), At: Date.now(), Roads: m.Roads });
+			if (!m.Roads) return;
+			if (this.roads && Date.now() - this.roads.At < ROADS + 60000) this.give(ws, this.roadFrame());
+			else await this.readRoads().then(() => this.roads && this.give(ws, this.roadFrame()));
+			const due = await this.state.storage.getAlarm();
+			if (due === null) await this.plan();
+			return;
+		}
 		if (typeof m.Watch === 'boolean') {
-			ws.serializeAttachment({ At: Date.now(), Watch: m.Watch });
+			ws.serializeAttachment({ ...(ws.deserializeAttachment() ?? {}), At: Date.now(), Watch: m.Watch });
 			if (!m.Watch) return;
 			if (this.buses && Date.now() - this.buses.At < this.buses.Next + 2000) this.give(ws, this.busFrame());
 			else if (!this.reading) return this.state.storage.setAlarm(Date.now());

@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.13.0
+
+- Blocked roads are drawn on the map. Where the police give only a point, the road it is on is taken from the map itself and the affected stretch is drawn, as long as the kilometers in the report say. The card says when a stretch is drawn approximately.
+- Traffic events now come only when they change: the site checks every 5 minutes and sends nothing if nothing is new. Before, every open app asked every 5 minutes.
+
 ## v4.12.0
 
 - Traffic events from the Slovak police on the map: road closures, accidents, slow traffic and floods, with the details, how long they last and who reported them. Tap a sign or a red line.

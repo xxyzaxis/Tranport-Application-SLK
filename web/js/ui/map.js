@@ -1253,6 +1253,7 @@ function push() {
 		return [
 			...e.Areas.map((ring) => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: props })),
 			...e.Lines.map((line) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: props })),
+			...(guessedRoads.get(`${e.Id}@${e.Changed}`) ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: guessedRoads.get(`${e.Id}@${e.Changed}`) }, properties: { ...props, guess: 1 } }] : []),
 			...(e.Points.length ? e.Points : [e.Lines[0]?.[0] ?? e.Areas[0]?.[0]].filter(Boolean)).map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: props })),
 		];
 	})));
@@ -1419,6 +1420,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 				if (follow === 'on' && e.originalEvent) setFollow('free');
 			});
 			map.on('zoomend', holdVehicle);
+			map.on('idle', guessRoads);
 			await new Promise((r) => map.once('load', r));
 			return map;
 		} catch (e) {
@@ -1625,6 +1627,79 @@ export function setStops(list) {
 
 let trafficHot = new Set();
 
+// Where the police give only a point, the road it lies on is taken from the map tiles already on screen
+// and a stretch of it is drawn: as long as the kilometers in the text say, otherwise a short piece.
+const guessedRoads = new Map();
+const ROAD_KINDS = { D: ['motorway'], R: ['motorway', 'trunk'], I: ['trunk', 'primary'], II: ['secondary'], III: ['tertiary'] };
+
+function roadOf(e) {
+	const m = `${e.Title} ${e.Text}`.match(/\b(D\d+|R\d+|I{1,3}\/\d+)\b/);
+	return m ? ROAD_KINDS[/^[DR]/.test(m[1]) ? m[1][0] : m[1].split('/')[0]] ?? null : null;
+}
+
+function stretchOf(e) {
+	const km = `${e.Title} ${e.Text}`.match(/km\s*(\d+)[,.](\d+)\s*(?:-|–|po|do)\s*(?:km\s*)?(\d+)[,.](\d+)/);
+	if (km) {
+		const len = Math.abs(+`${km[3]}.${km[4]}` - +`${km[1]}.${km[2]}`) * 1000;
+		if (len >= 50 && len <= 3000) return len;
+	}
+	return CLOSED.includes(e.Type) ? 250 : 200;
+}
+
+const meters = (a, b) => Math.hypot((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 111320;
+
+function piece(line, at, len) {
+	const cum = [0];
+	for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + meters(line[i - 1], line[i]));
+	const from = Math.max(0, at - len / 2), to = Math.min(cum.at(-1), at + len / 2);
+	const point = (d) => {
+		const i = Math.max(1, cum.findIndex((c) => c >= d));
+		const k = cum[i] === cum[i - 1] ? 0 : (d - cum[i - 1]) / (cum[i] - cum[i - 1]);
+		return [line[i - 1][0] + (line[i][0] - line[i - 1][0]) * k, line[i - 1][1] + (line[i][1] - line[i - 1][1]) * k];
+	};
+	return [point(from), ...line.filter((_, i) => cum[i] > from && cum[i] < to), point(to)];
+}
+
+function guessRoads() {
+	if (!map || map.getZoom() < 12 || !data.traffic.length) return;
+	const size = [map.getCanvas().clientWidth, map.getCanvas().clientHeight];
+	let changed = false;
+	for (const e of data.traffic) {
+		const key = `${e.Id}@${e.Changed}`;
+		if (guessedRoads.has(key) || e.Lines.length || e.Areas.length || e.Points.length !== 1) continue;
+		const p = map.project(e.Points[0]);
+		if (p.x < 0 || p.y < 0 || p.x > size[0] || p.y > size[1]) continue;
+		const kinds = roadOf(e);
+		let best = null;
+		for (const f of map.queryRenderedFeatures([[p.x - 24, p.y - 24], [p.x + 24, p.y + 24]])) {
+			if (!['transportation', 'streets'].includes(f.sourceLayer) || !/LineString/.test(f.geometry.type)) continue;
+			const kind = f.properties.class ?? f.properties.kind;
+			if (!['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'minor', 'residential', 'unclassified'].includes(kind)) continue;
+			for (const line of f.geometry.type === 'LineString' ? [f.geometry.coordinates] : f.geometry.coordinates) {
+				const px = line.map((c) => map.project(c));
+				for (let i = 1; i < px.length; i++) {
+					const a = px[i - 1], b = px[i], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+					const k = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
+					const d = Math.hypot(a.x + k * dx - p.x, a.y + k * dy - p.y) + (kinds && !kinds.includes(kind) ? 30 : 0);
+					if (!best || d < best.d) best = { d, line, i, k };
+				}
+			}
+		}
+		const hit = best && best.d <= 14 ? best : null;
+		let way = null;
+		if (hit) {
+			let at = 0;
+			for (let i = 1; i < hit.i; i++) at += meters(hit.line[i - 1], hit.line[i]);
+			at += meters(hit.line[hit.i - 1], hit.line[hit.i]) * hit.k;
+			way = piece(hit.line, at, stretchOf(e));
+			if (way.length < 2 || meters(way[0], way.at(-1)) < 20) way = null;
+		}
+		guessedRoads.set(key, way);
+		changed = true;
+	}
+	if (changed) push();
+}
+
 // Events on the way someone plans get a red ring.
 export function setTrafficFocus(ids) {
 	trafficHot = new Set(ids);
@@ -1654,6 +1729,7 @@ function trafficCard(e, lat, lon) {
 	line('tpop-x', e.Text);
 	line('mpop-s', e.Delay ? t('Tr_delay', { n: e.Delay }) : '');
 	line('mpop-s', e.Detour ? `${t('Tr_detour')}: ${e.Detour}` : '');
+	line('mpop-s', guessedRoads.get(`${e.Id}@${e.Changed}`) ? t('Tr_approx') : '');
 	line('mpop-s', [e.To ? t('Tr_until', { t: when(e.To) }) : '', t(`Tr_${e.By}`) || '', 'Polícia SR'].filter(Boolean).join(' · '));
 	popup(lat, lon, el);
 }

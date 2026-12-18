@@ -8,12 +8,13 @@ const PING = 50000;
 const IDLE = 90000;
 const LATE = 6000;
 
-export function createFeed({ url, onBuses }) {
+export function createFeed({ url, onBuses, onRoads = () => {} }) {
 	let ws = null;
 	let opening = null;
 	let fails = 0;
 	let retryAt = 0;
 	let watching = false;
+	let roads = false;
 	let watchedAt = 0;
 	let buses = null;
 	let used = 0;
@@ -60,6 +61,7 @@ export function createFeed({ url, onBuses }) {
 			sock.onopen = () => {
 				heard = Date.now();
 				opening = null;
+				if (roads) sock.send('{"Roads":true}');
 				resolve(true);
 			};
 			sock.onmessage = (e) => {
@@ -85,6 +87,7 @@ export function createFeed({ url, onBuses }) {
 			asked.get(head.I)?.({ Status: head.S, Type: head.C, At: at - head.A * 1000, Body: body });
 			return;
 		}
+		if (head.T === 'roads') return onRoads(dec.decode(body));
 		if (head.T !== 'buses') return;
 		const next = { At: at - head.A * 1000, Next: head.N, Type: 'text/xml', Status: 200, Body: body };
 		if (buses && next.At < buses.At) return;
@@ -143,13 +146,23 @@ export function createFeed({ url, onBuses }) {
 	}
 
 	setInterval(() => {
+		if (roads && !ws && Date.now() >= retryAt) connect();
 		if (ws?.readyState !== WebSocket.OPEN) return;
-		if (Date.now() - used > IDLE) close();
+		if (!roads && Date.now() - used > IDLE) close();
 		else ws.send('ping');
 	}, PING);
 
+	// Traffic events are sent when they change; the connection stays open for them while they are wanted.
+	const wantRoads = async (on) => {
+		if (on === roads) return;
+		roads = on;
+		if (on) {
+			if (await connect()) ws.send('{"Roads":true}');
+		} else if (ws?.readyState === WebSocket.OPEN) ws.send('{"Roads":false}');
+	};
+
 	// Answers like fetch does. Over gets true when the answer came through the connection.
-	return async (path, ask, over = () => {}) => {
+	const answer = async (path, ask, over = () => {}) => {
 		if (path === BUSES) {
 			const live = fromBuses();
 			const first = await within(live, OPEN_WAIT);
@@ -169,4 +182,5 @@ export function createFeed({ url, onBuses }) {
 		}
 		return ask();
 	};
+	return Object.assign(answer, { roads: wantRoads, live: () => roads && ws?.readyState === WebSocket.OPEN });
 }

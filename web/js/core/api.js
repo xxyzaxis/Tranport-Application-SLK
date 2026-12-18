@@ -71,10 +71,12 @@ function engine() {
 	if (worker) return worker;
 	worker = new Worker('/engine/worker.js', { type: 'module' });
 	if (debug.On) worker.postMessage({ debug: true });
+	if (roadsOn) worker.postMessage({ roads: true });
 	if (clockSec) worker.postMessage({ clock: clockSec });
 	worker.onmessage = (e) => {
 		if (e.data.log) return logDebug({ Kind: 'upstream', ...e.data.log });
 		if (e.data.pushed) return dispatchEvent(new CustomEvent('live-push'));
+		if ('roads' in e.data && e.data.id === undefined) return dispatchEvent(new CustomEvent('roads-push', { detail: e.data.roads }));
 		const w = waiting.get(e.data.id);
 		waiting.delete(e.data.id);
 		w?.resolve(e.data);
@@ -201,6 +203,13 @@ if (inBrowser) setEngineClockHook((sec) => {
 	clockSec = sec;
 	worker?.postMessage({ clock: sec });
 });
+
+// Traffic events pushed by the site whenever they change. Off when nobody looks.
+let roadsOn = false;
+export function wantRoads(on) {
+	roadsOn = on;
+	if (inBrowser) engine().postMessage({ roads: on });
+}
 
 // Shared data the site itself serves (/up/…): through the app's live connection where there is one.
 export async function upGet(path) {

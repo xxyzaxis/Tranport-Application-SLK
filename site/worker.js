@@ -18,6 +18,7 @@ const feed = createFeed({
 		if (seen) self.postMessage({ pushed: true });
 		return seen;
 	},
+	onRoads: (text) => self.postMessage({ roads: text }),
 });
 
 self.fetch = async (input, opts) => {
@@ -63,6 +64,10 @@ boot();
 self.onmessage = async (e) => {
 	if ('debug' in e.data) {
 		debug = !!e.data.debug;
+		return;
+	}
+	if ('roads' in e.data) {
+		feed.roads?.(!!e.data.roads);
 		return;
 	}
 	if ('clock' in e.data) {
