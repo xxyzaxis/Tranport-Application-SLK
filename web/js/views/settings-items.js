@@ -59,6 +59,7 @@ export const ITEMS = [
 	{ Id: 'FavStars', Cat: 'map', Label: 'S_FavStars', Desc: 'S_FavStarsDesc', Kind: 'toggle', Path: 'Map.FavStars', Adv: true },
 	{ Id: 'Platforms', Cat: 'map', Label: 'S_Platforms', Desc: 'S_PlatformsDesc', Kind: 'toggle', Path: 'Map.Platforms', Adv: true },
 	{ Id: 'Follow', Cat: 'map', Label: 'FollowBus', Desc: 'S_FollowDesc', Group: 'G_Vehicles', Kind: 'toggle', Path: 'Map.Follow' },
+	{ Id: 'Traffic', Cat: 'map', Label: 'S_Traffic', Desc: 'S_TrafficDesc', Kind: 'toggle', Path: 'Map.Traffic' },
 	{ Id: 'Routes', Cat: 'map', Label: 'S_Routes', Desc: 'S_RoutesDesc', Kind: 'toggle', Path: 'Map.Routes', Adv: true },
 
 	{ Id: 'Refresh', Cat: 'transport', Label: 'Refresh', Group: 'G_Live', Desc: 'S_RefreshDesc', Kind: 'seg', Path: 'Refresh', Options: opts(['saver', 'RefreshSaver'], ['auto', 'RefreshAuto'], ['fast', 'RefreshFast']), Quick: true },

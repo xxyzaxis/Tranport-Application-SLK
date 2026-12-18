@@ -15,9 +15,10 @@ import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../cor
 import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor, countdownEl } from '../ui/components.js';
 import { resolve } from '../core/arrival.js';
 import { pref, setPref, keepHistory } from '../core/prefs.js';
-import { setRoute, setVehicles, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
+import { setTrafficFocus, setRoute, setVehicles, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
 import { majorFeed, stopsFeed, vehicleItem } from './shared.js';
 import { cfg } from '../core/remote.js';
+import { eventsAlong, onTraffic } from '../core/traffic.js';
 
 // Plan: the shared plan shown here. Want: the trip of it that was opened, on this or another device.
 export const state = { From: null, To: null, Time: null, Result: null, Open: -1, Plan: '', Rev: 0, Want: null, Ways: null, Own: false };
@@ -363,6 +364,7 @@ export function mount(el, args, ctx) {
 		const isFav = favs.some((f) => sameJourney(f, state));
 		const rides = j.Legs.filter((l) => l.Kind === 'ride');
 		return h('div', { class: 'jdet fade' },
+			h('div', { class: 'tway' }, wayNotes()),
 			j.Legs.map((l, i) => {
 				const next = j.Legs[i + 1], prev = j.Legs[i - 1];
 				if (l.Kind === 'walk') return h('div', { class: 'lg' }, h('div', { class: 'ic' }, icon('walk', 's'), h('span', { class: 'ln walk' })),
@@ -402,6 +404,23 @@ export function mount(el, args, ctx) {
 
 	// The shown trip on the map: each ride in the color of its line along the road it really takes, dots for
 	// the stops on the way, a dotted line for walking. Where the operator gives no road (trains), only the dots.
+	// Police traffic events that touch the shown way: closures, accidents, slow traffic.
+	let wayParts = [];
+	let wayHits = [];
+	const wayNotes = () => wayHits.map((e) => h('button', { class: 'xfer warn', onclick: () => {
+		const pts = [...e.Points, ...e.Lines.flat(), ...e.Areas.flat()].map(([lo, la]) => [la, lo]);
+		if (pts.length) fit(pts, 16);
+	} }, icon('alert', 's'), h('span', null, [t('Tr_onWay'), e.Title || t(`Tr_${e.Type}`), e.Place].filter(Boolean).join(' · '))));
+	const situation = () => (wayHits.length ? h('span', { class: 'tag cancel' }, icon('alert', 's'), t('Tr_situation')) : null);
+	function checkWay() {
+		const seen = new Set();
+		wayHits = wayParts.flatMap((x) => eventsAlong(x.Shape.map(([la, lo]) => [lo, la]), 60)).filter((e) => !seen.has(e.Id) && seen.add(e.Id));
+		for (const el of document.querySelectorAll('.jdet .tway')) patch(el, wayNotes());
+		for (const el of document.querySelectorAll('.jr.shown .jsit')) patch(el, situation());
+		setTrafficFocus(gone ? [] : wayHits.map((e) => e.Id));
+	}
+	const offTraffic = onTraffic(() => checkWay());
+
 	async function showOnMap() {
 		if (gone) return;
 		const turn = ++mapTurn;
@@ -411,7 +430,11 @@ export function mount(el, args, ctx) {
 			wayOnly = !!j;
 			feed();
 		}
-		if (!j) return setRoute(null, []);
+		if (!j) {
+			wayParts = [];
+			checkWay();
+			return setRoute(null, []);
+		}
 		const rides = j.Legs.filter((l) => l.Kind === 'ride');
 		const point = spot;
 		const walks = j.Legs.map((l, i) => (l.Kind === 'walk' ? l.Way ?? walkEnds(j, i, state.From, state.To) : null)).filter((w) => w?.[0] && w[1]);
@@ -429,6 +452,8 @@ export function mount(el, args, ctx) {
 		const legs = await Promise.all(rides.map((l) => api(`/api/trips/${l.Provider}/${encodeURIComponent(l.Trip)}`, { ttl: 600000, params: { static: 1 } }).then((x) => ({ l, ...legPath(x, l.FromSeq, l.ToSeq) }), () => ({ l, Path: null, Between: [] }))));
 		if (turn !== mapTurn || gone) return;
 		const parts = show(legs);
+		wayParts = parts;
+		checkWay();
 		await whenMap();
 		if (turn === mapTurn && !gone) fit([...ends, ...parts.flatMap((x) => x.Shape)], 16);
 	}
@@ -498,6 +523,7 @@ export function mount(el, args, ctx) {
 						j.Walk > 50 ? h('span', null, icon('walk', 's'), `${walkText(j.Walk)} ${t('Min')}`) : null,
 						j.Cancelled ? h('span', { class: 'tag cancel' }, t('Cancelled')) : null,
 						j.TransferAtRisk ? h('span', { class: 'tag warn' }, icon('alert', 's'), t('TransferRisk')) : null,
+						h('span', { class: 'jsit' }, i === Math.max(0, state.Open) ? situation() : null),
 					),
 				);
 				patch(wrap, row, state.Open === i ? detail(j, i) : null);
@@ -781,6 +807,8 @@ export function mount(el, args, ctx) {
 	return () => {
 		mounted = null;
 		gone = true;
+		offTraffic();
+		setTrafficFocus([]);
 		mapTurn++;
 		clearTimeout(wayTimer);
 		ctl?.abort();

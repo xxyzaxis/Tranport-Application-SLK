@@ -71,6 +71,15 @@ self.onmessage = async (e) => {
 		return;
 	}
 	const { id, url } = e.data;
+	if (url.startsWith('/up/')) {
+		try {
+			const res = await feed(url, () => realFetch(`${inApp ? SITE : origin}${url}`));
+			self.postMessage({ id, status: res.status, body: await res.text() });
+		} catch (err) {
+			self.postMessage({ id, status: 502, body: JSON.stringify({ Error: 'upstream', Message: String(err?.message ?? err) }) });
+		}
+		return;
+	}
 	try {
 		const [status, body] = await (await (ready ?? boot())).get(url);
 		self.postMessage({ id, status, body });

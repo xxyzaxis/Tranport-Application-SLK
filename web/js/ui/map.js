@@ -1,6 +1,6 @@
 import { fold, snapTo } from '../core/stopspots.js';
 import { store } from '../core/store.js';
-import { t } from '../core/i18n.js';
+import { t, lang } from '../core/i18n.js';
 import { delayText } from '../core/format.js';
 import { iconPath } from '../core/dom.js';
 import { modern, THEMES } from '../core/design.js';
@@ -307,6 +307,21 @@ function alertImage() {
 	});
 }
 
+const CLOSED = ['closed', 'oneway', 'area'];
+
+// Road signs: a red no-entry disc for closures, a red-edged warning triangle for the rest.
+function trafficImage(closed) {
+	const svg = closed
+		? '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10.5" fill="#e30613" stroke="#fff" stroke-width="1.6"/><rect x="5.5" y="10" width="13" height="4" rx=".6" fill="#fff"/></svg>'
+		: '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><path d="M12 1.8L23.2 21.6H.8z" fill="#fff" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 4.6L20.6 19.8H3.4z" fill="#fff" stroke="#e30613" stroke-width="2.6" stroke-linejoin="round"/><path d="M12 9.6v4.6M12 16.6v.4" stroke="#1c1c1e" stroke-width="2.2" stroke-linecap="round"/></svg>';
+	return new Promise((resolve) => {
+		const img = new Image(64, 64);
+		img.onload = () => resolve(img);
+		img.onerror = () => resolve(null);
+		img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+	});
+}
+
 function majorImage(fav, dark, w = 0) {
 	const face = fav ? '#ffcc00' : dark ? '#0a84ff' : '#0a60d6';
 	const ink = fav ? '#1c1c1e' : '#fff';
@@ -332,6 +347,10 @@ async function addModeImages(dark) {
 		alertImage().then((img) => {
 			if (img && map && !map.hasImage('alert-pin')) map.addImage('alert-pin', img, { pixelRatio: 2 });
 		}),
+		...[true, false].map((closed) => trafficImage(closed).then((img) => {
+			const id = closed ? 'traffic-closed' : 'traffic-warn';
+			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
+		})),
 		...(modern ? [] : [true, false]).map((fav) => majorImage(fav, dark).then((img) => {
 			const id = fav ? 'major-fav' : 'major';
 			if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: 2 });
@@ -344,7 +363,7 @@ let map = null;
 let ready = null;
 let styleUrls = { Light: null, Dark: null };
 let currentStyle = null;
-const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null, lines: [], major: [], alerts: [] };
+const data = { vehicles: [], stops: [], route: null, routeStops: [], me: null, selected: null, lines: [], major: [], alerts: [], traffic: [] };
 const handlers = { vehicle: null, stop: null, routeStop: null, move: null, point: null, empty: null };
 let anim = 0;
 
@@ -721,6 +740,7 @@ function addLayers() {
 	map.addSource('vehicles', { type: 'geojson', data: fc([]), maxzoom: 14, buffer: 64 });
 	map.addSource('major', { type: 'geojson', data: fc([]), maxzoom: 14 });
 	map.addSource('alerts', { type: 'geojson', data: fc([]), maxzoom: 14 });
+	map.addSource('traffic', { type: 'geojson', data: fc([]), maxzoom: 14 });
 	map.addSource('me', { type: 'geojson', data: fc([]), maxzoom: 14 });
 	const round = { 'line-join': 'round', 'line-cap': 'round' };
 	map.addLayer({ id: 'lines-casing', type: 'line', source: 'lines', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-opacity': .9, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 4, 16, 7], 'line-offset': ['interpolate', ['linear'], ['zoom'], 11, ['*', ['get', 'k'], 2], 16, ['*', ['get', 'k'], 4.5]] } });
@@ -729,6 +749,11 @@ function addLayers() {
 	map.addLayer({ id: 'route-walk', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'walk'], paint: { 'line-color': dark ? '#d0d0d6' : '#4b5160', 'line-width': 4.5, 'line-dasharray': [0, 1.9] }, layout: round });
 	map.addLayer({ id: 'route-past', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'past'], paint: { 'line-color': dark ? '#636366' : '#a1a1a8', 'line-width': 4, 'line-dasharray': [1.2, 1.6] }, layout: { 'line-join': 'round' } });
 	map.addLayer({ id: 'route', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'future'], paint: { 'line-color': ['get', 'color'], 'line-width': 4.5 }, layout: round });
+	const closedType = ['in', ['get', 'type'], ['literal', CLOSED]];
+	map.addLayer({ id: 'traffic-area', type: 'fill', source: 'traffic', filter: ['==', ['geometry-type'], 'Polygon'], minzoom: 9, paint: { 'fill-color': '#e30613', 'fill-opacity': .16, 'fill-outline-color': '#e30613' } });
+	map.addLayer({ id: 'traffic-casing', type: 'line', source: 'traffic', filter: ['==', ['geometry-type'], 'LineString'], minzoom: 9, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 4, 14, 8, 17, 12] } });
+	map.addLayer({ id: 'traffic-line', type: 'line', source: 'traffic', filter: ['all', ['==', ['geometry-type'], 'LineString'], closedType], minzoom: 9, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#e30613', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2, 14, 5, 17, 8] } });
+	map.addLayer({ id: 'traffic-slow', type: 'line', source: 'traffic', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['!', closedType]], minzoom: 9, layout: { 'line-join': 'round' }, paint: { 'line-color': '#ff8a00', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2, 14, 5, 17, 8], 'line-dasharray': [2, 1.2] } });
 	const acc = token('--acc', '#0a63d1');
 	const muted = token('--ink3', '#8b8f99');
 	const halo = dark ? '#000' : '#fff';
@@ -815,6 +840,13 @@ function addLayers() {
 		'text-offset': [0, 1.2],
 		'text-optional': true,
 	}, paint: { 'text-color': '#ff9f0a', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.6 } });
+	map.addLayer({ id: 'traffic-hot', type: 'circle', source: 'traffic', filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'hot'], 1]], minzoom: 7, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 14, 12, 20, 16, 26], 'circle-color': 'rgba(227,6,19,.18)', 'circle-stroke-color': '#e30613', 'circle-stroke-width': 3 } });
+	map.addLayer({ id: 'traffic', type: 'symbol', source: 'traffic', filter: ['==', ['geometry-type'], 'Point'], minzoom: 7, layout: {
+		'icon-image': ['case', closedType, 'traffic-closed', 'traffic-warn'],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 7, ['case', ['==', ['get', 'hot'], 1], .7, .45], 12, ['case', ['==', ['get', 'hot'], 1], 1, .7], 16, ['case', ['==', ['get', 'hot'], 1], 1.2, .95]],
+		'icon-allow-overlap': true,
+		'symbol-sort-key': ['case', closedType, 0, 1],
+	} });
 	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': acc, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
 	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 10, paint: {
 		'circle-opacity': ['get', 'fade'],
@@ -1065,6 +1097,7 @@ function tipText(f) {
 	}
 	if (f.layer.id === 'route-stops') return [p.name || '', p.label || ''];
 	if (f.layer.id === 'alerts') return [p.name || '', p.head || t('Disruptions')];
+	if (f.layer.id.startsWith('traffic')) return [p.name || '', p.name === t(`Tr_${p.type}`) ? '' : t(`Tr_${p.type}`)];
 	if (f.layer.id === 'major') return [p.name || '', p.fav === 1 ? t('Favorites') : t('Station')];
 	return [p.name || '', ''];
 }
@@ -1215,6 +1248,14 @@ function push() {
 	put('route-stops', fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, mid: s.Mid ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
 	put('alerts', fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
 	put('major', fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, plat: s.Fav && !s.Whole ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
+	put('traffic', fc(data.traffic.flatMap((e) => {
+		const props = { id: e.Id, type: e.Type, name: e.Title || t(`Tr_${e.Type}`), hot: trafficHot.has(e.Id) ? 1 : 0 };
+		return [
+			...e.Areas.map((ring) => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: props })),
+			...e.Lines.map((line) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: props })),
+			...(e.Points.length ? e.Points : [e.Lines[0]?.[0] ?? e.Areas[0]?.[0]].filter(Boolean)).map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: props })),
+		];
+	})));
 	put('me', data.me ? fc([{ type: 'Feature', geometry: { type: 'Point', coordinates: [data.me.Lon, data.me.Lat] }, properties: {} }]) : fc([]));
 }
 
@@ -1297,7 +1338,7 @@ export function initMap(el, { center, zoom = 13, styles }) {
 						const hit = map.queryRenderedFeatures(box, { layers: ['route-stops', 'route-stop-labels'] })[0];
 						if (hit) return handlers.routeStop(hit.properties.id);
 					}
-					const layers = ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major'].filter((l) => map.getLayer(l));
+					const layers = ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', ...TRAFFIC_LAYERS].filter((l) => map.getLayer(l));
 					if (handlers.empty && !map.queryRenderedFeatures(box, { layers }).length) handlers.empty();
 					return;
 				}
@@ -1345,6 +1386,10 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			map.on('click', (e) => {
 				const direct = nearestVehicle(e.point, 1);
 				if (direct) return vehicleClick(direct);
+				const layers = TRAFFIC_LAYERS.filter((l) => map.getLayer(l));
+				const road = !handlers.point && layers.length ? map.queryRenderedFeatures([[e.point.x - 10, e.point.y - 10], [e.point.x + 10, e.point.y + 10]], { layers })[0] : null;
+				const event = road && data.traffic.find((x) => x.Id === road.properties.id);
+				if (event && !nearestStop(e, 6)) return trafficCard(event, e.lngLat.lat, e.lngLat.lng);
 				const other = under(e, 'major') || under(e, 'alerts');
 				const bus = touch() && !other ? nearestVehicle(e.point, 14) : null;
 				const stop = handlers.point ? null : nearestStop(e, other ? 6 : touch() ? 16 : 6);
@@ -1353,11 +1398,11 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			});
 			map.on('click', 'alerts', (e) => !handlers.point && handlers.stop?.(e.features[0].properties.id));
 			map.on('click', 'major', (e) => !handlers.point && !under(e, 'vehicles') && !nearestStop(e, 6) && handlers.stop?.(e.features[0].properties.id, { Platform: e.features[0].properties.plat === 1 }));
-			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', 'alerts']) {
+			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', 'alerts', ...TRAFFIC_LAYERS]) {
 				map.on('mouseenter', l, () => (map.getCanvas().style.cursor = 'pointer'));
 				map.on('mouseleave', l, () => (map.getCanvas().style.cursor = ''));
 			}
-			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', 'alerts']) {
+			for (const l of ['vehicles', 'vehicle-dots', 'stops', 'route-stops', 'major', 'alerts', 'traffic', 'traffic-line', 'traffic-slow']) {
 				// After a tap a phone also reports a mouse that moved there. It never leaves, so neither would the name.
 				map.on('mousemove', l, (e) => performance.now() - touched > 1500 && showTip(e.features[0], e.point, 16));
 				map.on('mouseleave', l, () => hideTip(0));
@@ -1576,6 +1621,41 @@ const cleanShape = (shape) => (shape ?? []).filter(realPoint);
 export function setStops(list) {
 	data.stops = list.filter(located);
 	push();
+}
+
+let trafficHot = new Set();
+
+// Events on the way someone plans get a red ring.
+export function setTrafficFocus(ids) {
+	trafficHot = new Set(ids);
+	push();
+}
+
+export function setTraffic(list) {
+	data.traffic = list;
+	push();
+}
+
+const TRAFFIC_LAYERS = ['traffic', 'traffic-line', 'traffic-slow', 'traffic-area'];
+
+function trafficCard(e, lat, lon) {
+	const when = (ms) => new Date(ms).toLocaleString(lang(), { day: 'numeric', month: 'numeric', year: new Date(ms).getFullYear() === new Date().getFullYear() ? undefined : 'numeric', hour: '2-digit', minute: '2-digit' });
+	const el = document.createElement('div');
+	el.className = 'mpop-in tpop';
+	const line = (cls, text) => {
+		if (!text) return;
+		const d = document.createElement('div');
+		d.className = cls;
+		d.textContent = text;
+		el.append(d);
+	};
+	line('mpop-t', e.Title || t(`Tr_${e.Type}`));
+	line('mpop-s', [e.Title ? t(`Tr_${e.Type}`) : '', e.Place].filter(Boolean).join(' · '));
+	line('tpop-x', e.Text);
+	line('mpop-s', e.Delay ? t('Tr_delay', { n: e.Delay }) : '');
+	line('mpop-s', e.Detour ? `${t('Tr_detour')}: ${e.Detour}` : '');
+	line('mpop-s', [e.To ? t('Tr_until', { t: when(e.To) }) : '', t(`Tr_${e.By}`) || '', 'Polícia SR'].filter(Boolean).join(' · '));
+	popup(lat, lon, el);
 }
 
 export function setAlerts(list) {

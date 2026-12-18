@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.12.0
+
+- Traffic events from the Slovak police on the map: road closures, accidents, slow traffic and floods, with the details, how long they last and who reported them. Tap a sign or a red line.
+- Planner: when a trip passes a closure or another traffic event, it is marked red, the trip says what and where, and the event gets a red ring on the map.
+- The site reads the police data once every 5 minutes for everyone, so it costs almost no traffic. It can be switched off in Settings, Map.
+
 ## v4.11.0
 
 - Live buses are pushed to the app the moment new positions are known, and the screen redraws right then. They still come every 8 seconds.

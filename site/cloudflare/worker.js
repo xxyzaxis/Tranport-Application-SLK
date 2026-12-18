@@ -2,7 +2,7 @@ import { cors, json, same, limited, random, mac } from './shared.js';
 import { cleanNotice, translate } from './notices.js';
 import { Room } from './rooms.js';
 import { Live } from './live.js';
-import { ALL, allBuses, pick, upstream } from './feeds.js';
+import { fetchKey, pick } from './feeds.js';
 import { cleanAsk, understand } from './ask.js';
 import { Account, accountRoute, accountByEmail, identify, normEmail } from './accounts.js';
 
@@ -34,7 +34,7 @@ async function up(req, u, env, ctx) {
 	const what = req.method === 'GET' ? pick(u) : null;
 	if (!what) return new Response('not allowed', { status: 404 });
 	const now = Date.now();
-	const answer = (x, state) => new Response(x.Body, { status: 200, headers: { 'content-type': x.Type, 'cache-control': 'public, max-age=0, must-revalidate', 'x-cache': state, age: String(Math.max(0, Math.floor((now - x.At) / 1000))) } });
+	const answer = (x, state) => new Response(x.Body, { status: 200, headers: { 'content-type': x.Type, 'cache-control': 'public, max-age=0, must-revalidate', 'access-control-allow-origin': '*', 'x-cache': state, age: String(Math.max(0, Math.floor((now - x.At) / 1000))) } });
 	const hit = memory.get(what.Key);
 	if (hit && now - hit.At < what.Ttl * 1000) return answer(hit, 'hit');
 	const cache = caches.default;
@@ -47,10 +47,7 @@ async function up(req, u, env, ctx) {
 	}
 	let got = null;
 	try {
-		if (what.Key === ALL) {
-			const all = await allBuses();
-			if (all) got = { Ok: true, Type: 'text/xml; charset=utf-8', Body: new TextEncoder().encode(all.Text) };
-		} else got = await upstream(what.Key, req.headers.get('accept') ?? '*/*');
+		got = await fetchKey(what.Key, req.headers.get('accept') ?? '*/*');
 	} catch {}
 	if (!got) return new Response('upstream unreachable', { status: 502, headers: { 'cache-control': 'no-store' } });
 	if (!got.Ok) return new Response(got.Body, { status: got.Status, headers: { 'content-type': got.Type, 'cache-control': 'no-store', 'x-cache': 'miss', age: '0' } });

@@ -355,6 +355,10 @@ async function boot() {
 	import('./core/sync.js').then((m) => m.startSync()).catch(() => {});
 	if (!preview) import('./core/mirror.js').then((m) => m.startMirror((hash) => (hash ? go(hash, { root: ALL_TABS.some((tb) => tb.Id === hash) }) : go(currentTab, { root: true })))).catch(() => {});
 	import('./core/hub.js').then((m) => m.startHub()).catch(() => {});
+	Promise.all([import('./core/traffic.js'), import('./ui/map.js')]).then(([tr, mp]) => {
+		tr.onTraffic(mp.setTraffic);
+		tr.startTraffic();
+	}).catch(() => {});
 	addEventListener('sync-gone', () => toast(t('SY_Gone')));
 	if (!preview) Promise.all([import('./ui/planask.js'), import('./core/mirror.js')]).then(([p, m]) => p.startPlans({ open: () => go('planner', { root: true }), follow: () => m.mirroring('Planner') && !m.busy() })).catch(() => {});
 	startNotice();

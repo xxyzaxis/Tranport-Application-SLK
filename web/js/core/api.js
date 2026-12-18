@@ -202,6 +202,13 @@ if (inBrowser) setEngineClockHook((sec) => {
 	worker?.postMessage({ clock: sec });
 });
 
+// Shared data the site itself serves (/up/…): through the app's live connection where there is one.
+export async function upGet(path) {
+	const res = inBrowser ? await local(path) : await fetch(`${location.protocol.startsWith('http') && !window.__TAURI_INTERNALS__ ? '' : 'https://slovaktransit.xyz'}${path}`, { signal: withTimeout(null, 20000) });
+	if (!res.ok) throw new ApiError(`HTTP ${res.status}`);
+	return res.json();
+}
+
 export async function post(path, body) {
 	if (inBrowser) throw new ApiError('push-disabled');
 	const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

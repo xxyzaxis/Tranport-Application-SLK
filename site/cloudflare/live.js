@@ -1,4 +1,4 @@
-import { ALL, allBuses, pick, upstream } from './feeds.js';
+import { ALL, allBuses, fetchKey, pick } from './feeds.js';
 
 const EVERY = 8000;
 const QUIET = 30000;
@@ -114,8 +114,9 @@ export class Live {
 		const now = Date.now();
 		const hit = this.shared.get(what.Key);
 		if (hit && now - hit.At < what.Ttl * 1000) return hit.Wait;
-		const Wait = upstream(what.Key, '*/*', 8000).then(async (r) => {
-			if (!r.Ok) this.shared.delete(what.Key);
+		const Wait = fetchKey(what.Key, '*/*', 8000).then(async (r) => {
+			if (!r?.Ok) this.shared.delete(what.Key);
+			if (!r) throw new Error('unavailable');
 			return { At: now, Status: r.Status, Type: r.Type, Packed: await pack(r.Body) };
 		}).catch((e) => {
 			this.shared.delete(what.Key);
