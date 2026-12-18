@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.18.2
+
+- Less memory: the map cuts its tiles with 2 background workers instead of up to 6, each of which is a whole script engine of its own.
+- Less work while late buses are on screen: their red ring is animated by the browser itself instead of being moved 12 times a second.
+
 ## v4.18.1
 
 - Less work when buses update: they glide to their new place at 15 steps a second for 0.8 s, and only those on screen, instead of all at full rate for 1.2 s.

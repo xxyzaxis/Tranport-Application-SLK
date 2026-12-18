@@ -447,7 +447,12 @@ function loadLib() {
 		document.head.append(css);
 		const s = document.createElement('script');
 		s.src = '/vendor/maplibre-gl.js';
-		s.onload = () => resolve(lib = window.maplibregl);
+		s.onload = () => {
+			lib = window.maplibregl;
+			// Each map worker is a whole script engine of its own. Two cut tiles fast enough here and save the memory of the rest.
+			lib.setWorkerCount?.(2);
+			resolve(lib);
+		};
 		s.onerror = reject;
 		document.head.append(s);
 	});
@@ -633,16 +638,6 @@ function onScreen(v, b) {
 const rings = new Map();
 let ringBox = null;
 
-let ringTimer = 0;
-
-// Moves all rings along together, 12 times a second. They rest when nobody uses the app.
-function ringTick() {
-	ringTimer = 0;
-	if (!rings.size || document.visibilityState !== 'visible') return;
-	if (!idle()) ringBox.style.setProperty('--at', `${-Math.round(performance.now() % LATE_CYCLE)}ms`);
-	ringTimer = setTimeout(ringTick, idle() ? 1000 : 80);
-}
-
 // The rings around late vehicles are plain elements over the map, so a pulsing ring never makes the map draw again.
 function syncLate() {
 	if (!map?.getLayer('vehicle-late')) return;
@@ -666,7 +661,6 @@ function syncLate() {
 		rings.delete(key);
 	}
 	if (!list.length) return;
-	ringTimer ||= setTimeout(ringTick, 0);
 	const k = vehicleScale(z);
 	ringBox.style.setProperty('--cycle', `${LATE_CYCLE}ms`);
 	ringBox.style.setProperty('--reach', 1 + cfg('RingReach'));
@@ -675,6 +669,8 @@ function syncLate() {
 		if (!el) {
 			el = document.createElement('div');
 			el.append(document.createElement('i'), document.createElement('u'));
+			// The browser runs the pulse itself; starting it at this point of the cycle keeps all rings in step.
+			el.style.setProperty('--at', `${-Math.round(performance.now() % LATE_CYCLE)}ms`);
 			rings.set(v.Key, el);
 			ringBox.append(el);
 		}

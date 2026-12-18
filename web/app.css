@@ -750,7 +750,7 @@ svg.i.att{color:var(--warn)}
 
 .rings{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .rings>div{position:absolute;left:0;top:0;width:0;height:0}
-.rings i,.rings u{position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:50%;border:2.4px solid var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);animation:ring-base var(--cycle) var(--at) linear infinite paused}
+.rings i,.rings u{position:absolute;left:-20px;top:-20px;width:40px;height:40px;border-radius:50%;border:2.4px solid var(--bad);background:color-mix(in srgb,var(--bad) 14%,transparent);animation:ring-base var(--cycle) var(--at) linear infinite}
 html.idle .rings i,html.idle .rings u{animation:none}html.idle .rings u{opacity:0}
 .rings u{animation-name:ring-out;animation-timing-function:cubic-bezier(.2,.7,.3,1)}
 /* Paused on purpose: the map moves them along 12 times a second (ringTick). Left running, they would redraw the whole screen 60 times a second. */
