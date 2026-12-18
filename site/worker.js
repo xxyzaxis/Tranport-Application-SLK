@@ -42,12 +42,14 @@ self.fetch = async (input, opts) => {
 
 let ready = null;
 let clock = 0;
+let fixes = '';
 let booted = false;
 
 function boot() {
 	ready = init({ module_or_path: new URL('./spoje_engine_bg.wasm', import.meta.url) }).then(() => {
 		const engine = new Engine(`${origin}/up`, [`https://raw.githubusercontent.com/${RELEASE_REPO}/data/{file}`], [`${origin}/data/{file}`]);
 		engine.set_clock?.(clock);
+		if (fixes) engine.set_stop_fixes?.(fixes);
 		setInterval(() => engine.sweep(), 60000);
 		booted = true;
 		running = engine;
@@ -64,6 +66,11 @@ boot();
 self.onmessage = async (e) => {
 	if ('debug' in e.data) {
 		debug = !!e.data.debug;
+		return;
+	}
+	if ('fixes' in e.data) {
+		fixes = String(e.data.fixes);
+		ready?.then((engine) => engine.set_stop_fixes?.(fixes)).catch(() => {});
 		return;
 	}
 	if ('roads' in e.data) {

@@ -42,6 +42,26 @@ impl Engine {
 		self.registry.providers.iter().filter(|p| p.push_vehicles(&xml, age.max(0.0) as u64)).count() > 0
 	}
 
+	/// Stops an administrator moved or renamed: [{"Stop":"dpmz:123","Lat":49.2,"Lon":18.7,"Name":"…"}].
+	pub fn set_stop_fixes(&self, json: String) {
+		let list: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+		let fixes = list
+			.iter()
+			.filter_map(|v| {
+				let (provider, stop) = v["Stop"].as_str()?.split_once(':')?;
+				let ok = |x: Option<f64>, lo: f64, hi: f64| x.filter(|x| (lo..hi).contains(x));
+				let (lat, lon) = (ok(v["Lat"].as_f64(), 40.0, 60.0), ok(v["Lon"].as_f64(), 5.0, 35.0));
+				let fix = transit::gtfs::feed::StopFix { lat: lat.and(lon).and(lat), lon: lat.and(lon), name: v["Name"].as_str().map(|s| s.trim().chars().take(80).collect()).filter(|s: &String| !s.is_empty()) };
+				(fix.lat.is_some() || fix.name.is_some()).then(|| (provider.to_string(), stop.to_string(), fix))
+			})
+			.collect();
+		for id in transit::gtfs::feed::set_stop_fixes(fixes) {
+			if let Some(p) = self.registry.get(&id) {
+				p.refix();
+			}
+		}
+	}
+
 	pub fn sweep(&self) {
 		self.registry.sweep();
 	}

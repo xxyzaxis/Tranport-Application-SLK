@@ -870,3 +870,17 @@ html.winbar #splitter{top:var(--bar)}
 .favmenu{position:fixed;z-index:40;width:min(320px,calc(100vw - 16px))}.favmenu p{margin:0;padding:6px 10px;font-size:13px;color:var(--ink2)}.favmenu button[aria-checked=true] svg.i{color:var(--fav);fill:currentColor}
 .smart-w{padding:var(--s3) 0}
 .xfer.warn{color:var(--bad);font-weight:600;width:calc(100% - 40px);text-align:left;border:0;cursor:pointer}
+.fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.fx>div{position:absolute;left:0;top:0;width:0;height:0}
+.fx i,.fx u{position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%}
+.fx-pulse i{border:2.6px solid var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}
+.fx-pulse u{border:2.6px solid var(--c);animation:fx-ring 1.8s cubic-bezier(.2,.7,.3,1) infinite}
+.fx-glow i{left:-34px;top:-34px;width:68px;height:68px;background:radial-gradient(circle,color-mix(in srgb,var(--c) 70%,transparent) 0,color-mix(in srgb,var(--c) 30%,transparent) 45%,transparent 70%);animation:fx-glow 2.4s ease-in-out infinite}
+.fx-glow u,.fx-blink u{display:none}
+.fx-blink i{background:color-mix(in srgb,var(--c) 45%,transparent);border:2.6px solid var(--c);animation:fx-blink 1s steps(1) infinite}
+@keyframes fx-ring{0%{transform:scale(1);opacity:.95}100%{transform:scale(2.3);opacity:0}}
+@keyframes fx-glow{0%,100%{transform:scale(.85);opacity:.65}50%{transform:scale(1.15);opacity:1}}
+@keyframes fx-blink{0%{opacity:1}50%{opacity:0}}
+html.idle .fx i,html.idle .fx u{animation:none}
+html.reduce-motion .fx i,html.reduce-motion .fx u{animation:none}
+@media (prefers-reduced-motion:reduce){.fx i,.fx u{animation:none}}

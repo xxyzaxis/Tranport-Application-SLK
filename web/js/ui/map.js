@@ -7,6 +7,7 @@ import { modern, THEMES } from '../core/design.js';
 import { cfg, onRemote } from '../core/remote.js';
 import { observe, place as predictPlace, predicted as isPredicted } from '../core/predict.js';
 import { SIGNS, signOf, signUrl } from '../core/signs.js';
+import { stopFixes } from '../core/api.js';
 
 const place = (key, t) => (motionOn() ? predictPlace(key, t) : null);
 const predicted = (key) => motionOn() && isPredicted(key);
@@ -838,8 +839,8 @@ function addLayers() {
 	}, paint: { 'text-color': '#ff9f0a', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.6 } });
 	map.addLayer({ id: 'traffic-hot', type: 'circle', source: 'traffic', filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'hot'], 1]], minzoom: 7, paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 14, 12, 20, 16, 26], 'circle-color': 'rgba(227,6,19,.18)', 'circle-stroke-color': '#e30613', 'circle-stroke-width': 3 } });
 	map.addLayer({ id: 'traffic', type: 'symbol', source: 'traffic', filter: ['==', ['geometry-type'], 'Point'], minzoom: 7, layout: {
-		'icon-image': ['concat', 'sign-', ['get', 'sign']],
-		'icon-size': ['interpolate', ['linear'], ['zoom'], 7, ['case', ['==', ['get', 'hot'], 1], .7, .45], 12, ['case', ['==', ['get', 'hot'], 1], 1, .7], 16, ['case', ['==', ['get', 'hot'], 1], 1.2, .95]],
+		'icon-image': ['case', ['!=', ['get', 'icon'], ''], ['concat', 'icon-', ['get', 'icon']], ['concat', 'sign-', ['get', 'sign']]],
+		'icon-size': ['interpolate', ['linear'], ['zoom'], 7, ['*', ['get', 'size'], ['case', ['==', ['get', 'hot'], 1], .7, .45]], 12, ['*', ['get', 'size'], ['case', ['==', ['get', 'hot'], 1], 1, .7]], 16, ['*', ['get', 'size'], ['case', ['==', ['get', 'hot'], 1], 1.2, .95]]],
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['case', closedType, 0, 1],
 	} });
@@ -1226,12 +1227,17 @@ function put(id, value) {
 
 let linesPut = null;
 
+addEventListener('stop-fixes', () => push());
+
 function push() {
 	syncMarker();
 	syncLate();
 	if (!map?.getSource('vehicles') || !map.getSource('route-stops')) return;
 	map.getSource('vehicles').setData(vehicleFeatures(Object.keys(glyphs).length ? data.vehicles : []));
-	snapped = snapTo(data.stops, osmStops);
+	// Stops an administrator placed stay where they were put; hidden ones are not drawn.
+	const fixed = new Map(stopFixes().map((f) => [f.Stop, f]));
+	const shownStops = data.stops.filter((s) => !fixed.get(s.Id)?.Hidden);
+	snapped = [...snapTo(shownStops.filter((s) => !fixed.get(s.Id)?.Lat), osmStops), ...shownStops.filter((s) => fixed.get(s.Id)?.Lat).map((s) => ({ ...s, Lat: fixed.get(s.Id).Lat, Lon: fixed.get(s.Id).Lon, Osm: true }))];
 	drawStops();
 	dodge();
 	put('route', routeFeatures(data.route));
@@ -1243,9 +1249,9 @@ function push() {
 	}
 	put('route-stops', fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, mid: s.Mid ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
 	put('alerts', fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
-	put('major', fc(data.major.filter((s) => prefs.FavStars || !s.Fav).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, plat: s.Fav && !s.Whole ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
+	put('major', fc(data.major.filter((s) => (prefs.FavStars || !s.Fav) && !s.Ids.every((id) => fixed.get(id)?.Hidden)).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, plat: s.Fav && !s.Whole ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
 	put('traffic', fc(data.traffic.flatMap((e) => {
-		const props = { id: e.Id, type: e.Type, sign: signOf(e), name: e.Title || t(`Tr_${e.Type}`), hot: trafficHot.has(e.Id) ? 1 : 0 };
+		const props = { id: e.Id, type: e.Type, sign: signOf(e), icon: e.Icon ?? '', size: e.Size ?? 1, name: e.Title || t(`Tr_${e.Type}`), hot: trafficHot.has(e.Id) ? 1 : 0 };
 		return [
 			...e.Areas.map((ring) => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: props })),
 			...e.Lines.map((line) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: line }, properties: props })),
@@ -1417,6 +1423,15 @@ export function initMap(el, { center, zoom = 13, styles }) {
 			});
 			map.on('zoomend', holdVehicle);
 			map.on('idle', guessRoads);
+			// Icons an administrator uploaded are fetched the first time something shows them.
+			map.on('styleimagemissing', (e) => {
+				if (!/^icon-[a-f0-9]{18}$/.test(e.id) || asked.has(e.id)) return;
+				asked.add(e.id);
+				fetch(`/up/icon/${e.id.slice(5)}`).then((r) => (r.ok ? r.blob() : Promise.reject())).then(createImageBitmap).then((img) => {
+					if (map && !map.hasImage(e.id)) map.addImage(e.id, img, { pixelRatio: 2 });
+				}).catch(() => asked.delete(e.id));
+			});
+			map.on('move', placeEffects);
 			await new Promise((r) => map.once('load', r));
 			return map;
 		} catch (e) {
@@ -1705,6 +1720,45 @@ export function setTrafficFocus(ids) {
 export function setTraffic(list) {
 	data.traffic = list;
 	push();
+	placeEffects();
+}
+
+const asked = new Set();
+const effects = new Map();
+let fxBox = null;
+
+// Effects an administrator set on an event: a warning pulse like on late buses, a glow or a blink.
+// They are plain elements over the map that follow it, so they never make the map draw again.
+function placeEffects() {
+	if (!map) return;
+	const want = map.getZoom() >= 7 ? data.traffic.filter((e) => e.Effect && (e.Points[0] ?? e.Lines[0]?.[0])) : [];
+	if (!fxBox && want.length) {
+		fxBox = document.createElement('div');
+		fxBox.className = 'fx';
+		map.getCanvasContainer().insertBefore(fxBox, map.getCanvas().nextSibling);
+	}
+	const keep = new Set(want.map((e) => e.Id));
+	for (const [id, el] of effects) if (!keep.has(id)) {
+		el.remove();
+		effects.delete(id);
+	}
+	const z = map.getZoom();
+	const k = z < 12 ? .55 + (z - 7) * .06 : z < 16 ? .85 + (z - 12) * .06 : 1.1;
+	for (const e of want) {
+		let el = effects.get(e.Id);
+		if (!el || el.dataset.kind !== e.Effect) {
+			el?.remove();
+			el = document.createElement('div');
+			el.dataset.kind = e.Effect;
+			el.className = `fx-${e.Effect}`;
+			el.append(document.createElement('i'), document.createElement('u'));
+			effects.set(e.Id, el);
+			fxBox.append(el);
+		}
+		el.style.setProperty('--c', e.Color || '#d8001c');
+		const p = map.project(e.Points[0] ?? e.Lines[0][0]);
+		el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px) scale(${(k * (e.Size ?? 1)).toFixed(3)})`;
+	}
 }
 
 const TRAFFIC_LAYERS = ['traffic', 'traffic-line', 'traffic-slow', 'traffic-area'];

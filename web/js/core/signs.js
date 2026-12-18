@@ -26,6 +26,7 @@ const ICE = /po[ľl]adov|n[áa]mraz|sneh|[šs]mykľ|k[ĺl]zav|zľadovaten/i;
 
 // Which sign an event gets: closures by their kind, the rest by what the report says.
 export function signOf(e) {
+	if (e.Sign && SIGNS[e.Sign]) return e.Sign;
 	if (e.Type === 'closed') return 'closed';
 	if (e.Type === 'oneway') return 'oneway';
 	if (e.Type === 'area') return 'area';

@@ -281,3 +281,26 @@ option{background:var(--card);color:var(--ink)}
 .item select{max-width:260px}
 [hidden]{display:none!important}
 @media (max-width:560px){.item select{max-width:46vw}}
+.places{display:grid;gap:14px}
+.pl-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.pl-hint{margin:0}
+.pl-map{position:sticky;top:8px;z-index:3;height:min(46vh,460px);min-height:300px;border-radius:14px;overflow:hidden;background:var(--fill);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+.pl-signs{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;margin:10px 0 14px}
+.pl-signs button{display:grid;justify-items:center;gap:4px;padding:8px 4px;border-radius:12px;background:var(--fill);font-size:12px;border:2px solid transparent;transition:border-color var(--t1)}
+.pl-signs button[aria-checked=true]{border-color:var(--acc);background:var(--card)}
+.pl-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
+.pl-row label{display:flex;align-items:center;gap:6px}
+.pl-check{display:flex;align-items:center;gap:8px;margin:10px 0}
+.pl-ev img{flex:none}
+.pl-ev .pl-t{flex:1;display:grid;text-align:left;min-width:0}
+.pl-ev .pl-t small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pl-look{margin:6px 0 14px;padding:12px 14px;border-radius:12px;background:var(--fill)}
+.pl-look h3{margin:0 0 8px;font-size:14px}
+.pl-icons{display:flex;flex-wrap:wrap;gap:8px}
+.pl-icon-w{position:relative}
+.pl-icon{display:grid;justify-items:center;align-content:center;gap:2px;width:64px;height:64px;border-radius:12px;background:var(--card);border:2px solid transparent;font-size:11px}
+.pl-icon img{width:36px;height:36px;object-fit:contain}
+.pl-icon[aria-pressed=true]{border-color:var(--acc)}
+.pl-icon.add{color:var(--acc)}
+.pl-icon-x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.3);font-size:15px;line-height:1;color:var(--bad)}
+.pl-look input[type=range]{flex:0 0 220px;width:220px;grid-column:auto}

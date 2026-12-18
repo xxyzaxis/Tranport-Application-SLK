@@ -2,7 +2,8 @@ import { cors, json, same, limited, random, mac } from './shared.js';
 import { cleanNotice, translate } from './notices.js';
 import { Room } from './rooms.js';
 import { Live } from './live.js';
-import { fetchKey, pick } from './feeds.js';
+import { TRAFFIC, fetchKey, pick } from './feeds.js';
+import { cleanMark } from './marks.js';
 import { cleanAsk, understand } from './ask.js';
 import { Account, accountRoute, accountByEmail, identify, normEmail } from './accounts.js';
 
@@ -25,11 +26,17 @@ async function download(req, file, env, ctx) {
 	return new Response(r.body, { headers });
 }
 
+const liveObject = (env) => env.LIVE.get(env.LIVE.idFromName('main'), { locationHint: 'eeur' });
+
 async function up(req, u, env, ctx) {
 	if (u.pathname === '/up/ws') {
 		if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response('websocket only', { status: 426 });
 		if (await limited(env, 'HUB_LIMIT', req, 'feed')) return new Response('slow down', { status: 429 });
-		return env.LIVE.get(env.LIVE.idFromName('main'), { locationHint: 'eeur' }).fetch(req);
+		return liveObject(env).fetch(req);
+	}
+	if (req.method === 'GET' && /^\/up\/icon\/[a-f0-9]{18}$/.test(u.pathname)) {
+		const r = await hub(env).fetch(`https://hub/icon/${u.pathname.slice(9)}`);
+		return new Response(r.body, { status: r.status, headers: r.headers });
 	}
 	const what = req.method === 'GET' ? pick(u) : null;
 	if (!what) return new Response('not allowed', { status: 404 });
@@ -47,7 +54,7 @@ async function up(req, u, env, ctx) {
 	}
 	let got = null;
 	try {
-		got = await fetchKey(what.Key, req.headers.get('accept') ?? '*/*');
+		got = what.Key === TRAFFIC ? await liveObject(env).fetch('https://live/traffic').then(async (r) => (r.ok ? { Ok: true, Status: 200, Type: 'application/json', Body: await r.arrayBuffer() } : null)) : await fetchKey(what.Key, req.headers.get('accept') ?? '*/*');
 	} catch {}
 	if (!got) return new Response('upstream unreachable', { status: 502, headers: { 'cache-control': 'no-store' } });
 	if (!got.Ok) return new Response(got.Body, { status: got.Status, headers: { 'content-type': got.Type, 'cache-control': 'no-store', 'x-cache': 'miss', age: '0' } });
@@ -116,8 +123,9 @@ const DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Bratislava', ye
 const STALE = 150000;
 
 export class Hub {
-	constructor(state) {
+	constructor(state, env) {
 		this.state = state;
+		this.env = env;
 		this.sql = state.storage.sql;
 		this.sql.exec('CREATE TABLE IF NOT EXISTS counts (day TEXT, name TEXT, n INTEGER, PRIMARY KEY (day, name))');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS hours (hour INTEGER PRIMARY KEY, peak INTEGER)');
@@ -127,6 +135,8 @@ export class Hub {
 		this.sql.exec('CREATE TABLE IF NOT EXISTS admins (uid TEXT PRIMARY KEY, id TEXT, email TEXT, role TEXT, at INTEGER)');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS authors (rev INTEGER PRIMARY KEY, uid TEXT, email TEXT)');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS log (at INTEGER, type TEXT, uid TEXT, email TEXT, target TEXT, text TEXT)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS icons (id TEXT PRIMARY KEY, at INTEGER, uid TEXT, email TEXT, png BLOB)');
+		this.sql.exec('CREATE TABLE IF NOT EXISTS marks (id TEXT PRIMARY KEY, kind TEXT, target TEXT, at INTEGER, edited INTEGER, uid TEXT, email TEXT, body TEXT)');
 		this.sql.exec('CREATE TABLE IF NOT EXISTS notices (id TEXT PRIMARY KEY, at INTEGER, edited INTEGER, start INTEGER, until INTEGER, show INTEGER, uid TEXT, email TEXT, body TEXT)');
 		state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
 	}
@@ -235,8 +245,53 @@ export class Hub {
 		return Response.json({ List: this.allNotices() });
 	}
 
+	// What administrators placed on the map. Ended events are kept 30 days, then dropped.
+	marks(withAuthor = false) {
+		this.sql.exec("DELETE FROM marks WHERE kind = 'road' AND json_extract(body, '$.To') > 0 AND json_extract(body, '$.To') < ?", Date.now() - 30 * 86400000);
+		return this.sql.exec('SELECT id, at, edited, email, body FROM marks ORDER BY edited DESC').toArray().map((r) => ({ ...JSON.parse(r.body), Id: r.id, At: r.at, Edited: r.edited, ...(withAuthor ? { By: r.email } : {}) }));
+	}
+
+	async changeMark({ Op, Id, Mark, By }) {
+		const now = Date.now();
+		if (Op === 'delete') {
+			const old = this.sql.exec('SELECT kind, target FROM marks WHERE id = ?', Id).toArray()[0];
+			if (!old) return Response.json({ Error: 'gone' }, { status: 404 });
+			this.sql.exec('DELETE FROM marks WHERE id = ?', Id);
+			this.note('mark-delete', By, '', `${old.kind} ${old.target}`);
+		} else if (Op === 'save') {
+			const target = Mark.Kind === 'stop' ? Mark.Stop : Mark.Kind === 'police' ? Mark.Target : '';
+			const old = Id ? this.sql.exec('SELECT id, at FROM marks WHERE id = ?', Id).toArray()[0] : target ? this.sql.exec('SELECT id, at FROM marks WHERE kind = ? AND target = ?', Mark.Kind, target).toArray()[0] : null;
+			if (Id && !old) return Response.json({ Error: 'gone' }, { status: 404 });
+			if (!old && this.sql.exec('SELECT COUNT(*) AS n FROM marks').one().n >= 1000) return Response.json({ Error: 'full' }, { status: 409 });
+			this.sql.exec('INSERT OR REPLACE INTO marks VALUES (?, ?, ?, ?, ?, ?, ?, ?)', old?.id ?? random(9), Mark.Kind, target, old?.at ?? now, now, By?.Uid ?? '', By?.Email ?? '', JSON.stringify(Mark));
+			this.note(old ? 'mark-edit' : 'mark', By, '', `${Mark.Kind} ${target || Mark.Title}`.slice(0, 80));
+		} else return Response.json({ Error: 'bad-body' }, { status: 400 });
+		await this.env?.LIVE?.get(this.env.LIVE.idFromName('main'), { locationHint: 'eeur' }).fetch('https://live/marks').catch(() => {});
+		return Response.json({ List: this.marks(true) });
+	}
+
 	async fetch(req) {
 		const u = new URL(req.url);
+		if (u.pathname === '/marks') return Response.json(this.marks());
+		if (u.pathname.startsWith('/icon/')) {
+			const row = this.sql.exec('SELECT png FROM icons WHERE id = ?', u.pathname.slice(6)).toArray()[0];
+			return row ? new Response(row.png, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=31536000, immutable' } }) : new Response('not found', { status: 404 });
+		}
+		if (u.pathname === '/admin/icons') {
+			if (req.method !== 'PUT') return Response.json({ List: this.sql.exec('SELECT id, at, email FROM icons ORDER BY at DESC').toArray().map((r) => ({ Id: r.id, At: r.at, By: r.email })) });
+			const b = await req.json();
+			if (b.Op === 'delete') {
+				this.sql.exec('DELETE FROM icons WHERE id = ?', b.Id);
+				this.note('icon-delete', b.By, '', b.Id);
+			} else {
+				if (this.sql.exec('SELECT COUNT(*) AS n FROM icons').one().n >= 100) return Response.json({ Error: 'full' }, { status: 409 });
+				const id = random(9);
+				this.sql.exec('INSERT INTO icons VALUES (?, ?, ?, ?, ?)', id, Date.now(), b.By?.Uid ?? '', b.By?.Email ?? '', Uint8Array.from(atob(b.Png), (c) => c.charCodeAt(0)));
+				this.note('icon', b.By, '', id);
+			}
+			return Response.json({ List: this.sql.exec('SELECT id, at, email FROM icons ORDER BY at DESC').toArray().map((r) => ({ Id: r.id, At: r.at, By: r.email })) });
+		}
+		if (u.pathname === '/admin/marks') return req.method === 'PUT' ? this.changeMark(await req.json()) : Response.json({ List: this.marks(true) });
 		if (u.pathname === '/count') {
 			this.bump(u.searchParams.get('name'));
 			return new Response('ok');
@@ -393,11 +448,13 @@ async function admin(req, op, env) {
 		})));
 	}
 	if (op === 'notices' && req.method === 'GET') return secure(await ask(env, 'notices'));
+	if (op === 'marks' && req.method === 'GET') return secure(await ask(env, 'admin/marks'));
+	if (op === 'icons' && req.method === 'GET') return secure(await ask(env, 'admin/icons'));
 	if (req.method !== 'PUT') return secure({ Error: 'not-found' }, 404);
 	const raw = await req.text();
 	let b = null;
 	try {
-		b = raw.length <= 16384 ? JSON.parse(raw) : null;
+		b = raw.length <= (op === 'icons' ? 200000 : 16384) ? JSON.parse(raw) : null;
 	} catch {}
 	if (!b || typeof b !== 'object') return secure({ Error: 'bad-body' }, 400);
 	if (op === 'config') {
@@ -409,6 +466,26 @@ async function admin(req, op, env) {
 		if (await limited(env, 'ADMIN_LIMIT', req, 'translate')) return secure({ Error: 'slow-down' }, 429);
 		const out = await translate(env, b);
 		return secure(out, out.Error ? (out.Error === 'bad-body' ? 400 : 503) : 200);
+	}
+	if (op === 'icons') {
+		const By = me.Uid ? { Uid: me.Uid, Email: me.Email } : null;
+		if (b.Op === 'delete') {
+			if (typeof b.Id !== 'string' || !/^[a-f0-9]{18}$/.test(b.Id)) return secure({ Error: 'bad-body' }, 400);
+			return secure(await (await hub(env).fetch('https://hub/admin/icons', { method: 'PUT', body: JSON.stringify({ Op: 'delete', Id: b.Id, By }) })).json());
+		}
+		let png = null;
+		try {
+			png = typeof b.Png === 'string' && b.Png.length < 180000 ? Uint8Array.from(atob(b.Png), (c) => c.charCodeAt(0)) : null;
+		} catch {}
+		if (!png || png.length < 60 || png[0] !== 0x89 || png[1] !== 0x50 || png[2] !== 0x4e || png[3] !== 0x47) return secure({ Error: 'bad-image' }, 400);
+		const r = await hub(env).fetch('https://hub/admin/icons', { method: 'PUT', body: JSON.stringify({ Op: 'add', Png: b.Png, By }) });
+		return secure(await r.json(), r.status);
+	}
+	if (op === 'marks') {
+		const Mark = b.Op === 'save' ? cleanMark(b.Mark) : null;
+		if (!['save', 'delete'].includes(b.Op) || (b.Op === 'save' && !Mark) || (b.Op === 'delete' && (typeof b.Id !== 'string' || !b.Id)) || (b.Id !== undefined && typeof b.Id !== 'string')) return secure({ Error: 'bad-body' }, 400);
+		const r = await hub(env).fetch('https://hub/admin/marks', { method: 'PUT', body: JSON.stringify({ Op: b.Op, Id: b.Id, Mark, By: me.Uid ? { Uid: me.Uid, Email: me.Email } : null }) });
+		return secure(await r.json(), r.status);
 	}
 	if (op === 'notices') {
 		const Notice = b.Op === 'save' ? cleanNotice(b.Notice) : null;

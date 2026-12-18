@@ -7,6 +7,39 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::{Arc, Mutex};
 
+/// A stop an administrator moved or renamed. Applied to every feed when it is read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StopFix {
+	pub lat: Option<f64>,
+	pub lon: Option<f64>,
+	pub name: Option<String>,
+}
+
+static FIXES: Mutex<Option<HashMap<String, Vec<(String, StopFix)>>>> = Mutex::new(None);
+
+/// Replaces all stop fixes. Returns the providers whose fixes changed.
+pub fn set_stop_fixes(list: Vec<(String, String, StopFix)>) -> Vec<String> {
+	let mut next: HashMap<String, Vec<(String, StopFix)>> = HashMap::new();
+	for (provider, stop, fix) in list {
+		next.entry(provider).or_default().push((stop, fix));
+	}
+	for v in next.values_mut() {
+		v.sort_by(|a, b| a.0.cmp(&b.0));
+	}
+	let mut g = FIXES.lock().unwrap();
+	let old = g.take().unwrap_or_default();
+	let mut changed: Vec<String> = next.keys().chain(old.keys()).filter(|k| next.get(*k) != old.get(*k)).cloned().collect();
+	changed.sort();
+	changed.dedup();
+	*g = Some(next);
+	changed
+}
+
+/// What fixes a provider's feed has to carry, as one comparable string.
+pub fn fixes_of(provider: &str) -> String {
+	FIXES.lock().unwrap().as_ref().and_then(|m| m.get(provider)).map(|v| format!("{v:?}")).unwrap_or_default()
+}
+
 const WANTED: [&str; 9] = ["agency.txt", "stops.txt", "routes.txt", "trips.txt", "stop_times.txt", "calendar.txt", "calendar_dates.txt", "feed_info.txt", "shapes.txt"];
 
 #[derive(Debug, Clone, Copy)]
@@ -26,6 +59,7 @@ pub struct ActiveTrip {
 
 pub struct GtfsFeed {
 	pub id: String,
+	pub fixes: String,
 	pub tz: Tz,
 	pub stop_ids: Vec<String>,
 	pub stop_names: Vec<String>,
@@ -106,6 +140,7 @@ impl GtfsFeed {
 		}
 		let mut f = GtfsFeed {
 			id: id.to_string(),
+			fixes: String::new(),
 			tz: DEFAULT_TZ,
 			stop_ids: vec![],
 			stop_names: vec![],
@@ -487,6 +522,25 @@ impl GtfsFeed {
 			}
 		}
 		self.repair_unreachable();
+		self.apply_fixes();
+	}
+
+	fn apply_fixes(&mut self) {
+		let list = FIXES.lock().unwrap().as_ref().and_then(|m| m.get(&self.id)).cloned().unwrap_or_default();
+		self.fixes = format!("{list:?}");
+		for (stop, fix) in list {
+			let Some(&i) = self.stop_idx.get(&stop) else { continue };
+			let i = i as usize;
+			if let (Some(la), Some(lo)) = (fix.lat, fix.lon) {
+				self.stop_lat[i] = la;
+				self.stop_lon[i] = lo;
+				self.stop_guess[i] = false;
+			}
+			if let Some(name) = fix.name.filter(|n| !n.trim().is_empty()) {
+				self.stop_norm[i] = normalize(&name);
+				self.stop_names[i] = name;
+			}
+		}
 	}
 
 	fn parse_routes(&mut self, b: &[u8]) {

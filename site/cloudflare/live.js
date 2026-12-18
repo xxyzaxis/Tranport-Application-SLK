@@ -1,4 +1,5 @@
 import { ALL, TRAFFIC, allBuses, fetchKey, pick } from './feeds.js';
+import { merge } from './marks.js';
 
 const EVERY = 8000;
 const QUIET = 30000;
@@ -27,8 +28,10 @@ function frame(head, packed) {
 // One object for everybody: it reads the live data once and pushes it to every open app. The sockets
 // hibernate, so between two readings nothing runs, and with nobody watching nothing is read at all.
 export class Live {
-	constructor(state) {
+	constructor(state, env) {
 		this.state = state;
+		this.env = env;
+		this.police = null;
 		this.buses = null;
 		this.reading = false;
 		this.roads = null;
@@ -37,7 +40,20 @@ export class Live {
 		state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
 	}
 
-	async fetch() {
+	async fetch(req) {
+		const path = new URL(req.url).pathname;
+		if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+			// From the Hub when an administrator changed something, and for apps without the live connection.
+			if (path === '/marks') {
+				await this.readRoads(false);
+				return new Response('ok');
+			}
+			if (path === '/traffic') {
+				if (!this.roads || Date.now() - this.roads.At >= ROADS) await this.readRoads();
+				return this.roads ? new Response(this.roads.Raw, { headers: { 'content-type': 'application/json' } }) : new Response('unavailable', { status: 502 });
+			}
+			return new Response('not found', { status: 404 });
+		}
 		const [client, server] = Object.values(new WebSocketPair());
 		this.state.acceptWebSocket(server);
 		server.serializeAttachment({ At: Date.now() });
@@ -63,18 +79,24 @@ export class Live {
 
 	// The police data changes a few times a day. It is read every 5 minutes, and only a change is sent out.
 	// One reading at a time; everyone who has the events gets each change once.
-	readRoads() {
-		this.roadsReading ??= this.readRoadsNow().finally(() => (this.roadsReading = null));
+	// police: false keeps the police data read in the last 5 minutes (an administrator only changed their part).
+	readRoads(police = true) {
+		this.roadsReading ??= this.readRoadsNow(police).finally(() => (this.roadsReading = null));
 		return this.roadsReading;
 	}
 
-	async readRoadsNow() {
-		const got = await fetchKey(TRAFFIC).catch(() => null);
-		if (!got?.Ok) return;
-		const text = new TextDecoder().decode(got.Body);
-		const same = JSON.stringify(JSON.parse(text).Events);
+	async readRoadsNow(fresh) {
+		if (fresh || !this.police || Date.now() - this.police.At >= ROADS) {
+			const got = await fetchKey(TRAFFIC).catch(() => null);
+			if (got?.Ok) this.police = { At: Date.now(), Events: JSON.parse(new TextDecoder().decode(got.Body)).Events };
+		}
+		const marks = await this.env?.HUB?.get(this.env.HUB.idFromName('main')).fetch('https://hub/marks').then((r) => r.json()).catch(() => null);
+		if (!this.police && !marks) return;
+		const doc = merge(this.police?.Events ?? [], Array.isArray(marks) ? marks : []);
+		const same = JSON.stringify(doc);
+		const body = enc.encode(JSON.stringify({ At: Date.now(), ...doc }));
 		const old = this.roads?.Same ?? (await this.state.storage.get('roads'));
-		this.roads = { At: Date.now(), Same: same, Packed: await pack(got.Body), Sent: new Set() };
+		this.roads = { At: this.police?.At ?? Date.now(), Same: same, Raw: body, Packed: await pack(body), Sent: new Set() };
 		if (same === old) return;
 		await this.state.storage.put('roads', same);
 		const out = this.roadFrame();
@@ -166,6 +188,10 @@ export class Live {
 	answer(path) {
 		const what = path.startsWith('/up/') ? pick(new URL(path, 'https://live')) : null;
 		if (!what || what.Key === ALL) return Promise.resolve(null);
+		if (what.Key === TRAFFIC) return (async () => {
+			if (!this.roads || Date.now() - this.roads.At >= ROADS) await this.readRoads();
+			return this.roads ? { At: this.roads.At, Status: 200, Type: 'application/json', Packed: this.roads.Packed } : null;
+		})();
 		const now = Date.now();
 		const hit = this.shared.get(what.Key);
 		if (hit && now - hit.At < what.Ttl * 1000) return hit.Wait;

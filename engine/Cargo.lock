@@ -1589,6 +1589,7 @@ name = "spoje-engine"
 version = "2.5.0"
 dependencies = [
  "js-sys",
+ "serde_json",
  "slovak-transit",
  "wasm-bindgen",
  "wasm-bindgen-futures",

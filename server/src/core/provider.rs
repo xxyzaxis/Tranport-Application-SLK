@@ -309,6 +309,17 @@ impl Provider {
 		self.reload().await
 	}
 
+	/// Reads the feed again when the stop fixes for it changed since it was read.
+	pub fn refix(self: &Arc<Self>) {
+		let loaded = self.inner.lock().unwrap().feed.as_ref().is_some_and(|f| f.fixes != crate::gtfs::feed::fixes_of(&self.def.id));
+		if loaded {
+			let me = self.clone();
+			crate::rt::spawn(async move {
+				let _ = me.reload().await;
+			});
+		}
+	}
+
 	pub async fn reload(self: &Arc<Self>) -> Result<Arc<GtfsFeed>, String> {
 		let started = now_ms();
 		let _g = self.load_gate.lock().await;
@@ -344,7 +355,7 @@ impl Provider {
 			let i = self.inner.lock().unwrap();
 			(i.feed.clone(), i.meta.clone())
 		};
-		let reparse = cur.is_none() || !fetched.from_cache || cur_meta.as_ref().map(|m| m.fetched_at != fetched.meta.fetched_at || m.url != fetched.meta.url).unwrap_or(true);
+		let reparse = cur.is_none() || !fetched.from_cache || cur.as_ref().is_some_and(|f| f.fixes != crate::gtfs::feed::fixes_of(&self.def.id)) || cur_meta.as_ref().map(|m| m.fetched_at != fetched.meta.fetched_at || m.url != fetched.meta.url).unwrap_or(true);
 		if !reparse {
 			return Ok((cur.unwrap(), fetched.meta));
 		}

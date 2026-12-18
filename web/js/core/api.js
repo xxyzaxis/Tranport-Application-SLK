@@ -72,6 +72,7 @@ function engine() {
 	worker = new Worker('/engine/worker.js', { type: 'module' });
 	if (debug.On) worker.postMessage({ debug: true });
 	if (roadsOn) worker.postMessage({ roads: true });
+	if (localStorage.getItem(FIXES)) worker.postMessage({ fixes: localStorage.getItem(FIXES) });
 	if (clockSec) worker.postMessage({ clock: clockSec });
 	worker.onmessage = (e) => {
 		if (e.data.log) return logDebug({ Kind: 'upstream', ...e.data.log });
@@ -203,6 +204,29 @@ if (inBrowser) setEngineClockHook((sec) => {
 	clockSec = sec;
 	worker?.postMessage({ clock: sec });
 });
+
+// Stops an administrator moved, renamed or hidden. Kept on the device, so the timetables read at the next
+// start already have them.
+const FIXES = 'sp.stopfixes';
+let fixList = null;
+export function stopFixes() {
+	if (fixList) return fixList;
+	try {
+		fixList = JSON.parse(localStorage.getItem(FIXES)) ?? [];
+	} catch {
+		fixList = [];
+	}
+	return fixList;
+}
+
+export function setStopFixes(list) {
+	const json = JSON.stringify(list);
+	if (json === localStorage.getItem(FIXES)) return dispatchEvent(new CustomEvent('stop-fixes'));
+	localStorage.setItem(FIXES, json);
+	fixList = list;
+	if (inBrowser) engine().postMessage({ fixes: json });
+	dispatchEvent(new CustomEvent('stop-fixes'));
+}
 
 // Traffic events pushed by the site whenever they change. Off when nobody looks.
 let roadsOn = false;

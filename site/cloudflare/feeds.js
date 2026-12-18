@@ -15,7 +15,7 @@ const RULES = [
 	[/^\/up\/mybus\/Home\/GetDispatcherMessages$/, 120, {}],
 	[/^\/up\/zilina\/api\/datasets\/v1\/public-transport\/stops\/list$/, 5, { stopId: /^\d{1,6}$/, extras: /^\{"departures":true\}$/ }],
 	[/^\/up\/mybus\/AllVehicles$/, 8, {}],
-	[/^\/up\/traffic$/, 300, {}],
+	[/^\/up\/traffic$/, 60, {}],
 ];
 
 export const ALL = '/up/mybus/AllVehicles';

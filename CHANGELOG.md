@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.15.0
+
+- Admin, Traffic & stops: place your own traffic events on a map, as a sign or as a stretch of road, with a title, text, place, delay and the time they apply. Every open app shows them within seconds.
+- Upload your own icons (PNG, JPG, SVG), scale them, and give any event a warning pulse, a glow or a blink in any color. Police events can get another sign, an icon or an effect too, or be hidden.
+- Stops can be moved to where they really are, renamed or hidden. The change is used everywhere: the map, stop screens, search and walking in the planner.
+
 ## v4.14.0
 
 - Traffic events show real road signs: roadworks, accident, queue, ice, flood, danger, no entry, no entry in one direction and a barrier for closed areas. The sign follows what the report says, also in the card and on planned trips.

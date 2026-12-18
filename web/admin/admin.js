@@ -1,6 +1,7 @@
 import { SCHEMA, ITEMS, clean } from '/js/core/remote.js';
 import { APP_VERSION, RELEASE_REPO } from '/js/core/version.js';
 import { noticePage } from './notices.js';
+import { placesPage } from './places.js';
 import { h, icon, num, when, ago, appear, ask, seg, panel, state, rows, skeleton, chart, bars, control, calm } from './ui.js';
 
 const BASE = window.__TAURI_INTERNALS__ ? 'https://slovaktransit.xyz' : '';
@@ -22,6 +23,7 @@ const PAGES = [
 	{ id: 'experiments', label: 'Experiments', icon: 'flask', sub: 'Decide which unfinished features people can use.', build: experimentsPage },
 	{ id: 'app', label: 'Application', icon: 'sliders', sub: 'Switches that apply to the whole app.', build: appPage },
 	{ id: 'announcements', label: 'Announcements', icon: 'horn', sub: 'Messages at the top of the map, in every language you want.', build: () => noticePage({ call, put, toast, refresh, root: () => root, stats: () => stats }) },
+	{ id: 'places', label: 'Traffic & stops', icon: 'map', sub: 'Put your own traffic events on the map, change the police ones, and move, rename or hide stops.', build: () => placesPage({ call, put, toast, root: () => root }) },
 	{ id: 'privacy', label: 'Privacy', icon: 'shield', sub: 'Who runs the site and how to reach them.', build: privacyPage },
 	{ id: 'all', label: 'All settings', icon: 'search', sub: 'Find any setting, or save and load all of them as a file.', build: allPage },
 	{ id: 'history', label: 'Version history', icon: 'history', sub: 'Every saved configuration, and a way back.', build: historyPage },

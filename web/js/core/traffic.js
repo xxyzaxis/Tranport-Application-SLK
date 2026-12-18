@@ -1,6 +1,6 @@
 import { store } from './store.js';
 import { pref } from './prefs.js';
-import { upGet, wantRoads } from './api.js';
+import { setStopFixes, upGet, wantRoads } from './api.js';
 
 // Traffic events from the Slovak police (closures, accidents, slow traffic). The site reads them every
 // 5 minutes for everybody and pushes them over the live connection only when they change. Asking the normal
@@ -10,6 +10,7 @@ const WAIT = 5000;
 let timer = 0;
 let at = 0;
 let shown = [];
+let stopKey = '';
 const listeners = new Set();
 
 export const trafficEvents = () => shown;
@@ -20,7 +21,14 @@ export function onTraffic(fn) {
 	return () => listeners.delete(fn);
 }
 
-function tell(list) {
+function tell(list, stops) {
+	if (Array.isArray(stops)) {
+		const key = JSON.stringify(stops);
+		if (key !== stopKey) {
+			stopKey = key;
+			setStopFixes(stops);
+		}
+	}
 	at = Date.now();
 	shown = list.filter((e) => !e.To || e.To > at);
 	for (const fn of listeners) fn(shown);
@@ -35,7 +43,7 @@ async function fallback() {
 	if (Date.now() - at > EVERY + 60000) {
 		try {
 			const r = await upGet('/up/traffic');
-			if (Array.isArray(r?.Events)) tell(r.Events);
+			if (Array.isArray(r?.Events)) tell(r.Events, r.Stops);
 		} catch {}
 	}
 	timer = setTimeout(fallback, EVERY + 60000);
@@ -60,7 +68,7 @@ export function startTraffic() {
 	addEventListener('roads-push', (e) => {
 		try {
 			const r = JSON.parse(e.detail);
-			if (Array.isArray(r?.Events)) tell(r.Events);
+			if (Array.isArray(r?.Events)) tell(r.Events, r.Stops);
 		} catch {}
 	});
 	update();
