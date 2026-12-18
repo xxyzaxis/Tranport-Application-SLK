@@ -1,0 +1,1 @@
+{"Version":"4.18.0","Engine":"shell-4.18.0","Notes":"- Less memory: the map cuts its tiles with 2 background workers instead of up to 6, each of which is a whole script engine of its own.\n- Less work while late buses are on screen: their red ring is animated by the browser itself instead of being moved 12 times a second.","Files":{},"Sources":{}}
