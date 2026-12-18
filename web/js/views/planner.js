@@ -320,7 +320,7 @@ export function mount(el, args, ctx) {
 				ctl = new AbortController();
 				const pos = lastPosition();
 				try {
-					const r = await api('/api/stops/search', { signal: ctl.signal, params: { q, providers, lat: pos?.Lat?.toFixed(3), lon: pos?.Lon?.toFixed(3) } });
+					const r = await api('/api/stops/search', { signal: ctl.signal, params: { q, providers: [...new Set([...providers, ...allWays()])], lat: pos?.Lat?.toFixed(3), lon: pos?.Lon?.toFixed(3) } });
 					showSug(r.Places.slice(0, 8).map((p) => ({ Label: p.Name, Spec: p.Stops[0], Icon: p.Modes?.[0] ?? 'pin', Sub: p.Lines?.slice(0, 6).map((l) => l.Name).join(' · '), Lat: p.Lat, Lon: p.Lon })));
 					if (!r.Places.length) patch(sug, h('li', null, empty(t('NoResults'), 'search')));
 				} catch (e) {
@@ -493,6 +493,7 @@ export function mount(el, args, ctx) {
 			...statusNotes(providers.map((id) => provider(id)).filter(Boolean)),
 			r.Missing?.length ? note(t('PS_Missing', { name: r.Missing.map((id) => provider(id)?.Short ?? id).join(', ') }), null, 'warn') : null,
 			r.Wider ? note(t('PS_Wider')) : null,
+			r.Added ? note(t('PS_Added', { name: r.Added.map((id) => provider(id)?.Short ?? id).join(', ') || t('Way_all') }), null, 'warn') : null,
 			r.Guess ? note(t('PS_Guess'), null, 'warn') : null,
 		];
 		if (r.Error === 'failed') return patch(results, empty(t('Error'), 'alert'), h('button', { class: 'btn w', type: 'button', onclick: () => run() }, icon('sync'), t('PS_Retry')));
@@ -609,16 +610,21 @@ export function mount(el, args, ctx) {
 
 	// Asks the engine and checks every trip it offers. A change that cannot be walked is told back to the
 	// engine, which then looks for another one. Only trips that really work are returned.
-	async function find(signal, reach, start = state.Time ?? nowSec()) {
+	// The operators a search uses: the chosen ones, and always those of a stop picked as start or end.
+	// Someone who picks a railway station wants trains, whatever was chosen before.
+	const opOf = (p) => (p?.Spec && /^[a-z][\w-]*:/.test(p.Spec) ? p.Spec.split(':')[0] : '');
+	const usedWays = () => [...new Set([...providers, ...[state.From, state.To].map(opOf).filter((id) => id && provider(id))])];
+
+	async function find(signal, reach, start = state.Time ?? nowSec(), ways = state.Result?.Ways ?? usedWays(), free = false) {
 		const { From, To } = state;
 		const soon = start;
-		const [fromWalk, toWalk] = await within(9000, Promise.all([stopsOnFoot(From, providers, reach), stopsOnFoot(To, providers, reach)]), ['', '']);
+		const [fromWalk, toWalk] = await within(9000, Promise.all([stopsOnFoot(From, ways, reach), stopsOnFoot(To, ways, reach)]), ['', '']);
 		signal.throwIfAborted();
 		const changes = new Map();
 		let r = null, trips = [];
 		for (let turn = 0; turn < 5; turn++) {
 			const changeWalk = [...changes].slice(-60).map(([k, m]) => `${k}~${m}`).join(',');
-			r = await api('/api/plan', { signal, params: { from: From.Spec, to: To.Spec, fromWalk: fromWalk || undefined, toWalk: toWalk || undefined, changeWalk: changeWalk || undefined, time: soon, providers, walk: reach, ...limits() } });
+			r = await api('/api/plan', { signal, params: { from: From.Spec, to: To.Spec, fromWalk: fromWalk || undefined, toWalk: toWalk || undefined, changeWalk: changeWalk || undefined, time: soon, providers: ways, walk: reach, ...limits(), ...(free ? { modes: undefined } : {}) } });
 			trips = await within(9000, Promise.all((r.Journeys ?? []).map((j) => onStreets(j, From, To))), null) ?? r.Journeys.map((j) => ({ ...j, Guess: true, Legs: j.Legs.map((l) => (l.Kind === 'walk' ? { ...l, Guess: true } : l)) }));
 			signal.throwIfAborted();
 			let again = false;
@@ -642,7 +648,8 @@ export function mount(el, args, ctx) {
 			Time: r.Time, Error: r.Error, WalkOnly, Journeys,
 			Guess: Journeys.some((j) => j.Guess) || !!WalkOnly?.Guess,
 			Far: fromWalk === NOWHERE ? From.Label : toWalk === NOWHERE ? To.Label : '',
-			Missing: providers.filter((id) => r.Providers && !r.Providers.includes(id)),
+			Missing: ways.filter((id) => r.Providers && !r.Providers.includes(id)),
+			Ways: ways,
 		};
 	}
 
@@ -675,10 +682,18 @@ export function mount(el, args, ctx) {
 		finding = true;
 		try {
 			const reach = pref('Planner.MaxWalk');
-			let r = await find(signal, reach);
+			const ways = usedWays();
+			let r = await find(signal, reach, undefined, ways);
 			if (!r.Journeys.length && r.Far && reach < 3000) {
-				const wider = await find(signal, 3000);
+				const wider = await find(signal, 3000, undefined, ways);
 				if (wider.Journeys.length) r = { ...wider, Wider: true };
+			}
+			// Nothing with the chosen operators or modes: everything that serves the city is tried, and the
+			// trips say what was added. A trip to Bratislava is not hidden because trains were switched off.
+			const every = [...new Set([...ways, ...allWays()])];
+			if (!r.Journeys.length && r.Error !== 'failed' && (every.length > ways.length || pref('Planner.Modes').length)) {
+				const more = await find(signal, r.Wider ? 3000 : reach, undefined, every, true);
+				if (more.Journeys.length) r = { ...more, Wider: r.Wider, Added: every.filter((id) => !ways.includes(id)) };
 			}
 			state.Result = r;
 			if (state.Want) {

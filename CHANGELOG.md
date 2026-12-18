@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.15.1
+
+- Planner: trips to other cities, like Žilina to Bratislava, are found again when How to go was set to city transport only. A railway station picked as start or end always uses trains, place search looks through everything that serves your city, and when the chosen transport finds nothing, the planner tries the rest and says what it added.
+
 ## v4.15.0
 
 - Admin, Traffic & stops: place your own traffic events on a map, as a sign or as a stretch of road, with a title, text, place, delay and the time they apply. Every open app shows them within seconds.
