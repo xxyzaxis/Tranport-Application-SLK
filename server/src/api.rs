@@ -280,6 +280,13 @@ fn bbox(q: &Query) -> Result<Vec<f64>, ApiError> {
 	Ok(b)
 }
 
+async fn stops_abroad(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
+	let providers = reg.select(&ids(q, "providers"), None);
+	let (stops, errors) = settle(&providers, |p| async move { p.abroad().await }).await;
+	let list: Vec<Value> = stops.into_iter().map(|(x, n)| json!({ "Id": x.id, "Name": x.name, "Lat": x.lat, "Lon": x.lon, "Modes": x.modes, "Lines": n })).collect();
+	reply(&json!({ "Stops": list, "Errors": errors }))
+}
+
 async fn stops_box(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let b = bbox(q)?;
 	let (south, west, north, east) = (b[0], b[1], b[2], b[3]);
@@ -463,6 +470,7 @@ pub async fn handle(reg: &Arc<Registry>, path: &str, q: &Query) -> Result<Reply,
 		["stops", "nearby"] => nearby(reg, q).await,
 		["stops", "search"] => search(reg, q).await,
 		["stops", "box"] => stops_box(reg, q).await,
+		["stops", "abroad"] => stops_abroad(reg, q).await,
 		["stops", "major"] => major(reg, q).await,
 		["departures"] => departures(reg, q).await,
 		["timetable"] => timetable(reg, q).await,

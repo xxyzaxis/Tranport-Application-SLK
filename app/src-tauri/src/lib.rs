@@ -184,6 +184,38 @@ fn percent_decode(s: &str) -> String {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+fn dir_size(dir: &std::path::Path) -> u64 {
+	std::fs::read_dir(dir).map(|it| it.flatten().map(|e| match e.metadata() {
+		Ok(m) if m.is_dir() => dir_size(&e.path()),
+		Ok(m) => m.len(),
+		Err(_) => 0,
+	}).sum()).unwrap_or(0)
+}
+
+// The web view keeps compiled code of every engine version it ever ran, so it only grows: hundreds of
+// megabytes after a few months of updates. It is only a cache; above 96 MB it is emptied before the
+// window opens and filled again with what is in use now. Folders of older builds of the app go too.
+#[cfg(windows)]
+fn tidy(app: &tauri::App) {
+	let Ok(local) = app.path().app_local_data_dir() else { return };
+	let code = local.join("EBWebView").join("Default").join("Code Cache");
+	if dir_size(&code) > 96 * 1024 * 1024 {
+		let _ = std::fs::remove_dir_all(&code);
+	}
+	let old = |dir: Option<&std::path::Path>| dir.map(|d| d.join("sk.spoje.app")).filter(|d| d.is_dir()).map(std::fs::remove_dir_all);
+	old(local.parent());
+	if let Ok(roaming) = app.path().app_data_dir() {
+		old(roaming.parent());
+	}
+	// What the installer's window left behind, once it has not run for an hour.
+	if let Some(setup) = local.parent().map(|d| d.join("sk.spoje.setup")) {
+		let idle = std::fs::metadata(&setup).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e.as_secs() > 3600);
+		if idle {
+			let _ = std::fs::remove_dir_all(&setup);
+		}
+	}
+}
+
 pub fn run() {
 	#[cfg(windows)]
 	if install::run_first() {
@@ -198,6 +230,8 @@ pub fn run() {
 			});
 		})
 		.setup(move |app| {
+			#[cfg(windows)]
+			tidy(app);
 			let data_dir = app.path().app_data_dir()?;
 			std::fs::create_dir_all(&data_dir)?;
 			let mut files = update::Files::new();

@@ -7,7 +7,8 @@ import { join, resolve } from 'node:path';
 const root = resolve(import.meta.dirname, '..');
 const out = resolve(process.argv[2] ?? join(root, 'site', 'out'));
 const bin = join(process.env.CARGO_HOME ?? join(homedir(), '.cargo'), 'bin');
-const env = { ...process.env, PATH: `${bin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}` };
+// The engine needs only European time zones; the rest of the world's would make it a fifth larger.
+const env = { ...process.env, CHRONO_TZ_TIMEZONE_FILTER: '(Europe/.*|UTC|Etc/UTC)', PATH: `${bin}${process.platform === 'win32' ? ';' : ':'}${process.env.PATH ?? ''}` };
 
 function run(cmd, args) {
 	const r = spawnSync(cmd, args, { stdio: 'inherit', env, cwd: root });

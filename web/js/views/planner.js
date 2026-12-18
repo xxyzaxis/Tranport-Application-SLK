@@ -4,7 +4,9 @@ import { t, locale } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
 import { store } from '../core/store.js';
 import { provider } from '../core/catalog.js';
-import { allWays, chosenWays, setWays } from '../core/ways.js';
+import { addWays, allWays, chosenWays, cityToOffer, setWays } from '../core/ways.js';
+import { confirmDialog } from '../ui/dialog.js';
+import { abroad, countryName, countryOf } from '../core/abroad.js';
 import { LiveTask } from '../core/live.js';
 import { legPath } from '../core/path.js';
 import { stopPlaces, walkMeters, walkRoute } from '../core/streets.js';
@@ -243,6 +245,7 @@ export function mount(el, args, ctx) {
 		if (!q) {
 			out.push({ Label: t('CurrentLocation'), Icon: 'locate', Current: true });
 			out.push({ Label: t('PickOnMap'), Icon: 'map', Pick: true });
+			out.push({ Label: t('PA_Abroad'), Sub: t('PA_Sub'), Icon: 'globe', Abroad: true });
 			for (const f of store.Get('favorites').Stops) out.push({ Label: `${f.Name}${f.Dir ? ` · ${f.Dir}` : ''}`, Spec: f.Ids[0], Icon: 'star', Lat: f.Lat, Lon: f.Lon });
 			for (const r of store.Get('recent').Places) if (!out.some((o) => o.Label === r.Name)) out.push({ Label: r.Name, Spec: r.Stops[0], Icon: 'clock', Lat: r.Lat, Lon: r.Lon });
 		}
@@ -271,7 +274,26 @@ export function mount(el, args, ctx) {
 		else run();
 	}
 
+	// Abroad: first the countries the chosen timetables reach, then the stations there.
+	async function chooseAbroad(o) {
+		const back = { Label: t('Back'), Icon: 'back', Abroad: !!o.Country };
+		patch(sug, h('li', null, skeleton(3)));
+		try {
+			const list = await abroad([...new Set([...providers, ...allWays()])]);
+			if (o.Country) {
+				const c = list.find((x) => x.Code === o.Country);
+				return showSug([back, ...(c?.Stops ?? []).slice(0, 40).map((s) => ({ Label: s.Name, Sub: c.Name, Spec: s.Id, Lat: s.Lat, Lon: s.Lon, Icon: s.Modes?.[0] ?? 'pin' }))]);
+			}
+			if (!list.length) return patch(sug, h('li', null, empty(t('PA_None'), 'globe')));
+			showSug([{ ...back, Abroad: false, Home: true }, ...list.map((c) => ({ Label: c.Name, Sub: t('PA_Count', { n: c.Stops.length, top: c.Stops.slice(0, 3).map((s) => s.Name).join(', ') }), Icon: 'globe', Country: c.Code }))]);
+		} catch {
+			patch(sug, h('li', null, empty(t('Error'), 'alert')));
+		}
+	}
+
 	async function choose(o) {
+		if (o.Home) return showSug(options(''));
+		if (o.Abroad || o.Country) return chooseAbroad(o);
 		let place = o;
 		if (o.Pick) {
 			pickMode = active;
@@ -321,7 +343,11 @@ export function mount(el, args, ctx) {
 				const pos = lastPosition();
 				try {
 					const r = await api('/api/stops/search', { signal: ctl.signal, params: { q, providers: [...new Set([...providers, ...allWays()])], lat: pos?.Lat?.toFixed(3), lon: pos?.Lon?.toFixed(3) } });
-					showSug(r.Places.slice(0, 8).map((p) => ({ Label: p.Name, Spec: p.Stops[0], Icon: p.Modes?.[0] ?? 'pin', Sub: p.Lines?.slice(0, 6).map((l) => l.Name).join(' · '), Lat: p.Lat, Lon: p.Lon })));
+					showSug(r.Places.slice(0, 8).map((p) => {
+						const land = countryOf(p.Lon, p.Lat);
+						const lines = p.Lines?.slice(0, 6).map((l) => l.Name).join(' · ');
+						return { Label: p.Name, Spec: p.Stops[0], Icon: p.Modes?.[0] ?? 'pin', Sub: land ? [countryName(land), lines].filter(Boolean).join(' · ') : lines, Lat: p.Lat, Lon: p.Lon };
+					}));
 					if (!r.Places.length) patch(sug, h('li', null, empty(t('NoResults'), 'search')));
 				} catch (e) {
 					if (!isAbort(e)) showSug([]);
@@ -656,11 +682,30 @@ export function mount(el, args, ctx) {
 	let finding = false;
 
 	// quiet: the same trip is looked up again while its results stay on the screen.
+	// A trip to or from a city with its own transport that is not turned on: asked once per session whether
+	// to use it, for now or for good.
+	const ASKED = 'sp.askedcity';
+	async function offerCity() {
+		const offer = cityToOffer(state.To) ?? cityToOffer(state.From);
+		if (!offer) return;
+		const asked = JSON.parse(sessionStorage.getItem(ASKED) ?? '[]');
+		if (asked.includes(offer.City.Id)) return;
+		sessionStorage.setItem(ASKED, JSON.stringify([...asked, offer.City.Id]));
+		const box = h('input', { type: 'checkbox', checked: true });
+		const ops = offer.Ids.map((id) => provider(id)?.Short ?? id).join(', ');
+		const yes = await confirmDialog({ title: t('PC_Ask', { city: offer.City.Name }), text: t('PC_Why', { city: offer.City.Name, ops }), body: h('label', { class: 'dlg-check' }, box, h('span', null, t('PC_Session'))), ok: t('PC_On'), cancel: t('PC_Off') });
+		if (!yes) return;
+		addWays(offer.Ids, box.checked);
+		providers = [...new Set([...providers, ...offer.Ids])];
+		drawHead();
+	}
+
 	async function run(fromRemote = false, quiet = false) {
 		if (!state.From || !state.To) {
 			state.Open = -1;
 			return draw();
 		}
+		if (!quiet && !fromRemote) await offerCity();
 		// A search made here is a new plan of its own.
 		if (!quiet && !fromRemote) Object.assign(state, { Plan: '', Rev: 0, Want: null });
 		const open = quiet && state.Open >= 0 ? tripKey(shownTrip()) : '';

@@ -2,6 +2,7 @@ import { iconSrc } from './iconset.js';
 import { modern } from './design.js';
 
 const paths = {
+	globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
 	bus: '<path d="M4 6 2 7"/><path d="M10 6h4"/><path d="m22 7-2-1"/><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M8 15h.01"/><path d="M16 15h.01"/><path d="M6 19v2"/><path d="M18 21v-2"/>',
 	coach: '<path d="M8 6v6"/><path d="M15 6v6"/><path d="M2 12h19.6"/><path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2s-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"/><circle cx="7" cy="18" r="2"/><path d="M9 18h5"/><circle cx="16" cy="18" r="2"/>',
 	trolleybus: '<path d="m10 7-3-5"/><path d="m14 7-3-5"/><rect width="16" height="13" x="4" y="7" rx="2"/><path d="M4 13h16"/><path d="M8 16.5h.01"/><path d="M16 16.5h.01"/><path d="M6 20v1.5"/><path d="M18 21.5V20"/>',

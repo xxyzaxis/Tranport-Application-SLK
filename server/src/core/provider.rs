@@ -1051,6 +1051,27 @@ impl Provider {
 		Ok(out)
 	}
 
+	/// Stations outside Slovakia that its trips go to, each with how many lines stop there.
+	pub async fn abroad(self: &Arc<Self>) -> Result<Vec<(StopDto, usize)>, String> {
+		let f = self.ensure().await?;
+		let mut seen = HashSet::new();
+		let mut out = vec![];
+		for si in 0..f.stop_ids.len() as u32 {
+			let s = si as usize;
+			if !f.stop_served[s] || !f.located(s) || crate::util::border::in_slovakia(f.stop_lon[s], f.stop_lat[s]) {
+				continue;
+			}
+			let ps = self.public_stop(&f, si);
+			if !seen.insert(ps) {
+				continue;
+			}
+			let mut d = self.stop_dto(&f, ps, None);
+			d.modes = Some(self.stop_modes(&f, ps));
+			out.push((d, self.stop_lines(&f, ps, 60).len()));
+		}
+		Ok(out)
+	}
+
 	pub async fn search(self: &Arc<Self>, q: &str, limit: usize) -> Result<Vec<StopDto>, String> {
 		let f = self.ensure().await?;
 		let nq = normalize(q);

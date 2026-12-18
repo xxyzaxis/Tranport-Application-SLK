@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.17.0
+
+- Abroad: the planner has a list of countries the Slovak trains and buses go to (Czechia, Austria, Germany, Hungary, Poland, Switzerland, Ukraine) with their stations, Wien Hbf, Praha hl.n. or Budapest-Keleti among them. Search shows the country of a station abroad. Only Slovak timetables are used, nothing more is downloaded.
+- A trip to or from a city with its own transport you do not use, like Bratislava, asks whether to turn it on, just for now or for good.
+- Smaller: the engine is a fifth smaller (only European time zones), the Windows app 2 MB smaller.
+- Windows app: the web view's code cache no longer grows without end (it had reached hundreds of MB), and folders left by older builds and the installer are removed.
+
 ## v4.16.0
 
 - New icons. Buses, trains and trams in lists and tabs have new pictures; on the map, vehicles carry a 3D picture in their circle.

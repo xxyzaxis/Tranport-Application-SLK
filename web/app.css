@@ -885,3 +885,5 @@ html.winbar #splitter{top:var(--bar)}
 html.idle .fx i,html.idle .fx u{animation:none}
 html.reduce-motion .fx i,html.reduce-motion .fx u{animation:none}
 @media (prefers-reduced-motion:reduce){.fx i,.fx u{animation:none}}
+.dlg-check{display:flex;align-items:center;gap:10px;margin:4px 0 14px;font-size:15px;cursor:pointer}
+.dlg-check input{width:20px;height:20px;accent-color:var(--acc);flex:none}
