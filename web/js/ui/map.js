@@ -695,6 +695,10 @@ const drawnAt = new Map();
 let frameMs = 16;
 // Buses cross a few pixels a second, so 30 frames a second look the same as 60 and cost half.
 const FRAME = 30;
+// The glide to a new position after each update: 15 steps a second over 0.8 s are smooth enough at bus
+// speeds and cost a third of drawing at full rate.
+const GLIDE_STEP = 66;
+const GLIDE_MS = 800;
 // Nobody touched the app for a minute: it may be left open on a desk.
 const idle = () => document.documentElement.classList.contains('idle');
 
@@ -2137,9 +2141,11 @@ export function setVehicles(list) {
 		fadeIn.clear();
 		ghosts = [];
 	}
-	const moving = !reduce && next.length <= 400 && document.visibilityState === 'visible' ? next.filter((v) => {
+	// Only buses on screen glide; the others are simply put where they are now.
+	const view = map ? map.getBounds() : null;
+	const moving = !reduce && view && next.length <= 400 && document.visibilityState === 'visible' ? next.filter((v) => {
 		const p = prev.get(v.Key);
-		return v.Kind === 'live' && !predicted(v.Key) && p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02;
+		return v.Kind === 'live' && !predicted(v.Key) && p && (p.Lat !== v.Lat || p.Lon !== v.Lon) && Math.abs(p.Lat - v.Lat) + Math.abs(p.Lon - v.Lon) < .02 && (onScreen(v, view) || onScreen(p, view));
 	}) : [];
 	if (!moving.length && !fadeIn.size && !ghosts.length) {
 		data.vehicles = next;
@@ -2155,8 +2161,8 @@ export function setVehicles(list) {
 	push();
 	let drawn = 0;
 	const step = (now) => {
-		const k = Math.min(1, (now - start) / 1200);
-		if (k < 1 && now - drawn < FRAME) {
+		const k = Math.min(1, (now - start) / GLIDE_MS);
+		if (k < 1 && now - drawn < GLIDE_STEP) {
 			anim = requestAnimationFrame(step);
 			return;
 		}

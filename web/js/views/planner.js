@@ -9,7 +9,7 @@ import { confirmDialog } from '../ui/dialog.js';
 import { abroad, countryName, countryOf } from '../core/abroad.js';
 import { LiveTask } from '../core/live.js';
 import { legPath } from '../core/path.js';
-import { stopPlaces, walkMeters, walkRoute } from '../core/streets.js';
+import { keepStreets, releaseStreets, stopPlaces, walkMeters, walkRoute } from '../core/streets.js';
 import { statusNotes } from './home.js';
 import { currentPlan, dropPlan, newPlan, pickTrip, rivals } from '../core/plans.js';
 import { lastPosition, requestPosition } from '../core/location.js';
@@ -159,6 +159,7 @@ function sortJourneys(list) {
 }
 
 export function mount(el, args, ctx) {
+	keepStreets();
 	const fresh = sessionStorage.getItem('sp.newplan');
 	sessionStorage.removeItem('sp.newplan');
 	if (fresh) Object.assign(state, { From: null, To: null, Time: null, Result: null, Plan: '', Rev: 0, Want: null, Ways: null });
@@ -868,6 +869,7 @@ export function mount(el, args, ctx) {
 	return () => {
 		mounted = null;
 		gone = true;
+		releaseStreets();
 		offTraffic();
 		setTrafficFocus([]);
 		mapTurn++;

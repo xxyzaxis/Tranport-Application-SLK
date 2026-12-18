@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.18.1
+
+- Less work when buses update: they glide to their new place at 15 steps a second for 0.8 s, and only those on screen, instead of all at full rate for 1.2 s.
+- Less memory: the street data for walking routes is kept smaller and let go three minutes after the planner closes.
+
 ## v4.18.0
 
 - Fixed: a favorite train could not be removed when it was opened on another day. Trains are now recognized by their number, and the trains screen updates at once.

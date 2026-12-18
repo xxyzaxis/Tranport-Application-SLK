@@ -157,7 +157,7 @@ function tile(x, y) {
 			tiles.delete(key);
 			template = null;
 		});
-		if (tiles.size > 40) tiles.delete(tiles.keys().next().value);
+		if (tiles.size > 10) tiles.delete(tiles.keys().next().value);
 		tiles.set(key, job);
 	}
 	return tiles.get(key);
@@ -467,7 +467,7 @@ async function around(points, unit, margin = 250) {
 		for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) wanted.push(tile(x, y));
 		const made = Promise.all(wanted).then((list) => build(list, unit));
 		made.catch(() => graphs.delete(area));
-		if (graphs.size > 4) graphs.delete(graphs.keys().next().value);
+		if (graphs.size > 2) graphs.delete(graphs.keys().next().value);
 		graphs.set(area, made);
 	}
 	return graphs.get(area);
@@ -531,8 +531,24 @@ export function walkRoute(from, to) {
 			return { Path: all.map(([x, y]) => [toLat(y), toLon(x)]), Distance };
 		})();
 		job.catch(() => routes.delete(key));
-		if (routes.size > 80) routes.delete(routes.keys().next().value);
+		if (routes.size > 40) routes.delete(routes.keys().next().value);
 		routes.set(key, job);
 	}
 	return routes.get(key).catch(() => null);
+}
+
+// Street tiles and nets are large. They are let go a few minutes after the planner closes and loaded again
+// when it is next used.
+let letGo = 0;
+export function releaseStreets(later = 180000) {
+	clearTimeout(letGo);
+	letGo = setTimeout(() => {
+		tiles.clear();
+		graphs.clear();
+		routes.clear();
+	}, later);
+}
+
+export function keepStreets() {
+	clearTimeout(letGo);
 }
