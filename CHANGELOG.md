@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.16.0
+
+- New icons. Buses, trains and trams in lists and tabs have new pictures; on the map, vehicles carry a 3D picture in their circle.
+- Stops on the map are tiles by kind: gray for city stops, blue for SAD, red for ŽSR, with the direction arrow just outside. Main stations show the city stop, bus station or railway station tile.
+- Traffic: queues and lane closures have their own pictures; police reports keep the road signs.
+- Admin, Traffic & stops, App icons: replace any picture the app uses, and go back to the original with one click. Every open app switches within seconds.
+
 ## v4.15.1
 
 - Planner: trips to other cities, like Žilina to Bratislava, are found again when How to go was set to city transport only. A railway station picked as start or end always uses trains, place search looks through everything that serves your city, and when the chosen transport finds nothing, the planner tries the rest and says what it added.

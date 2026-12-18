@@ -1,6 +1,7 @@
 import { store } from './store.js';
 import { pref } from './prefs.js';
 import { setStopFixes, upGet, wantRoads } from './api.js';
+import { setIconSet } from './iconset.js';
 
 // Traffic events from the Slovak police (closures, accidents, slow traffic). The site reads them every
 // 5 minutes for everybody and pushes them over the live connection only when they change. Asking the normal
@@ -21,7 +22,8 @@ export function onTraffic(fn) {
 	return () => listeners.delete(fn);
 }
 
-function tell(list, stops) {
+function tell(list, stops, icons) {
+	if (icons && typeof icons === 'object') setIconSet(icons);
 	if (Array.isArray(stops)) {
 		const key = JSON.stringify(stops);
 		if (key !== stopKey) {
@@ -30,11 +32,12 @@ function tell(list, stops) {
 		}
 	}
 	at = Date.now();
-	shown = list.filter((e) => !e.To || e.To > at);
+	shown = pref('Map.Traffic') ? list.filter((e) => !e.To || e.To > at) : [];
 	for (const fn of listeners) fn(shown);
 }
 
-const wanted = () => !!pref('Map.Traffic') && document.visibilityState === 'visible';
+// Wanted also with traffic switched off: stop fixes and replaced icons come the same way.
+const wanted = () => document.visibilityState === 'visible';
 
 // Only when the pushed copy is missing or older than it should be.
 async function fallback() {
@@ -43,7 +46,7 @@ async function fallback() {
 	if (Date.now() - at > EVERY + 60000) {
 		try {
 			const r = await upGet('/up/traffic');
-			if (Array.isArray(r?.Events)) tell(r.Events, r.Stops);
+			if (Array.isArray(r?.Events)) tell(r.Events, r.Stops, r.Icons);
 		} catch {}
 	}
 	timer = setTimeout(fallback, EVERY + 60000);
@@ -53,13 +56,9 @@ function update() {
 	clearTimeout(timer);
 	const on = wanted();
 	wantRoads(on);
-	if (!pref('Map.Traffic')) {
-		at = 0;
-		if (shown.length) {
-			shown = [];
-			for (const fn of listeners) fn(shown);
-		}
-		return;
+	if (!pref('Map.Traffic') && shown.length) {
+		shown = [];
+		for (const fn of listeners) fn(shown);
 	}
 	if (on) timer = setTimeout(fallback, at ? EVERY + 60000 : WAIT);
 }
@@ -68,7 +67,7 @@ export function startTraffic() {
 	addEventListener('roads-push', (e) => {
 		try {
 			const r = JSON.parse(e.detail);
-			if (Array.isArray(r?.Events)) tell(r.Events, r.Stops);
+			if (Array.isArray(r?.Events)) tell(r.Events, r.Stops, r.Icons);
 		} catch {}
 	});
 	update();

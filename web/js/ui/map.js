@@ -6,8 +6,10 @@ import { iconPath } from '../core/dom.js';
 import { modern, THEMES } from '../core/design.js';
 import { cfg, onRemote } from '../core/remote.js';
 import { observe, place as predictPlace, predicted as isPredicted } from '../core/predict.js';
-import { SIGNS, signOf, signUrl } from '../core/signs.js';
+import { SIGNS, signOf, signPx, signUrl } from '../core/signs.js';
 import { stopFixes } from '../core/api.js';
+import { provider } from '../core/catalog.js';
+import { iconSrc, replaced } from '../core/iconset.js';
 
 const place = (key, t) => (motionOn() ? predictPlace(key, t) : null);
 const predicted = (key) => motionOn() && isPredicted(key);
@@ -27,8 +29,35 @@ const MODES = ['bus', 'trolleybus', 'tram', 'train', 'metro', 'ferry', 'cable'];
 const glyphs = {};
 let glyphsReady = null;
 
+// Vehicles on the map are the app's own 3D pictures, white, in the circle of their line.
+const PICTURES_3D = { bus: 'BusIcon3D', trolleybus: 'TrolleybusIcon3D', tram: 'TramIcon3D', train: 'TrainIcon3D' };
+
+function pictureGlyph(name) {
+	return new Promise((resolve) => {
+		const img = new Image();
+		img.onload = () => {
+			const c = document.createElement('canvas');
+			c.width = c.height = 72;
+			const k = Math.min(44 / img.naturalWidth, 40 / img.naturalHeight);
+			const w = img.naturalWidth * k, h = img.naturalHeight * k;
+			const g = c.getContext('2d');
+			g.imageSmoothingQuality = 'high';
+			g.drawImage(img, 36 - w / 2, 36 - h / 2, w, h);
+			// A replaced picture can have any colors; in the colored circle it is white like the others.
+			if (replaced(name)) {
+				g.globalCompositeOperation = 'source-in';
+				g.fillStyle = '#fff';
+				g.fillRect(0, 0, 72, 72);
+			}
+			resolve(c);
+		};
+		img.onerror = () => resolve(null);
+		img.src = iconSrc(name, 'dark');
+	});
+}
+
 function loadGlyphs() {
-	glyphsReady ??= Promise.all(MODES.map((mode) => new Promise((resolve) => {
+	glyphsReady ??= Promise.all(MODES.map((mode) => PICTURES_3D[mode] ? pictureGlyph(PICTURES_3D[mode]).then((c) => { if (c) glyphs[mode] = c; }) : new Promise((resolve) => {
 		const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 36 36"><g transform="translate(7 7) scale(.917)" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${iconPath(mode)}</g></svg>`;
 		const img = new Image(72, 72);
 		img.onload = () => {
@@ -219,12 +248,55 @@ const mainSign = (k) => poleSign(26 * k, RED, '#fff', '#a4161a');
 // The small white arrow inside says which way its buses go.
 const SQUARE = { stop: ['#6b7280', 22], 'stop-sel': ['#1f1f1f', 32], 'stop-fav': ['#ffc400', 24] };
 const squareKind = (id) => SQUARE[id.replace('-dir', '')];
-function squareSign(id, k) {
-	const [face, w] = squareKind(id);
-	const px = Math.round(w * k * density());
-	const star = id === 'stop-fav' ? `<g fill="#1a1a1a" transform="translate(0 1.4)">${STAR}</g>` : '';
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24"><rect x="1" y="1" width="22" height="22" rx="6.5" fill="${face}" stroke="#fff" stroke-width="2"/>${star}</svg>`, px);
+// Stops are the app's own tiles: gray for city stops, blue for SAD, red for ŽSR. Main stations get the big ones.
+const STOP_PICS = { city: 'SmallBusCityStop', sad: 'SmallSADStop', rail: 'ZSSKStopSmall' };
+const MAJOR_PICS = { city: 'BusStopCity', sad: 'SADMainStation', rail: 'TrainStation' };
+const KINDS = Object.keys(STOP_PICS);
+const pics = {};
+const picture = (name) => (pics[name] ??= new Promise((resolve) => {
+	const img = new Image();
+	img.onload = () => resolve(img);
+	img.onerror = () => resolve(null);
+	img.src = iconSrc(name);
+}));
+
+function kindOf(id) {
+	const c = provider(String(id).split(':')[0])?.Category;
+	return c === 'rail' ? 'rail' : c === 'regional' ? 'sad' : 'city';
 }
+
+const majorKind = (ids) => (ids.some((id) => kindOf(id) === 'rail') ? 'rail' : ids.some((id) => kindOf(id) === 'sad') ? 'sad' : 'city');
+
+// A tile drawn at the size it is shown: picked ones get a dark frame, favorites a yellow star.
+async function tile(name, w, variant = '') {
+	const img = await picture(name);
+	if (!img) return null;
+	const d = density();
+	const frame = variant === 'sel' ? 3 * d : 0;
+	const px = Math.round(w * d);
+	const c = document.createElement('canvas');
+	c.width = c.height = px;
+	const g = c.getContext('2d');
+	g.imageSmoothingQuality = 'high';
+	const inner = px - frame * 2;
+	const k = Math.min(inner / img.naturalWidth, inner / img.naturalHeight);
+	const iw = img.naturalWidth * k, ih = img.naturalHeight * k;
+	if (frame) {
+		g.fillStyle = '#1f1f1f';
+		g.beginPath();
+		g.roundRect(px / 2 - iw / 2 - frame, px / 2 - ih / 2 - frame, iw + frame * 2, ih + frame * 2, inner * .3);
+		g.fill();
+	}
+	g.drawImage(img, px / 2 - iw / 2, px / 2 - ih / 2, iw, ih);
+	if (variant === 'fav') {
+		const s = px * .5;
+		const star = await loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.round(s)}" height="${Math.round(s)}" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#ffc400" stroke="#fff" stroke-width="2"/><g fill="#1a1a1a" transform="translate(12 12.4) scale(.78) translate(-12 -11.4)">${STAR}</g></svg>`, Math.round(s));
+		if (star) g.drawImage(star, px - s, 0, s, s);
+	}
+	return g.getImageData(0, 0, px, px);
+}
+
+const squareSign = (kind, id, k) => tile(STOP_PICS[kind], squareKind(id)[1] * k, id === 'stop-sel' ? 'sel' : id === 'stop-fav' ? 'fav' : '');
 
 // Signs are drawn at the size they are shown and swapped at these zooms, never stretched.
 const STOP_STEPS = [[0, .88], [14.5, 1], [16, 1.15], [17.5, 1.35], [18.6, 1.6]];
@@ -233,10 +305,11 @@ const MAJOR_STEPS = [[0, .62], [11, .74], [12.8, .9], [14, 1]];
 const SPLIT = 14.8;
 const bySteps = (steps, pick) => ['step', ['zoom'], pick(0), ...steps.slice(1).flatMap(([z], i) => [z, pick(i + 1)])];
 
+// The arrow that says which way the buses go sits just outside the tile and turns around it.
 function dirSign(id, k) {
 	const [, w] = squareKind(id);
-	const px = Math.round(w * k * density());
-	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24"><path d="M12 5.2l5.2 12L12 14.4l-5.2 2.8z" fill="${id === 'stop-fav' ? '#1a1a1a' : '#fff'}"/></svg>`, px);
+	const px = Math.round(w * k * 1.9 * density());
+	return loadSvg(`<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 38 38"><path d="M19 .8l5.4 6.4L19 5.6l-5.4 1.6z" fill="#1f1f1f" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`, px);
 }
 const stopTextShift = () => bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], ['literal', [0, (SQUARE['stop-sel'][1] / 2 * STOP_STEPS[i][1] * stopScaleNow() + 3) / 12.5]], ['literal', [0, (SQUARE.stop[1] / 2 * STOP_STEPS[i][1] * stopScaleNow() + 3) / 11.5]]]);
 const stopScaleNow = () => (prefs.StopSize === 'large' ? 1.35 : 1) * cfg('StopScale');
@@ -247,8 +320,8 @@ async function addSigns(dark) {
 		if (img && map && !map.hasImage(id)) map.addImage(id, img, { pixelRatio: density() });
 	};
 	await Promise.all([
-		...STOP_STEPS.flatMap(([, k], i) => [...['stop', 'stop-sel', 'stop-fav', 'stop-fav-dir'].map((id) => put(`${id}@${i}`, squareSign(id, k))), ...['stop', 'stop-sel', 'stop-fav'].map((id) => put(`dir-${id}@${i}`, dirSign(id, k)))]),
-		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, mainSign(k * 1.08)), put(`major-fav@${i}`, majorImage(true, dark, 29 * k))]),
+		...STOP_STEPS.flatMap(([, k], i) => [...KINDS.flatMap((kind) => [['stop', ''], ['stop-sel', '-sel'], ['stop-fav', '-fav']].map(([id, end]) => put(`stop-${kind}${end}@${i}`, squareSign(kind, id, k)))), ...['stop', 'stop-sel', 'stop-fav'].map((id) => put(`dir-${id}@${i}`, dirSign(id, k)))]),
+		...MAJOR_STEPS.flatMap(([, k], i) => [put(`major@${i}`, mainSign(k * 1.08)), ...KINDS.map((kind) => put(`major-${kind}@${i}`, tile(MAJOR_PICS[kind], 30 * k))), put(`major-fav@${i}`, majorImage(true, dark, 29 * k))]),
 	]);
 }
 
@@ -313,7 +386,7 @@ const CLOSED = ['closed', 'oneway', 'area'];
 
 function signImage(key) {
 	return new Promise((resolve) => {
-		const img = new Image(64, 64);
+		const img = new Image();
 		img.onload = () => resolve(img);
 		img.onerror = () => resolve(null);
 		img.src = signUrl(key);
@@ -346,7 +419,7 @@ async function addModeImages(dark) {
 			if (img && map && !map.hasImage('alert-pin')) map.addImage('alert-pin', img, { pixelRatio: 2 });
 		}),
 		...Object.keys(SIGNS).map((key) => signImage(key).then((img) => {
-			if (img && map && !map.hasImage(`sign-${key}`)) map.addImage(`sign-${key}`, img, { pixelRatio: 2 });
+			if (img && map && !map.hasImage(`sign-${key}`)) map.addImage(`sign-${key}`, img, { pixelRatio: signPx(img) });
 		})),
 		...(modern ? [] : [true, false]).map((fav) => majorImage(fav, dark).then((img) => {
 			const id = fav ? 'major-fav' : 'major';
@@ -767,7 +840,7 @@ function addLayers() {
 	const under = ['case', ['all', ['==', ['get', 'main'], 1], ['==', ['get', 'sel'], 0]], 0, 1];
 	const signFade = modern ? ['step', ['zoom'], under, SPLIT, 1] : 1;
 	map.addLayer({ id: 'stops', type: 'symbol', source: 'stops', minzoom: 13, filter: plain, layout: {
-		'icon-image': modern ? bySteps(STOP_STEPS, (i) => ['case', ['==', ['get', 'sel'], 1], `stop-sel@${i}`, ['==', ['get', 'fav'], 1], prefs.Platforms ? ['case', ['>=', ['get', 'heading'], 0], `stop-fav-dir@${i}`, `stop-fav@${i}`] : `stop-fav@${i}`, `stop@${i}`]) : ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
+		'icon-image': modern ? bySteps(STOP_STEPS, (i) => ['concat', 'stop-', ['get', 'kind'], ['case', ['==', ['get', 'sel'], 1], '-sel', ['==', ['get', 'fav'], 1], '-fav', ''], `@${i}`]) : ['case', ['==', ['get', 'sel'], 1], 'stop-sel', 'stop'],
 		'icon-size': stopSize(),
 		'icon-allow-overlap': true,
 		'icon-ignore-placement': true,
@@ -813,8 +886,8 @@ function addLayers() {
 	} });
 	map.addLayer({ id: 'route-stop-labels', type: 'symbol', source: 'route-stops', minzoom: 12, layout: { 'text-field': ['get', 'label'], 'text-font': FONTS[family()].Bold, 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-justify': 'left', 'text-optional': true }, paint: { 'text-color': ['case', ['==', ['get', 'past'], 1], gray, dark ? '#fff' : '#1c1c1e'], 'text-halo-color': bg, 'text-halo-width': 1.5 } });
 	map.addLayer({ id: 'major', type: 'symbol', source: 'major', maxzoom: modern ? SPLIT : 15.6, layout: {
-		...(modern ? { 'icon-anchor': ['case', ['==', ['get', 'fav'], 1], 'center', 'bottom'] } : {}),
-		'icon-image': modern ? bySteps(MAJOR_STEPS, (i) => ['case', ['==', ['get', 'fav'], 1], `major-fav@${i}`, `major@${i}`]) : ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
+		...(modern ? { 'icon-anchor': 'center' } : {}),
+		'icon-image': modern ? bySteps(MAJOR_STEPS, (i) => ['case', ['==', ['get', 'fav'], 1], `major-fav@${i}`, ['concat', 'major-', ['get', 'kind'], `@${i}`]]) : ['case', ['==', ['get', 'fav'], 1], 'major-fav', 'major'],
 		'icon-size': majorSize(),
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['-', 0, ['get', 'rank']],
@@ -822,7 +895,7 @@ function addLayers() {
 		'text-font': FONTS[family()].Bold,
 		'text-size': ['interpolate', ['linear'], ['zoom'], 11, 11, 13.5, 12.5, 16, 15],
 		'text-anchor': 'top',
-		'text-offset': modern ? ['case', ['==', ['get', 'fav'], 1], ['literal', [0, 1.1]], ['literal', [0, .25]]] : ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
+		'text-offset': modern ? ['literal', [0, 1.2]] : ['interpolate', ['linear'], ['zoom'], 11, ['literal', [0, 0.9]], 13.5, ['literal', [0, 1.2]], 16, ['literal', [0, 1.5]]],
 		'text-optional': true,
 		'text-max-width': 9,
 	}, paint: { 'text-color': dark ? '#fff' : modern ? '#171b24' : '#0a3d91', 'text-halo-color': dark ? '#000' : '#fff', 'text-halo-width': 1.8, ...(modern ? {} : { 'icon-opacity': ['interpolate', ['linear'], ['zoom'], 14.3, 1, 15.5, 0], 'text-opacity': ['interpolate', ['linear'], ['zoom'], 14.6, 1, 15.5, 0] }) } });
@@ -1151,7 +1224,7 @@ function drawStops() {
 	put('stops', fc(snapped.map((s) => {
 		const d = shifts.get(s.Id);
 		const at = d ? [s.Lon + d.x * m / (111320 * Math.cos(s.Lat * Math.PI / 180)), s.Lat - d.y * m / 110540] : [s.Lon, s.Lat];
-		return { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { id: s.Id, name: s.Name, sel: s.Sel ? 1 : 0, fav: prefs.FavStars && (favIds.has(s.Id) || (favNames.has(s.Name) && (!s.Platform || favWhole.has(s.Name)))) ? 1 : 0, main: mainStops.has(s.Id) || mainStops.has(s.Name) ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } };
+		return { type: 'Feature', geometry: { type: 'Point', coordinates: at }, properties: { id: s.Id, kind: kindOf(s.Id), name: s.Name, sel: s.Sel ? 1 : 0, fav: prefs.FavStars && (favIds.has(s.Id) || (favNames.has(s.Name) && (!s.Platform || favWhole.has(s.Name)))) ? 1 : 0, main: mainStops.has(s.Id) || mainStops.has(s.Name) ? 1 : 0, osm: s.Osm ? 1 : 0, plat: s.Platform ? 1 : 0, heading: Number.isFinite(s.Heading) ? s.Heading : -1 } };
 	})));
 }
 
@@ -1227,6 +1300,16 @@ function put(id, value) {
 
 let linesPut = null;
 
+// A replaced picture is used at once: everything drawn from the old one is drawn again.
+addEventListener('icon-set', () => {
+	glyphsReady = null;
+	for (const k of Object.keys(pics)) delete pics[k];
+	if (!map) return;
+	for (const id of map.listImages()) if (/^(v\||stop-|major-|sign-)/.test(id)) map.removeImage(id);
+	loadGlyphs().then(() => push());
+	addModeImages(mapDark()).then(() => push());
+});
+
 addEventListener('stop-fixes', () => push());
 
 function push() {
@@ -1249,7 +1332,7 @@ function push() {
 	}
 	put('route-stops', fc(data.routeStops.map((s) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Id, color: s.Color, past: s.Past ? 1 : 0, mid: s.Mid ? 1 : 0, label: s.Label ?? '', name: s.Name ?? '' } }))));
 	put('alerts', fc(data.alerts.map((a) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.Lon, a.Lat] }, properties: { id: a.Ids.join(','), name: a.Name, head: a.Header ?? '' } }))));
-	put('major', fc(data.major.filter((s) => (prefs.FavStars || !s.Fav) && !s.Ids.every((id) => fixed.get(id)?.Hidden)).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), name: s.Name, fav: s.Fav ? 1 : 0, plat: s.Fav && !s.Whole ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
+	put('major', fc(data.major.filter((s) => (prefs.FavStars || !s.Fav) && !s.Ids.every((id) => fixed.get(id)?.Hidden)).map((s, i) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [s.Lon, s.Lat] }, properties: { id: s.Ids.join(','), kind: majorKind(s.Ids), name: s.Name, fav: s.Fav ? 1 : 0, plat: s.Fav && !s.Whole ? 1 : 0, rank: s.Fav ? 1000 : (s.Lines ?? 0) - i * 0.01 } }))));
 	put('traffic', fc(data.traffic.flatMap((e) => {
 		const props = { id: e.Id, type: e.Type, sign: signOf(e), icon: e.Icon ?? '', size: e.Size ?? 1, name: e.Title || t(`Tr_${e.Type}`), hot: trafficHot.has(e.Id) ? 1 : 0 };
 		return [

@@ -304,3 +304,9 @@ option{background:var(--card);color:var(--ink)}
 .pl-icon.add{color:var(--acc)}
 .pl-icon-x{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.3);font-size:15px;line-height:1;color:var(--bad)}
 .pl-look input[type=range]{flex:0 0 220px;width:220px;grid-column:auto}
+.pl-appicons{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.pl-appicon{display:grid;gap:4px;padding:12px;border-radius:12px;background:var(--fill)}
+.pl-appicon .pl-row{margin:6px 0 0}
+.pl-pics{display:flex;align-items:center;gap:8px;height:52px}
+.pl-pics img{max-width:64px;max-height:48px;object-fit:contain}
+.pl-map[hidden]{display:none}

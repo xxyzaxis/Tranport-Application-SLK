@@ -1,3 +1,4 @@
+import { iconSrc } from './iconset.js';
 import { modern } from './design.js';
 
 const paths = {
@@ -95,11 +96,24 @@ export function iconPath(name) {
 	return paths[name] ?? paths.bus;
 }
 
+// Vehicles in the interface are the app's own pictures, colored like the text around them.
+const PICTURES = { bus: 'Bus2D', coach: 'Bus2D', trolleybus: 'Bus2D', train: 'Train2D', tram: 'Tram2DPantograph', metro: 'Tram2D' };
+
+addEventListener('icon-set', () => {
+	for (const el of document.querySelectorAll('svg.i.pic')) el.style.setProperty('--pic', `url(${iconSrc(el.dataset.pic)})`);
+});
+
 export function icon(name, cls = '') {
 	const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 	s.setAttribute('viewBox', '0 0 24 24');
-	s.setAttribute('class', `i ${cls}`.trim());
 	s.setAttribute('aria-hidden', 'true');
+	if (PICTURES[name]) {
+		s.setAttribute('class', `i pic ${cls}`.trim());
+		s.dataset.pic = PICTURES[name];
+		s.style.setProperty('--pic', `url(${iconSrc(PICTURES[name])})`);
+		return s;
+	}
+	s.setAttribute('class', `i ${cls}`.trim());
 	s.innerHTML = paths[name] ?? paths.bus;
 	return s;
 }

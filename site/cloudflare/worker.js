@@ -259,7 +259,7 @@ export class Hub {
 			this.sql.exec('DELETE FROM marks WHERE id = ?', Id);
 			this.note('mark-delete', By, '', `${old.kind} ${old.target}`);
 		} else if (Op === 'save') {
-			const target = Mark.Kind === 'stop' ? Mark.Stop : Mark.Kind === 'police' ? Mark.Target : '';
+			const target = Mark.Kind === 'stop' ? Mark.Stop : Mark.Kind === 'police' ? Mark.Target : Mark.Kind === 'appicon' ? Mark.Name : '';
 			const old = Id ? this.sql.exec('SELECT id, at FROM marks WHERE id = ?', Id).toArray()[0] : target ? this.sql.exec('SELECT id, at FROM marks WHERE kind = ? AND target = ?', Mark.Kind, target).toArray()[0] : null;
 			if (Id && !old) return Response.json({ Error: 'gone' }, { status: 404 });
 			if (!old && this.sql.exec('SELECT COUNT(*) AS n FROM marks').one().n >= 1000) return Response.json({ Error: 'full' }, { status: 409 });

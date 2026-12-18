@@ -1,8 +1,9 @@
-import { SIGNS, signOf, signUrl } from '/js/core/signs.js';
+import { SIGNS, signOf, signPx, signUrl } from '/js/core/signs.js';
 import { h, icon, when, ask, seg, panel, rows } from './ui.js';
+import { ICON_NAMES } from '/js/core/iconset.js';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
-const SIGN_NAMES = { warn: 'Danger', works: 'Roadworks', crash: 'Accident', jam: 'Queue', ice: 'Ice or snow', flood: 'Flood', closed: 'Road closed', oneway: 'Closed one way', area: 'Closed area' };
+const SIGN_NAMES = { warn: 'Danger', works: 'Roadworks', cone: 'Lane closed', crash: 'Accident', jam: 'Queue', ice: 'Ice or snow', flood: 'Flood', closed: 'Road closed', oneway: 'Closed one way', area: 'Closed area' };
 const FAILED = 'That did not work. Nothing was changed. Try again.';
 const WHY = { gone: 'Someone else deleted this in the meantime.', full: 'There are too many map changes. Delete some old ones first.', 'bad-body': 'Something is missing: a title and at least one point on the map.' };
 const local = (ms) => (ms ? new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '');
@@ -24,6 +25,14 @@ function loadLib(root) {
 }
 
 const LOOK = { Icon: '', Size: 1, Effect: '', Color: '#d8001c' };
+const ICON_USE = {
+	Bus2D: 'Buses in lists, tabs and buttons', Train2D: 'Trains in lists, tabs and buttons', Tram2D: 'Metro in lists', Tram2DPantograph: 'Trams in lists',
+	BusIcon3D: 'Buses on the map', TrolleybusIcon3D: 'Trolleybuses on the map', TramIcon3D: 'Trams on the map', TrainIcon3D: 'Trains on the map',
+	SmallBusCityStop: 'City stops on the map', SmallSADStop: 'SAD stops on the map', ZSSKStopSmall: 'Railway stops on the map',
+	BusStopCity: 'Main city stops, zoomed out', SADMainStation: 'Main bus stations, zoomed out', TrainStation: 'Railway stations, zoomed out',
+	TrafficCone: 'Traffic: lane closed', TrafficJam: 'Traffic: queue',
+};
+
 const blank = () => ({ Id: '', Sign: 'works', Title: '', Text: '', Place: '', Delay: 0, From: '', To: '', Points: [], ...LOOK });
 const EFFECT_NAMES = [['', 'None'], ['pulse', 'Warning pulse'], ['glow', 'Glow'], ['blink', 'Blink']];
 const iconUrl = (id) => `${BASE}/up/icon/${id}`;
@@ -146,9 +155,9 @@ export function placesPage({ call, put, toast, root }) {
 		map.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
 		map.on('load', async () => {
 			await Promise.all(Object.keys(SIGNS).map((k) => new Promise((resolve) => {
-				const img = new Image(64, 64);
+				const img = new Image();
 				img.onload = () => {
-					if (!map.hasImage(`s-${k}`)) map.addImage(`s-${k}`, img, { pixelRatio: 2 });
+					if (!map.hasImage(`s-${k}`)) map.addImage(`s-${k}`, img, { pixelRatio: signPx(img) });
 					resolve();
 				};
 				img.onerror = resolve;
@@ -339,7 +348,7 @@ export function placesPage({ call, put, toast, root }) {
 
 	function paintEditor() {
 		editor.replaceChildren(mode === 'traffic' && form?.Kind === 'police' ? policeEditor() : mode === 'traffic' && form ? trafficEditor() : mode === 'stops' && stop ? stopEditor() : '');
-		hint.textContent = mode === 'traffic' ? (form ? 'Click the map to place the event.' : 'Signs show every event the apps get right now.') : 'Zoom in to see the stops. Click one to move, rename or hide it.';
+		hint.textContent = mode === 'traffic' ? (form ? 'Click the map to place the event.' : 'Signs show every event the apps get right now.') : mode === 'icons' ? 'Replace any picture the app uses, whenever you want.' : 'Zoom in to see the stops. Click one to move, rename or hide it.';
 	}
 
 	function trafficLists() {
@@ -372,6 +381,39 @@ export function placesPage({ call, put, toast, root }) {
 		];
 	}
 
+	// Every picture the app uses, each replaceable by an upload and back to the original with one click.
+	function iconLists() {
+		const own = new Map(marks.filter((m) => m.Kind === 'appicon').map((m) => [m.Name, m]));
+		const replace = (name) => {
+			const input = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml,image/gif', hidden: true, onchange: async (e) => {
+				const file = e.target.files[0];
+				if (!file) return;
+				try {
+					const r = await put('icons', { Png: await toPng(file) });
+					if (r.body.Error) throw new Error(r.body.Error);
+					icons = r.body.List;
+					await send({ Op: 'save', Mark: { Kind: 'appicon', Name: name, Icon: icons[0].Id } }, 'Replaced. Every open app uses it in a few seconds.');
+				} catch (err) {
+					toast(err.message === 'full' ? 'There are too many icons. Delete some first.' : 'That picture could not be used. Try a PNG, JPG or SVG under 8 MB.', true);
+				}
+			} });
+			input.click();
+		};
+		return [panel('App icons',
+			h('p', { class: 'muted' }, 'Upload a picture to use it instead. Use one with a transparent background: pictures for lists and tabs take the color of the text around them and pictures in the vehicle circles on the map are shown in white, so only their shape counts. Stop and traffic pictures keep their colors. Traffic events from the police keep their drawn road signs.'),
+			h('div', { class: 'pl-appicons' }, ICON_NAMES.map((name) => {
+				const m = own.get(name);
+				return h('div', { class: 'pl-appicon' },
+					h('div', { class: 'pl-pics' }, h('img', { src: `${BASE}/icons/set/light/${name}.png`, alt: '', title: 'Original' }), m ? [h('span', null, '→'), h('img', { src: iconUrl(m.Icon), alt: '', title: 'In use' })] : null),
+					h('strong', null, name), h('small', { class: 'muted' }, ICON_USE[name] ?? ''),
+					h('div', { class: 'pl-row' },
+						h('button', { class: 'btn', type: 'button', onclick: () => replace(name) }, m ? 'Replace again' : 'Replace'),
+						m ? h('button', { class: 'btn bad', type: 'button', onclick: async () => {
+							if (await ask(root(), { title: 'Use the original again?', text: 'Every app goes back to the picture that came with it.', ok: 'Use the original', danger: true })) send({ Op: 'delete', Id: m.Id }, 'The original is back.');
+						} }, 'Original') : null));
+			})))];
+	}
+
 	function stopLists() {
 		const list = marks.filter((m) => m.Kind === 'stop');
 		return [panel('Changed stops',
@@ -385,12 +427,13 @@ export function placesPage({ call, put, toast, root }) {
 	}
 
 	function paint() {
-		lists.replaceChildren(...(mode === 'traffic' ? trafficLists() : stopLists()));
+		lists.replaceChildren(...(mode === 'traffic' ? trafficLists() : mode === 'icons' ? iconLists() : stopLists()));
+		mapEl.hidden = mode === 'icons';
 		paintEditor();
 		draw();
 	}
 
-	const modes = seg([['traffic', 'Traffic events'], ['stops', 'Stops']], mode, (m) => {
+	const modes = seg([['traffic', 'Traffic events'], ['stops', 'Stops'], ['icons', 'App icons']], mode, (m) => {
 		mode = m;
 		form = null;
 		closeStop();

@@ -55,6 +55,7 @@ svg.i{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-widt
 svg.i.s{width:16px;height:16px}
 svg.i.nav{width:22px;height:22px}
 svg.i.l{width:32px;height:32px;stroke-width:1.6}
+svg.i.pic{stroke:none;background:currentColor;-webkit-mask:var(--pic) center/contain no-repeat;mask:var(--pic) center/contain no-repeat}
 
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 26%,transparent) transparent}
 ::-webkit-scrollbar{width:10px;height:10px}
