@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.13.1
+
+- Fixed: right after the site was updated, an open app could get the same traffic events two or three times.
+
 ## v4.13.0
 
 - Blocked roads are drawn on the map. Where the police give only a point, the road it is on is taken from the map itself and the affected stretch is drawn, as long as the kilometers in the report say. The card says when a stretch is drawn approximately.

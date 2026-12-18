@@ -62,17 +62,26 @@ export class Live {
 	}
 
 	// The police data changes a few times a day. It is read every 5 minutes, and only a change is sent out.
-	async readRoads() {
+	// One reading at a time; everyone who has the events gets each change once.
+	readRoads() {
+		this.roadsReading ??= this.readRoadsNow().finally(() => (this.roadsReading = null));
+		return this.roadsReading;
+	}
+
+	async readRoadsNow() {
 		const got = await fetchKey(TRAFFIC).catch(() => null);
 		if (!got?.Ok) return;
 		const text = new TextDecoder().decode(got.Body);
 		const same = JSON.stringify(JSON.parse(text).Events);
 		const old = this.roads?.Same ?? (await this.state.storage.get('roads'));
-		this.roads = { At: Date.now(), Same: same, Packed: await pack(got.Body) };
+		this.roads = { At: Date.now(), Same: same, Packed: await pack(got.Body), Sent: new Set() };
 		if (same === old) return;
 		await this.state.storage.put('roads', same);
 		const out = this.roadFrame();
-		for (const ws of this.watchers('Roads')) this.give(ws, out);
+		for (const ws of this.watchers('Roads')) {
+			this.give(ws, out);
+			this.roads.Sent.add(ws);
+		}
 	}
 
 	async plan() {
@@ -130,8 +139,12 @@ export class Live {
 		if (typeof m.Roads === 'boolean') {
 			ws.serializeAttachment({ ...(ws.deserializeAttachment() ?? {}), At: Date.now(), Roads: m.Roads });
 			if (!m.Roads) return;
-			if (this.roads && Date.now() - this.roads.At < ROADS + 60000) this.give(ws, this.roadFrame());
-			else await this.readRoads().then(() => this.roads && this.give(ws, this.roadFrame()));
+			if (!this.roads || Date.now() - this.roads.At >= ROADS + 60000) await this.readRoads();
+			// A change found just now was already sent to this socket with the others.
+			if (this.roads && !this.roads.Sent.has(ws)) {
+				this.give(ws, this.roadFrame());
+				this.roads.Sent.add(ws);
+			}
 			const due = await this.state.storage.getAlarm();
 			if (due === null) await this.plan();
 			return;
