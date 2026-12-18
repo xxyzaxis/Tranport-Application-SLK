@@ -49,7 +49,7 @@ export function dayKey(offset = 0) {
 
 function favorites() {
 	const f = store.Get('favorites');
-	return { Lines: new Set((f.Lines ?? []).map((l) => `${l.Provider}|${l.Id}`)), Trips: new Set((f.Trips ?? []).map((x) => `${x.Provider}|${x.TripId}`)) };
+	return { Lines: new Set((f.Lines ?? []).map((l) => `${l.Provider}|${l.Id}`)), Trips: new Set((f.Trips ?? []).map((x) => `${x.Provider}|${x.TripId}`)), Trains: new Set((f.Trips ?? []).filter((x) => x.Number).map((x) => `${x.Provider}|${x.Number}`)) };
 }
 
 // Widgets saved before one direction had its own key know it only by its stop ids.
@@ -63,7 +63,7 @@ function ownDirs(items, { only, head, onlyFav }) {
 	return here.length ? dirs : null;
 }
 
-const isFav = (fav, d) => fav.Lines.has(`${d.Provider}|${d.Line?.Id}`) || fav.Trips.has(`${d.Provider}|${String(d.Trip ?? '').split('@')[0]}`);
+const isFav = (fav, d) => fav.Lines.has(`${d.Provider}|${d.Line?.Id}`) || fav.Trips.has(`${d.Provider}|${String(d.Trip ?? '').split('@')[0]}`) || (d.Line?.Mode === 'train' && !!d.Number && fav.Trains?.has(`${d.Provider}|${d.Number}`));
 
 function liveKey(d) {
 	if (d.Provider !== 'dpmz') return '';
@@ -87,6 +87,7 @@ function entry(d, live, fav) {
 		Live: r?.Live ? 1 : 0,
 		X: cancelled ? 1 : 0,
 		F: fav && isFav(fav, d) ? 1 : 0,
+		W: d.Risk || live?.Risk ? 1 : 0,
 		M: liveKey(d),
 		R: d.Trip ? `trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq ?? ''}` : '',
 		B: d.Line?.Id ? `line/${d.Provider}/${encodeURIComponent(d.Line.Id)}` : '',

@@ -43,6 +43,7 @@ self.fetch = async (input, opts) => {
 let ready = null;
 let clock = 0;
 let fixes = '';
+let hazards = '';
 let booted = false;
 
 function boot() {
@@ -50,6 +51,7 @@ function boot() {
 		const engine = new Engine(`${origin}/up`, [`https://raw.githubusercontent.com/${RELEASE_REPO}/data/{file}`], [`${origin}/data/{file}`]);
 		engine.set_clock?.(clock);
 		if (fixes) engine.set_stop_fixes?.(fixes);
+		if (hazards) engine.set_traffic?.(hazards);
 		setInterval(() => engine.sweep(), 60000);
 		booted = true;
 		running = engine;
@@ -71,6 +73,11 @@ self.onmessage = async (e) => {
 	if ('fixes' in e.data) {
 		fixes = String(e.data.fixes);
 		ready?.then((engine) => engine.set_stop_fixes?.(fixes)).catch(() => {});
+		return;
+	}
+	if ('traffic' in e.data) {
+		hazards = String(e.data.traffic);
+		ready?.then((engine) => engine.set_traffic?.(hazards)).catch(() => {});
 		return;
 	}
 	if ('roads' in e.data) {

@@ -72,6 +72,7 @@ function engine() {
 	worker = new Worker('/engine/worker.js', { type: 'module' });
 	if (debug.On) worker.postMessage({ debug: true });
 	if (roadsOn) worker.postMessage({ roads: true });
+	if (traffic) worker.postMessage({ traffic });
 	if (localStorage.getItem(FIXES)) worker.postMessage({ fixes: localStorage.getItem(FIXES) });
 	if (clockSec) worker.postMessage({ clock: clockSec });
 	worker.onmessage = (e) => {
@@ -226,6 +227,15 @@ export function setStopFixes(list) {
 	fixList = list;
 	if (inBrowser) engine().postMessage({ fixes: json });
 	dispatchEvent(new CustomEvent('stop-fixes'));
+}
+
+// Traffic events, for the engine to mark trips whose way passes one.
+let traffic = '';
+export function setEngineTraffic(events) {
+	const json = JSON.stringify({ Events: events });
+	if (json === traffic) return;
+	traffic = json;
+	if (inBrowser) engine().postMessage({ traffic: json });
 }
 
 // Traffic events pushed by the site whenever they change. Off when nobody looks.

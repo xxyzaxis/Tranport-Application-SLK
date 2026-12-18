@@ -3488,7 +3488,7 @@ dependencies = [
 
 [[package]]
 name = "spoje"
-version = "4.17.0"
+version = "4.18.0"
 dependencies = [
  "include_dir",
  "jni",

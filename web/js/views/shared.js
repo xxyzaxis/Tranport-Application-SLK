@@ -15,15 +15,19 @@ export function tripIdOf(ref) {
 	return String(ref).split('@')[0];
 }
 
-export function favoriteTrip(prov, ref) {
+// A train is the same train every day by its number, but its trip id changes with the day and timetable.
+// A favorite train is therefore found by its number too, so the star of today's run removes it.
+const sameTrip = (f, prov, id, number) => f.Provider === prov && (f.TripId === id || (!!number && f.Number === String(number)));
+
+export function favoriteTrip(prov, ref, number = null) {
 	const id = tripIdOf(ref);
-	return (store.Get('favorites').Trips ?? []).find((f) => f.Provider === prov && f.TripId === id) ?? null;
+	return (store.Get('favorites').Trips ?? []).find((f) => sameTrip(f, prov, id, number)) ?? null;
 }
 
 export function toggleFavoriteTrip(entry) {
-	const existing = favoriteTrip(entry.Provider, entry.TripId);
+	const existing = favoriteTrip(entry.Provider, entry.TripId, entry.Number);
 	store.Update('favorites', (f) => {
-		f.Trips = (f.Trips ?? []).filter((x) => !(x.Provider === entry.Provider && x.TripId === entry.TripId));
+		f.Trips = (f.Trips ?? []).filter((x) => !sameTrip(x, entry.Provider, entry.TripId, entry.Number ?? existing?.Number));
 		if (!existing) f.Trips.unshift(entry);
 	});
 	return !existing;

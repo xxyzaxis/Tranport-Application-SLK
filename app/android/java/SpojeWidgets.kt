@@ -554,11 +554,15 @@ object SpojeWidgets {
 		r.setInt(R.id.dot, "setColorFilter", p.ok)
 		r.setInt(R.id.sep, "setColorFilter", p.sep)
 		r.setViewVisibility(R.id.sep, if (first) View.INVISIBLE else View.VISIBLE)
-		r.setTextViewText(R.id.clock, fmt.format(Date(it.time * 1000)))
-		r.setTextColor(R.id.clock, if (it.cancelled) p.ink2 else p.ink)
-		r.setTextViewText(R.id.cd, if (it.cancelled) "—" else countdown(c, it.time, now))
+		// A trip with a traffic event somewhere on its whole way: a warning sign by the time, and the time in red.
+		val risk = it.warn && !it.cancelled
+		val sign = if (risk) "\u26A0\uFE0E " else ""
+		r.setTextViewText(R.id.clock, (if (mode != "countdown") sign else "") + fmt.format(Date(it.time * 1000)))
+		r.setTextColor(R.id.clock, if (it.cancelled) p.ink2 else if (risk) p.bad else p.ink)
+		r.setTextViewText(R.id.cd, if (it.cancelled) "—" else (if (mode == "countdown") sign else "") + countdown(c, it.time, now))
 		r.setTextColor(R.id.cd, when {
 			it.cancelled -> p.ink2
+			risk -> p.bad
 			board -> if (it.live && it.delay >= 3) p.bad else p.ink
 			style == "bold" -> if (it.live && it.delay >= 3) p.bad else if (it.live) p.ok else p.ink
 			it.live -> p.ok
@@ -635,8 +639,9 @@ object SpojeWidgets {
 				v.setInt(R.id.badge_bg, "setColorFilter", it.color)
 				v.setTextViewText(R.id.head, if (it.fav) "★ ${it.head}" else it.head)
 				v.setTextColor(R.id.head, p.ink)
-				v.setTextViewText(R.id.cd, if (it.cancelled) "—" else countdown(c, it.time, now))
-				v.setTextColor(R.id.cd, if (it.cancelled || (it.live && it.delay >= 3)) p.bad else if (it.live) p.ok else p.ink)
+				val risk = it.warn && !it.cancelled
+				v.setTextViewText(R.id.cd, if (it.cancelled) "—" else (if (risk) "\u26A0\uFE0E " else "") + countdown(c, it.time, now))
+				v.setTextColor(R.id.cd, if (it.cancelled || risk || (it.live && it.delay >= 3)) p.bad else if (it.live) p.ok else p.ink)
 				v.setViewVisibility(R.id.dot, if (it.live && !it.cancelled) View.VISIBLE else View.GONE)
 				v.setInt(R.id.dot, "setColorFilter", p.ok)
 				val sub = ArrayList<String>()

@@ -1,6 +1,6 @@
 import { store } from './store.js';
 import { pref } from './prefs.js';
-import { setStopFixes, upGet, wantRoads } from './api.js';
+import { setEngineTraffic, setStopFixes, upGet, wantRoads } from './api.js';
 import { setIconSet } from './iconset.js';
 
 // Traffic events from the Slovak police (closures, accidents, slow traffic). The site reads them every
@@ -11,6 +11,9 @@ const WAIT = 5000;
 let timer = 0;
 let at = 0;
 let shown = [];
+// Every current event, also with the traffic layer switched off: routes still show where they may be slowed.
+let every = [];
+export const riskEvents = () => every;
 let stopKey = '';
 const listeners = new Set();
 
@@ -32,6 +35,9 @@ function tell(list, stops, icons) {
 		}
 	}
 	at = Date.now();
+	every = list.filter((e) => !e.To || e.To > at);
+	setEngineTraffic(every);
+	dispatchEvent(new CustomEvent('risk-events'));
 	shown = pref('Map.Traffic') ? list.filter((e) => !e.To || e.To > at) : [];
 	for (const fn of listeners) fn(shown);
 }

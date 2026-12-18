@@ -9,6 +9,7 @@ import { colorOfLine } from './map.js';
 import { resolve, goneAt } from '../core/arrival.js';
 import { onClock } from '../core/clock.js';
 import { pref } from '../core/prefs.js';
+import { signUrl } from '../core/signs.js';
 
 let tipEl = null;
 let tipTimer = 0;
@@ -224,7 +225,7 @@ export function departureRow(d, onClick, { showStop = false, showOperator = fals
 				showOperator ? h('span', null, operatorName(d)) : null,
 			),
 		),
-		h('span', { class: 'end' }, depTime(d), depSub(d), delayTag(d)),
+		h('span', { class: `end ${d.Risk ? 'risk' : ''}`.trim() }, d.Risk ? h('span', { class: 'risk-time' }, h('img', { class: 'risk-sign', src: signUrl('warn'), alt: '', title: t('Tr_risk', { name: d.Risk }) }), depTime(d)) : depTime(d), depSub(d), delayTag(d)),
 	);
 }
 

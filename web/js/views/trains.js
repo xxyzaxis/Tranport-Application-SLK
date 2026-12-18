@@ -79,14 +79,22 @@ export function mount(el, args, ctx) {
 		return r.Refresh ?? 120;
 	}, { interval: 120 }));
 
-	const favs = store.Get('favorites').Stops.filter((s) => s.Category === 'rail');
-	const favTrains = (store.Get('favorites').Trips ?? []).filter((x) => x.Category === 'rail');
-	if (favs.length || favTrains.length) {
-		tasks.push(new LiveTask(async (signal) => {
+	// Read again each time: a train or station added or removed elsewhere shows here at once.
+	{
+		const favTask = new LiveTask(async (signal) => {
+			const favs = store.Get('favorites').Stops.filter((s) => s.Category === 'rail');
+			const favTrains = (store.Get('favorites').Trips ?? []).filter((x) => x.Category === 'rail');
+			if (!favs.length && !favTrains.length) {
+				patch(parts.favs);
+				return 60;
+			}
 			const rows = await Promise.all(favs.map(async (f) => ({ ...f, Stops: f.Ids, Departures: (await favoriteDepartures(f, { signal, window: 4 * 3600 }).catch(() => ({ Items: [] }))).Items })));
 			patch(parts.favs, section(t('Favorites'), h('div', null, favoriteTripRows(favTrains, ctx.go), rows.map((p) => (modern ? favStop : placeRow)(p, () => ctx.go(stopHash(p.Ids, favOnly(p))))))));
 			return 60;
-		}, { interval: 60 }));
+		}, { interval: 60 });
+		tasks.push(favTask);
+		const offFav = store.On('favorites', () => favTask.Now());
+		tasks.push({ Stop: offFav });
 	}
 
 	const nearBody = h('div', null, skeleton(3));

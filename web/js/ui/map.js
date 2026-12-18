@@ -10,6 +10,7 @@ import { SIGNS, signOf, signPx, signUrl } from '../core/signs.js';
 import { stopFixes } from '../core/api.js';
 import { provider } from '../core/catalog.js';
 import { iconSrc, replaced } from '../core/iconset.js';
+import { riskEvents } from '../core/traffic.js';
 
 const place = (key, t) => (motionOn() ? predictPlace(key, t) : null);
 const predicted = (key) => motionOn() && isPredicted(key);
@@ -779,6 +780,58 @@ function vehicleFeatures(list) {
 	]);
 }
 
+// The stretches of a route that pass a traffic event (within 60 m) are cut out and drawn apart, with the
+// event's sign in their middle: the bus may be slowed there.
+const RISK_M = 60;
+function nearEvent(p, events) {
+	const k = Math.cos(p[1] * Math.PI / 180) * 111320;
+	const close = (a, b) => {
+		const ax = (a[0] - p[0]) * k, ay = (a[1] - p[1]) * 111320, bx = (b[0] - p[0]) * k, by = (b[1] - p[1]) * 111320;
+		const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
+		const t = l ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l)) : 0;
+		return Math.hypot(ax + t * dx, ay + t * dy) <= RISK_M;
+	};
+	for (const e of events) {
+		if (e.Points.some((q) => close(q, q))) return e;
+		for (const l of [...e.Lines, ...e.Areas]) for (let i = 0; i < l.length; i++) if (close(l[i], l[Math.min(i + 1, l.length - 1)])) return e;
+	}
+	return null;
+}
+
+function withRisk(features) {
+	const events = riskEvents();
+	if (!events.length) return { lines: features, signs: [] };
+	const lines = [], signs = [];
+	for (const f of features) {
+		const c = f.geometry.coordinates;
+		if (f.properties.part === 'walk' || c.length < 2) {
+			lines.push(f);
+			continue;
+		}
+		const hit = c.map((p) => nearEvent(p, events));
+		let i = 0;
+		while (i < c.length) {
+			const e = hit[i];
+			let j = i;
+			while (j + 1 < c.length && hit[j + 1] === e) j++;
+			const piece = c.slice(Math.max(0, i - (e ? 1 : 0)), Math.min(c.length, j + 2));
+			if (piece.length > 1) lines.push({ ...f, geometry: { type: 'LineString', coordinates: piece }, properties: { ...f.properties, ...(e ? { risk: 1 } : {}) } });
+			if (e) signs.push({ type: 'Feature', geometry: { type: 'Point', coordinates: c[Math.floor((i + j) / 2)] }, properties: { sign: signOf(e), icon: e.Icon ?? '', name: e.Title || t(`Tr_${e.Type}`) } });
+			i = j + 1;
+		}
+	}
+	return { lines, signs };
+}
+
+let riskSigns = fc([]);
+function routeWithRisk(route) {
+	const { lines, signs } = withRisk(routeFeatures(route).features);
+	riskSigns = fc(signs);
+	return fc(lines);
+}
+
+addEventListener('risk-events', () => push());
+
 function routeFeatures(route) {
 	if (route?.Parts) return fc(route.Parts.map((p) => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: p.Shape.map(([a, b]) => [b, a]) }, properties: { color: p.Color, part: p.Kind === 'walk' ? 'walk' : 'future' } })));
 	if (!route?.Shape?.length) return fc([]);
@@ -804,6 +857,7 @@ function routeFeatures(route) {
 function addLayers() {
 	const dark = mapDark();
 	map.addSource('route', { type: 'geojson', data: fc([]) });
+	map.addSource('route-risk-signs', { type: 'geojson', data: fc([]) });
 	map.addSource('lines', { type: 'geojson', data: fc([]) });
 	map.addSource('route-stops', { type: 'geojson', data: fc([]), maxzoom: 14 });
 	map.addSource('stops', { type: 'geojson', data: fc([]), cluster: true, clusterMaxZoom: 14, clusterRadius: 26, maxzoom: 15, buffer: 64 });
@@ -819,6 +873,8 @@ function addLayers() {
 	map.addLayer({ id: 'route-walk', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'walk'], paint: { 'line-color': dark ? '#d0d0d6' : '#4b5160', 'line-width': 4.5, 'line-dasharray': [0, 1.9] }, layout: round });
 	map.addLayer({ id: 'route-past', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'past'], paint: { 'line-color': dark ? '#636366' : '#a1a1a8', 'line-width': 4, 'line-dasharray': [1.2, 1.6] }, layout: { 'line-join': 'round' } });
 	map.addLayer({ id: 'route', type: 'line', source: 'route', filter: ['==', ['get', 'part'], 'future'], paint: { 'line-color': ['get', 'color'], 'line-width': 4.5 }, layout: round });
+	map.addLayer({ id: 'route-risk-base', type: 'line', source: 'route', filter: ['==', ['get', 'risk'], 1], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 16, 12] } });
+	map.addLayer({ id: 'route-risk', type: 'line', source: 'route', filter: ['==', ['get', 'risk'], 1], layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': '#e30613', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 6, 16, 12], 'line-dasharray': [1, 1] } });
 	const closedType = ['in', ['get', 'type'], ['literal', CLOSED]];
 	map.addLayer({ id: 'traffic-area', type: 'fill', source: 'traffic', filter: ['==', ['geometry-type'], 'Polygon'], minzoom: 9, paint: { 'fill-color': '#e30613', 'fill-opacity': .16, 'fill-outline-color': '#e30613' } });
 	map.addLayer({ id: 'traffic-casing', type: 'line', source: 'traffic', filter: ['==', ['geometry-type'], 'LineString'], minzoom: 9, layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': dark ? '#000' : '#fff', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 4, 14, 8, 17, 12] } });
@@ -917,6 +973,7 @@ function addLayers() {
 		'icon-allow-overlap': true,
 		'symbol-sort-key': ['case', closedType, 0, 1],
 	} });
+	map.addLayer({ id: 'route-risk-signs', type: 'symbol', source: 'route-risk-signs', layout: { 'icon-image': ['case', ['!=', ['get', 'icon'], ''], ['concat', 'icon-', ['get', 'icon']], ['concat', 'sign-', ['get', 'sign']]], 'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .7, 16, 1.1], 'icon-allow-overlap': true } });
 	map.addLayer({ id: 'me', type: 'circle', source: 'me', paint: { 'circle-radius': 7, 'circle-color': acc, 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
 	map.addLayer({ id: 'vehicle-dots', type: 'circle', source: 'vehicles', maxzoom: 10, paint: {
 		'circle-opacity': ['get', 'fade'],
@@ -1323,7 +1380,8 @@ function push() {
 	snapped = [...snapTo(shownStops.filter((s) => !fixed.get(s.Id)?.Lat), osmStops), ...shownStops.filter((s) => fixed.get(s.Id)?.Lat).map((s) => ({ ...s, Lat: fixed.get(s.Id).Lat, Lon: fixed.get(s.Id).Lon, Osm: true }))];
 	drawStops();
 	dodge();
-	put('route', routeFeatures(data.route));
+	put('route', routeWithRisk(data.route));
+	put('route-risk-signs', riskSigns);
 	const lines = data.lines.length && data.linesFc ? data.linesFc : null;
 	const lineSrc = map.getSource('lines');
 	if (lineSrc && (linesPut?.src !== lineSrc || linesPut.value !== lines)) {

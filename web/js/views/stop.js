@@ -213,12 +213,13 @@ export function mount(el, args, ctx) {
 	else patch(el, top, sub, chips, seg, filterBar, statusBox, notes, lineBar, sortBar, list, ttButton);
 
 	const favLine = (d) => store.Get('favorites').Lines.find((l) => l.Provider === d.Provider && l.Id === d.Line?.Id) ?? null;
-	const isFav = (d) => !!(favLine(d) || favoriteTrip(d.Provider, d.Trip));
+	const trainNo = (d) => (d.Line?.Mode === 'train' ? d.Number : null);
+	const isFav = (d) => !!(favLine(d) || favoriteTrip(d.Provider, d.Trip, trainNo(d)));
 	function unfavorite(d) {
 		const line = favLine(d);
 		if (line) store.Update('favorites', (x) => { x.Lines = x.Lines.filter((l) => !(l.Provider === line.Provider && l.Id === line.Id)); });
-		const trip = favoriteTrip(d.Provider, d.Trip);
-		if (trip) toggleFavoriteTrip({ Provider: trip.Provider, TripId: tripIdOf(d.Trip) });
+		const trip = favoriteTrip(d.Provider, d.Trip, trainNo(d));
+		if (trip) toggleFavoriteTrip({ Provider: trip.Provider, TripId: tripIdOf(d.Trip), Number: trip.Number ?? null });
 		toast(t('Removed'));
 		draw();
 	}

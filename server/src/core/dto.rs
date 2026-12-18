@@ -83,6 +83,9 @@ pub struct DepartureDto {
 	pub via: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub start: Option<String>,
+	/// A traffic event somewhere on this trip's whole way, so it may be late.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub risk: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

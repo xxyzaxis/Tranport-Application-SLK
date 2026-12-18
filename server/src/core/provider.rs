@@ -165,6 +165,7 @@ pub struct Provider {
 	start_idx: Mutex<Option<(usize, Arc<HashMap<(String, i32), Vec<u32>>>)>>,
 	stop_preds: Mutex<HashMap<(String, String), StopPred>>,
 	pred_fetch: Mutex<HashMap<String, i64>>,
+	risks: Mutex<(u64, HashMap<u32, Option<String>>)>,
 }
 
 pub struct Resolved {
@@ -200,6 +201,7 @@ impl Provider {
 			start_idx: Mutex::new(None),
 			stop_preds: Mutex::new(HashMap::new()),
 			pred_fetch: Mutex::new(HashMap::new()),
+			risks: Mutex::new((0, HashMap::new())),
 		})
 	}
 
@@ -1166,6 +1168,23 @@ impl Provider {
 		Ok(DeparturesResult { stop: Some(sd), items, realtime: rt.map(|r| RtInfo { ts: r.ts, fetched_at: r.at / 1000, has_trip: None, provider: None }) })
 	}
 
+	/// A traffic event anywhere on the trip's whole way, from its first stop to its last.
+	pub fn trip_risk(&self, f: &GtfsFeed, ti: u32) -> Option<String> {
+		let rev = crate::core::hazards::revision();
+		{
+			let mut c = self.risks.lock().unwrap();
+			if c.0 != rev {
+				*c = (rev, HashMap::new());
+			}
+			if let Some(r) = c.1.get(&ti) {
+				return r.clone();
+			}
+		}
+		let r = crate::core::hazards::on_way(&self.shape_of(f, ti));
+		self.risks.lock().unwrap().1.insert(ti, r.clone());
+		r
+	}
+
 	pub fn departure_dto(&self, f: &GtfsFeed, ti: u32, st: usize, date: u32, p: Pred, arrivals: bool) -> DepartureDto {
 		let t = ti as usize;
 		let stop = f.st_stop[st] as usize;
@@ -1190,6 +1209,7 @@ impl Provider {
 				let m = (f.trip_first[t] as i64 / 60).rem_euclid(1440);
 				format!("{:02}:{:02}", m / 60, m % 60)
 			}),
+			risk: self.trip_risk(f, ti),
 		}
 	}
 

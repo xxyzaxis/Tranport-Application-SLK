@@ -887,3 +887,6 @@ html.reduce-motion .fx i,html.reduce-motion .fx u{animation:none}
 @media (prefers-reduced-motion:reduce){.fx i,.fx u{animation:none}}
 .dlg-check{display:flex;align-items:center;gap:10px;margin:4px 0 14px;font-size:15px;cursor:pointer}
 .dlg-check input{width:20px;height:20px;accent-color:var(--acc);flex:none}
+.dep .end.risk .min,.dep .end.risk .tm{color:var(--bad)}
+.risk-time{display:inline-flex;align-items:center;gap:4px}
+.risk-sign{width:16px;height:16px;flex:none}

@@ -133,10 +133,10 @@ export function mount(el, args, ctx) {
 				iconButton('back', 'Back', ctx.back),
 				h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 } }, badge(tr.Line, 'big'), h('h1', null, tr.Headsign, h('div', { class: 'sub' }, [tr.Number && tr.Line.Mode === 'train' && !tr.Line.Name.includes(tr.Number) ? `${t('TrainNo')} ${tr.Number}` : null, dayLabel(tr.Stops[0].Dep)].filter(Boolean).join(' · ')))),
 				iconButton('star', t('Favorites'), () => {
-					const added = toggleFavoriteTrip({ Provider: prov, TripId: tripIdOf(ref), Number: tr.Line.Mode === 'train' ? tr.Number ?? null : null, Line: tr.Line, Headsign: tr.Headsign, From: tr.Stops[0].Name, Time: hm(tr.Stops[0].Dep), Category: provider(prov)?.Category ?? 'city' });
+					const added = toggleFavoriteTrip({ Provider: prov, TripId: tripIdOf(ref), Number: tr.Line.Mode === 'train' && tr.Number ? String(tr.Number) : null, Line: tr.Line, Headsign: tr.Headsign, From: tr.Stops[0].Name, Time: hm(tr.Stops[0].Dep), Category: provider(prov)?.Category ?? 'city' });
 					toast(added ? t('Saved') : t('Removed'));
 					render();
-				}, !!favoriteTrip(prov, ref), 'star'),
+				}, !!favoriteTrip(prov, ref, tr.Line.Mode === 'train' ? tr.Number : null), 'star'),
 				modern && !tr.Cancelled && !pos.Done ? iconButton('track', tracked ? t('StopTracking') : t('Track'), () => {
 					store.Set('tracked', tracked ? null : { Label: `${tr.Line.Name} → ${tr.Headsign}`, Legs: [{ Provider: prov, Trip: ref, FromSeq: from?.Seq ?? null, ToSeq: null, Line: tr.Line, Headsign: tr.Headsign }] });
 					toast(tracked ? t('StopTracking') : t('Tracking'));

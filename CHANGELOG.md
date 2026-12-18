@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.18.0
+
+- Fixed: a favorite train could not be removed when it was opened on another day. Trains are now recognized by their number, and the trains screen updates at once.
+- Possible delays: when a traffic event lies anywhere on a bus's whole way, not only before your stop, its time is red with a warning sign, in departure lists and in the Android widgets.
+- On the map, the stretch of a route that passes a traffic event is drawn striped red and white, with the event's sign on it.
+- The app no longer tries to vibrate before it has been touched.
+
 ## v4.17.0
 
 - Abroad: the planner has a list of countries the Slovak trains and buses go to (Czechia, Austria, Germany, Hungary, Poland, Switzerland, Ukraine) with their stations, Wien Hbf, Praha hl.n. or Budapest-Keleti among them. Search shows the country of a station abroad. Only Slovak timetables are used, nothing more is downloaded.

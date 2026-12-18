@@ -62,6 +62,11 @@ impl Engine {
 		}
 	}
 
+	/// Traffic events the app received, to mark trips that pass one: {"Events":[…]}.
+	pub fn set_traffic(&self, json: String) {
+		transit::core::hazards::set_hazards(&json);
+	}
+
 	pub fn sweep(&self) {
 		self.registry.sweep();
 	}
