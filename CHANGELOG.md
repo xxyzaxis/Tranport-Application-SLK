@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.18.3
+
+- Fixed: the website stayed blank without internet when it had been opened only once before. Everything it needs to start is now saved on the first visit.
+
 ## v4.18.2
 
 - Less memory: the map cuts its tiles with 2 background workers instead of up to 6, each of which is a whole script engine of its own.
