@@ -1,6 +1,6 @@
 import { h, icon, patch } from '../core/dom.js';
 import { lang, locale, t } from '../core/i18n.js';
-import { trip } from '../core/ask.js';
+import { trip, spokenHints } from '../core/ask.js';
 import { SURE } from '../core/names.js';
 import { city } from '../core/catalog.js';
 import { logDebug } from '../core/api.js';
@@ -137,7 +137,7 @@ async function plain(blob) {
 async function send(sound, signal) {
 	const began = performance.now();
 	const limit = AbortSignal.timeout?.(ANSWER);
-	const res = await fetch(`${BASE}/hear?city=${encodeURIComponent(city()?.Name ?? '')}`, { method: 'POST', headers: { 'content-type': sound.type }, body: sound, signal: limit && AbortSignal.any ? AbortSignal.any([signal, limit]) : signal }).catch(() => null);
+	const res = await fetch(`${BASE}/hear?city=${encodeURIComponent(city()?.Name ?? '')}&names=${encodeURIComponent(await Promise.race([spokenHints().catch(() => ''), new Promise((ok) => setTimeout(ok, 1500, ''))]))}`, { method: 'POST', headers: { 'content-type': sound.type }, body: sound, signal: limit && AbortSignal.any ? AbortSignal.any([signal, limit]) : signal }).catch(() => null);
 	signal.throwIfAborted();
 	logDebug({ Kind: 'ask', Url: '/hear', Status: res?.status ?? 0, Ms: Math.round(performance.now() - began), Note: '' });
 	return res;

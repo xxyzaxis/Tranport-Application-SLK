@@ -7,7 +7,7 @@ import { city, getCatalog, provider, usableIds } from './catalog.js';
 import { lastPosition } from './location.js';
 import { nowSec } from './clock.js';
 import { lang } from './i18n.js';
-import { findStops, landmarkIn, latin, settle, SURE, tidy } from './names.js';
+import { fits, SURE, findStops, hintNames, km, landmarkIn, latin, settle, soundsLike, tidy } from './names.js';
 import { moment, readings, whenIn } from './say.js';
 
 // Offered as "Is this right?", never as certain.
@@ -57,6 +57,40 @@ export function realStops(name, { signal, providers = usableIds(null) } = {}) {
 	return findStops(name, { search, home, near, cities: getCatalog()?.Cities ?? [], type: (p) => provider(p.Providers?.[0])?.Category });
 }
 
+// Every stop in and around the person's town.
+async function around() {
+	const home = city();
+	if (!home) return [];
+	const [la, lo] = [home.Lat, home.Lon];
+	const r = await api('/api/stops/box', { ttl: 3600000, quiet: true, params: { bbox: [la - .11, lo - .13, la + .11, lo + .13].map((x) => x.toFixed(3)), providers: usableIds(null) } }).catch(() => null);
+	return (r?.Stops ?? []).map((x) => ({ Name: x.Name, Stops: [x.Id], Lat: x.Lat, Lon: x.Lon, Modes: x.Modes, Providers: [x.Id.split(':')[0]] }));
+}
+
+export const spokenHints = async () => hintNames(await around(), city()?.Name).join(', ');
+
+// Speech is written down wrong most often for small places nobody outside knows: Vranie becomes Vranov, 200 km away.
+// When the answer is far or uncertain, similar-sounding stops of the own town are asked about first.
+async function heardStops(name, opts) {
+	const list = await realStops(name, opts);
+	const home = city(), top = list[0], said = latin(name).trim();
+	const away = top && home ? km(top, home) : 0;
+	if (landmarkIn(name) || (getCatalog()?.Cities ?? []).some((c) => latin(c.Name) === said) || (top?.Fit >= SURE && away < 25)) return list;
+	// "Zvolen" is the whole name of a place, "Vranov" only a part of one.
+	const long = said.includes(' ');
+	const town = top ? tidy(top.Name).split(/, | ?- ?/)[0].replace(/ (?:hl|os|osob|hbf|as)\b.*$/i, '').trim() : '';
+	const whole = top?.Fit >= SURE && (latin(town) === said || (long && fits(name, town) >= .93));
+	if (whole && !long) return list;
+	const stops = await around();
+	const near = soundsLike(long && whole ? said.split(' ')[0] : name, stops, home?.Name).filter((p) => p.Sound >= (long && whole ? .75 : top?.Fit >= SURE ? .62 : .7)).slice(0, 2);
+	if (!near.length) return list;
+	const known = new Set(near.map(idOf));
+	const ask = (p, Fit) => ({ ...p, Fit: Math.min(p.Fit ?? 1, Fit) });
+	// The far place of that name stays a choice, even when only a part of its name was heard.
+	const far = list.length ? list : (await api('/api/stops/search', { signal: opts.signal, ttl: 300000, quiet: true, params: { q: name, providers: opts.providers } }).catch(() => null))?.Places?.filter((p) => latin(p.Name).startsWith(said)).slice(0, 1) ?? [];
+	const here = near.map((p) => ask(p, .7)), there = far.filter((p) => !known.has(idOf(p))).map((p) => ask(p, .7));
+	return long && whole ? [there[0], here[0], ...there.slice(1), ...here.slice(1)] : [here[0], ...there.slice(0, 1), ...here.slice(1), ...there.slice(1)];
+}
+
 const spot = (p) => ({ Label: tidy(p.Name), Spec: p.Stops[0], Lat: p.Lat, Lon: p.Lon });
 
 // Other places that fit a name about as well, to choose from.
@@ -71,15 +105,18 @@ function others(list, best) {
 
 // Finds both ends of a route. Fit is that of the weaker end; Missing names the start nobody knows here.
 async function route(r, opts) {
-	const [from, to] = await Promise.all([r.From ? realStops(r.From, opts) : [], realStops(r.To, opts)]);
+	const find = opts.heard ? heardStops : realStops;
+	const [from, to] = await Promise.all([r.From ? find(r.From, opts) : [], find(r.To, opts)]);
 	const end = to.find((p) => !from.length || idOf(p) !== idOf(from[0]));
 	if (!end) return null;
 	return { From: from.length ? spot(from[0]) : null, To: spot(end), ...moment(r, nowSec()), Missing: r.From && !from.length ? r.From : '', Fit: Math.min(end.Fit, from[0]?.Fit ?? 1), Kind: r.Kind ?? 'route', Ends: to, Others: { From: others(from, from[0]), To: others(to, end) } };
 }
 
+const words1 = (text) => text.split(/\s+/).length <= 3;
+
 // Reads the text on the device first and asks the AI only when that is not certain.
 async function makeOut(q, { signal, settings = [], loose = false }) {
-	const opts = { signal, providers: usableIds(null) };
+	const opts = { signal, providers: usableIds(null), heard: loose };
 	const text = q.trim();
 	const said = readings(text, lang());
 	const firm = said.filter((x) => !x.Weak);
@@ -89,8 +126,8 @@ async function makeOut(q, { signal, settings = [], loose = false }) {
 	if (signal?.aborted) return null;
 	if (loose && !firm.length && !(said[0] && !said[0].From && said[0].Kind === 'route')) {
 		// Spoken text can be just the name of the place to go to.
-		const alone = await realStops(text, opts);
-		if (alone[0]?.Fit >= SURE) return { Route: { From: null, To: spot(alone[0]), Time: null, By: null, Vague: false, Missing: '', Fit: alone[0].Fit, Kind: 'place', Ends: alone, Others: { From: [], To: others(alone, alone[0]) } } };
+		const alone = await heardStops(text, opts);
+		if (alone[0]?.Fit >= (words1(text) ? MAYBE : SURE)) return { Route: { From: null, To: spot(alone[0]), Time: null, By: null, Vague: false, Missing: '', Fit: alone[0].Fit, Kind: 'place', Ends: alone, Others: { From: [], To: others(alone, alone[0]) } } };
 	}
 	const a = online() ? await understand(text, settings, signal).catch(() => null) : null;
 	if (signal?.aborted) return null;

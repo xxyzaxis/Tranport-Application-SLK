@@ -121,7 +121,7 @@ export function landmarkIn(want, cities = []) {
 	return null;
 }
 
-const km = (a, b) => Math.hypot((a.Lat - b.Lat) * 111, (a.Lon - b.Lon) * 73);
+export const km = (a, b) => Math.hypot((a.Lat - b.Lat) * 111, (a.Lon - b.Lon) * 73);
 export const tidy = (s) => String(s).replace(/,\s*,/g, ', ').replace(/,(?=\S)/g, ', ').replace(/\s*\*$/, '');
 const same = (a, b) => a.length > 0 && a.length === b.length && a.every((w, i) => alike(w, b[i]) >= .95);
 const FREIGHT = /\b(?:nakl|cargo|depo|zriad)/;
@@ -285,4 +285,39 @@ export function landmark(want, city = '') {
 	const near = city ? s.replace(new RegExp(` ?(?:in|v|vo|ve|w) ?${stem(latin(city))}\\S*$| ${stem(latin(city))}\\S*$|^${stem(latin(city))}\\S* `), '') : s;
 	const hit = MARKS.find(([rx]) => rx.test(s) || rx.test(near));
 	return hit ? hit[1].map((n) => n.replace('{city}', city)).filter(Boolean) : null;
+}
+
+// How a name sounds, for text that a machine wrote down from speech: Vranie, Vranje, Wranye, Franie.
+const ear = (w) => sound(w).replace(/[jy]/g, 'i').replace(/i+e/g, 'e').replace(/^[fb]/, 'v').replace(/ch|h/g, 'h').replace(/[gq]/g, 'k').replace(/d/g, 't').replace(/z/g, 's').replace(/([a-z])\1/g, '$1');
+// 0 to 1. The beginning of a word is heard best, so it counts more.
+function alikeBySound(a, b) {
+	if (!a || !b) return 0;
+	const plain = 1 - typos(a, b, 99) / Math.max(a.length, b.length);
+	let k = 0;
+	while (k < 4 && a[k] && a[k] === b[k]) k++;
+	return plain + (1 - plain) * k * .12 - (k < 2 ? .15 : 0);
+}
+
+// Stops around the person that sound like what was heard, the closest sound first. town: left out of the names.
+export function soundsLike(said, stops, town = '') {
+	const heard = words(said).filter((w) => !words(town).includes(w));
+	if (heard.join('').length < 4) return [];
+	const forms = (list) => [ear(list.join('')), ear(list.map(stem).join(''))];
+	const want = forms(heard);
+	const out = new Map();
+	for (const p of stops) {
+		const own = tidy(p.Name).split(', ').map((x) => words(x)).filter((x) => x.join(' ') !== words(town).join(' '));
+		const Sound = Math.max(0, ...own.filter((x) => x.join('').length >= 4).flatMap((x) => forms(x)).flatMap((x) => want.map((w) => (w[0] === x[0] ? alikeBySound(w, x) : 0))));
+		const key = latin(tidy(p.Name));
+		if (Sound >= .6 && (out.get(key)?.Sound ?? 0) < Sound) out.set(key, { ...p, Sound });
+	}
+	return [...out.values()].sort((a, b) => b.Sound - a.Sound);
+}
+
+// Names worth telling the speech recognition: quarters and villages, which it does not know, before streets, which it does.
+export function hintNames(stops, town = '', most = 480) {
+	const names = [...new Set(stops.map((p) => tidy(p.Name).split(', ').filter((x) => x !== town)[0]).filter((x) => x && /^[\p{L}][\p{L} .-]{2,24}$/u.test(x)))];
+	const street = (x) => (/(?:ova|sk[aá]|ck[aá]|n[aá]|eho|ého)$/i.test(x) || /nám\.|žel\.|ul\./.test(x) ? 1 : 0) + (x.includes(' ') ? 1 : 0);
+	let size = 0;
+	return names.sort((a, b) => street(a) - street(b) || a.localeCompare(b, 'sk')).filter((x) => (size += x.length + 2) <= most);
 }

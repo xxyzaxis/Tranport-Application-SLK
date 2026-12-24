@@ -578,7 +578,7 @@ async function hearRoute(req, u, env) {
 	if (!await allowed(env, 'SmartSearch')) return json({ Error: 'closed' }, 403);
 	const sound = await takeSound(req).catch(() => ({ Error: 'bad-body' }));
 	if (sound.Error) return json({ Error: sound.Error }, sound.Error === 'too-large' ? 413 : 400);
-	const out = await transcribe(env, sound.Bytes, u.searchParams.get('city') ?? '').catch(() => null);
+	const out = await transcribe(env, sound.Bytes, u.searchParams.get('city') ?? '', u.searchParams.get('names') ?? '').catch(() => null);
 	return out ? json(out) : json({ Error: 'unavailable' }, 503);
 }
 

@@ -48,12 +48,14 @@ function base64(bytes) {
 const GHOSTS = /^(?:thank you(?: (?:very much|for watching))?|thanks for watching|bye|you|subtitles? .*|titulky .*|d[aá]kujem(?:e)? za pozornos[tť]|d[eě]kuj[iu](?:eme)? za pozornost|untertitel .*|vielen dank(?: f[uü]rs zuschauen)?|napisy .*|dzi[eę]kuj[eę] za .*|feliratok .*|k[oö]sz[oö]n[oö]m a figyelmet|субтитры .*|субтитри .*|редактор субтитров .*|спасибо за .*|дякую за .*|продолжение следует)$/i;
 
 // Turns a recording into text. The sound is only passed to the model: it is never kept, cached or written to a log.
-export async function transcribe(env, bytes, city) {
+export async function transcribe(env, bytes, city, names = '') {
 	if (!env.AI) return null;
 	const place = /^[\p{L} .-]{2,40}$/u.test(city) ? city : 'Slovensko';
+	// Real stops around the person, so that a small place is not written down as a similar well-known one.
+	const local = names.length <= 600 && /^[\p{L}0-9 .,-]+$/u.test(names) ? names : 'Limbová, Brodno, Hurbanova, Nemocnica, Univerzita, Aupark, Letisko';
 	const r = await env.AI.run(MODEL, {
 		audio: base64(bytes), task: 'transcribe', vad_filter: true, condition_on_previous_text: false,
-		initial_prompt: `${place}. Limbová, Brodno, Hurbanova, Železničná stanica, Nemocnica, Univerzita, Aupark, Letisko.`,
+		initial_prompt: `${local}. ${place}, Železničná stanica.`,
 	});
 	if (typeof r?.text !== 'string') return null;
 	const Text = r.text.replace(/[\u0000-\u001f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);

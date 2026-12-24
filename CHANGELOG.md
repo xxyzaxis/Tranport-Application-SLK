@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.20.1
+
+- Voice knows the stops of your own town, so a small place like Vranie is not written down as Vranov nad Topľou. When a faraway place sounds like one near you, the app asks which one you mean.
+
 ## v4.20.0
 
 - Fixed: Bratislava city transport was missing until January 1. The current timetable now stays until the next one starts, and the app says when a timetable has not started yet.
