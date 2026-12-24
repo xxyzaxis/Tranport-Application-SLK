@@ -213,6 +213,17 @@ impl Provider {
 		!self.def.static_urls.is_empty()
 	}
 
+	/// The first day of a timetable that has not started yet.
+	pub fn starts(&self) -> Option<u32> {
+		let f = self.feed()?;
+		(f.valid_from > date_key(now(), crate::util::time::DEFAULT_TZ)).then_some(f.valid_from)
+	}
+
+	/// A noticeable part of the trips has no times in what the operator published.
+	pub fn incomplete(&self) -> bool {
+		self.feed().is_some_and(|f| f.timeless > 0.05)
+	}
+
 	pub fn loaded_at(&self) -> u64 {
 		self.inner.lock().unwrap().loaded_at
 	}
@@ -756,7 +767,17 @@ impl Provider {
 		true
 	}
 
+	/// Live predictions are worth a short wait only. When they do not come, nobody waits for them again for a while.
 	pub async fn refresh_stop_predictions(&self, f: &GtfsFeed, stops: &[u32]) {
+		if self.pred_fetch.lock().unwrap().get("silent").is_some_and(|&at| now() - at < 30) {
+			return;
+		}
+		if crate::rt::timeout(std::time::Duration::from_secs(4), self.load_stop_predictions(f, stops)).await.is_none() {
+			self.pred_fetch.lock().unwrap().insert("silent".into(), now());
+		}
+	}
+
+	async fn load_stop_predictions(&self, f: &GtfsFeed, stops: &[u32]) {
 		let Some(base) = self.mybus_base() else { return };
 		let mut ids: Vec<String> = stops.iter().filter(|&&si| f.stop_type[si as usize] == 0 && f.stop_served[si as usize]).map(|&si| f.stop_ids[si as usize].clone()).collect();
 		ids.sort();

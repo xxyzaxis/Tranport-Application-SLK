@@ -291,7 +291,7 @@ option{background:var(--card);color:var(--ink)}
 .pl-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0}
 .pl-row label{display:flex;align-items:center;gap:6px}
 .pl-check{display:flex;align-items:center;gap:8px;margin:10px 0}
-.pl-ev img{flex:none}
+.pl-ev>img:first-child,.pl-ev img{flex:none}
 .pl-ev .pl-t{flex:1;display:grid;text-align:left;min-width:0}
 .pl-ev .pl-t small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-look{margin:6px 0 14px;padding:12px 14px;border-radius:12px;background:var(--fill)}

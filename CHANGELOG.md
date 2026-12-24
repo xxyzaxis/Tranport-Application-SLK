@@ -1,5 +1,18 @@
 # Changelog
 
+## v4.20.0
+
+- Fixed: Bratislava city transport was missing until January 1. The current timetable now stays until the next one starts, and the app says when a timetable has not started yet.
+- Fixed: people who used the planner before 4.19 now get the shorter walks and longer changes too. Whoever chose 1500 m or 1 minute on purpose has to choose it again.
+- Many regional buses have no times in the published timetables. The app now says so instead of leaving them out silently.
+- Timetables stay on the device, so planning, departures and Android widgets keep working without internet.
+- Planner: a time already over means the next day, times are always Slovak time, My location is where you are now, delays are updated during the trip, and a bus that skips your stop is not offered.
+- Planner: nobody is sent to spend the night at a station when a better trip leaves later.
+- Voice: airports, stations and hospitals of the right town, evenings, weekdays, corrections such as "not at X, I'm at Y", and a question whenever it is not sure.
+- Slow internet: a sign that it is loading, no long waits for the street map, and the saved app opens when the connection hangs.
+- Accounts: a new recovery code is always shown, and nobody else can lock you out with wrong passwords.
+- Fixed: a search in regional buses could restart the app, Stops nearby showed one departure instead of three, and many smaller things.
+
 ## v4.19.0
 
 - On a phone, "Where to?" is the first thing on the city screen. After a search the form folds into one line, so the trips are on the screen at once. Trips show where to change, and Later trips adds more.

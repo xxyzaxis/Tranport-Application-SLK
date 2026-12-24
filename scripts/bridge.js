@@ -6,8 +6,9 @@
 // When <new.zip> only starts after today and <previous.zip> (the version published so far) covers
 // today, <out.zip> gets the previous timetable for the days before the new one starts and the new
 // timetable from then on. Otherwise <out.zip> is a copy of <new.zip>. The previous part keeps its
-// own trips and services under a "p:" prefix so they never clash with the new ones; stops and
-// routes are shared (the new version wins).
+// own trips and services under a prefix with its first day ("p20261223:") so they never clash with
+// the new ones or with an even older part; stops and routes are shared (the new version wins). The
+// new timetable is cut to its own days, so the next run does not take it for a part of the old one.
 //
 // Needs the unzip command.
 
@@ -141,8 +142,8 @@ function span(dir) {
 		for (const r of read(dir, 'calendar.txt')?.rows ?? []) days.push(Number(r.start_date), Number(r.end_date));
 		for (const r of read(dir, 'calendar_dates.txt')?.rows ?? []) if (r.exception_type === '1') days.push(Number(r.date));
 		if (days.length) {
-			start ||= Math.min(...days);
-			end ||= Math.max(...days);
+			start ||= days.reduce((a, b) => Math.min(a, b));
+			end ||= days.reduce((a, b) => Math.max(a, b));
 		}
 	}
 	return { start, end };
@@ -175,12 +176,15 @@ if (!ns.start || ns.start <= today) {
 	// The previous part runs from yesterday (trips after midnight) until the day before the new one.
 	const from = addDays(today, -1);
 	const until = addDays(ns.start, -1);
-	const pid = (id) => (!id || id.startsWith('p:') ? id : `p:${id}`);
+	const old = /^p\d*:/;
+	const own = (read(pd, 'calendar.txt')?.rows ?? []).filter((r) => !old.test(r.service_id)).map((r) => Number(r.start_date)).concat((read(pd, 'calendar_dates.txt')?.rows ?? []).filter((r) => r.exception_type === '1' && !old.test(r.service_id)).map((r) => Number(r.date)));
+	const mark = `p${own.length ? own.reduce((a, b) => Math.min(a, b)) : ps.start}:`;
+	const pid = (id) => (!id || old.test(id) ? id : mark + id);
 	const out = mkdtempSync(join(tmpdir(), 'bridge-out-'));
 	const services = new Set();
 	const nc = read(nd, 'calendar.txt');
 	const pc = read(pd, 'calendar.txt');
-	const calendar = [...(nc?.rows ?? [])];
+	const calendar = (nc?.rows ?? []).filter((r) => Number(r.end_date) >= ns.start).map((r) => ({ ...r, start_date: String(Math.max(Number(r.start_date), ns.start)) }));
 	for (const r of pc?.rows ?? []) {
 		const start = Math.max(Number(r.start_date), from);
 		const end = Math.min(Number(r.end_date), until);
@@ -190,7 +194,7 @@ if (!ns.start || ns.start <= today) {
 	}
 	const ncd = read(nd, 'calendar_dates.txt');
 	const pcd = read(pd, 'calendar_dates.txt');
-	const dates = [...(ncd?.rows ?? [])];
+	const dates = (ncd?.rows ?? []).filter((r) => Number(r.date) >= ns.start);
 	for (const r of pcd?.rows ?? []) {
 		const d = Number(r.date);
 		if (d < from || d > until) continue;

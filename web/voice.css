@@ -36,6 +36,7 @@
 .vo-or{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:var(--s2)}
 .vo-or button{min-height:44px;padding:0 14px;border:1px solid var(--line2);border-radius:var(--r-full);font-size:var(--fs-md);color:var(--ink);text-align:left}
 .vo-warn{padding:var(--s3) var(--s4);border-radius:var(--r-md);background:var(--warn-soft);color:var(--ink);line-height:1.4}
+.vo-warn{display:grid;gap:var(--s1)}
 .vo-do{display:flex;flex-direction:column;gap:var(--s2);margin-top:auto;position:sticky;bottom:calc(var(--safe-b)*-1 - var(--s4));padding:var(--s2) 0 calc(var(--safe-b) + var(--s4));margin-bottom:calc(var(--safe-b)*-1 - var(--s4));background:var(--bg)}
 .vo-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2)}
 .vo-b{min-height:52px;padding:var(--s2) var(--s3);display:flex;align-items:center;justify-content:center;gap:var(--s2);border:1px solid var(--line2);border-radius:var(--r-md);font-size:var(--fs-md);font-weight:600;line-height:1.2;color:var(--ink);background:var(--bg)}
@@ -57,6 +58,7 @@
 .vo-b,.vo textarea,.vo-do{background:var(--surface)}
 .vo-do{bottom:calc(var(--s5)*-1);padding-bottom:var(--s5);margin-bottom:calc(var(--s5)*-1)}
 .vo-b.main{background:var(--acc)}}
+@media (max-height:700px) and (max-width:699px){.vo-in{gap:var(--s1);padding-top:calc(var(--safe-t) + var(--s1))}.vo-body{gap:var(--s2)}.vo-top h2{font-size:18px}.vo-q,.vo-warn{padding:var(--s2) var(--s3)}.vo-q p,.vo-warn{font-size:var(--fs-md);line-height:1.3}.vo-q small{display:none}.vo-trip>div{padding:6px var(--s3)}.vo-trip>div>.i{margin-top:8px}.vo-trip small{font-size:12px}.vo-trip b{font-size:17px}.vo-b{min-height:44px}.vo-b.main{min-height:52px}}
 @media (max-height:560px){.vo-mid{min-height:0}.vo-mic,.vo-mic span{width:72px;height:72px}.vo-mic{margin:16px}.vo-mic .i{width:32px;height:32px}}
 @media (max-height:560px) and (min-width:560px){.vo-do{flex-direction:row}.vo-do>*{flex:1}}
 @media (prefers-reduced-motion:reduce){.vo[open],.vo-dots i{animation:none}.vo-mic i{transition:none}}

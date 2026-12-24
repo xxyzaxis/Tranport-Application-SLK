@@ -5,6 +5,7 @@ import { provider } from '../core/catalog.js';
 import { lastPosition } from '../core/location.js';
 import { dayLabel, hm } from '../core/format.js';
 import { badge, placeRow, section } from '../ui/components.js';
+import { byNote } from '../ui/voice.js';
 
 const row = (ic, title, sub, run) => h('button', { class: 'row', type: 'button', onclick: run }, h('span', { class: 'ico' }, icon(ic)), h('div', { class: 'main' }, h('span', { class: 't1' }, title), sub ? h('span', { class: 't2' }, sub) : null), icon('chev', 's'));
 
@@ -43,7 +44,7 @@ export function smartBox({ go, openPlace }) {
 			const places = r.Places.filter((p) => !shown.includes(p.Stops.join()));
 			const item = ITEMS.find((i) => i.Id === r.Setting);
 			const rows = [
-				r.Route ? row('route', `${r.Route.From?.Label ?? t('CurrentLocation')} → ${r.Route.To.Label}`, [t('AI_Plan'), r.Route.By ? t('V_ByNote', { time: `${dayLabel(r.Route.By)} ${hm(r.Route.By)}`.trim() }) : r.Route.Time ? `${dayLabel(r.Route.Time)} ${hm(r.Route.Time)}`.trim() : ''].filter(Boolean).join(' · '), () => plan(r.Route)) : null,
+				r.Route ? row('route', `${r.Route.From?.Label ?? t('CurrentLocation')} → ${r.Route.To.Label}`, [t(r.Route.Vague ? 'V_When' : r.Route.Sure ? 'AI_Plan' : 'V_Check'), r.Route.By ? byNote(r.Route.By) : r.Route.Time ? `${dayLabel(r.Route.Time)} ${hm(r.Route.Time)}`.trim() : ''].filter(Boolean).join(' · '), () => plan(r.Route)) : null,
 				...r.Lines.map((l) => h('button', { class: 'row', type: 'button', onclick: () => go(`line/${l.Provider}/${encodeURIComponent(l.Id)}`) }, badge(l, 'big'), h('div', { class: 'main' }, h('span', { class: 't1' }, l.Destinations.join(' ↔ ') || l.Long), h('span', { class: 't2' }, provider(l.Provider)?.Short ?? '')), icon('chev', 's'))),
 				...places.map((p) => placeRow(p, () => openPlace(p), { departures: false })),
 				item ? row('gear', t(item.Label), t(CATEGORIES.find((c) => c.Id === item.Cat).Label), () => go(`settings/${item.Cat}/${item.Id}`)) : null,

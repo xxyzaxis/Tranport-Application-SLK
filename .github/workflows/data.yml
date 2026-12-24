@@ -5,6 +5,10 @@ on:
     # Every 6 hours, so a new timetable an operator publishes during the day is used the same day.
     - cron: '30 2,8,14,20 * * *'
   workflow_dispatch:
+    inputs:
+      rescue:
+        description: A commit of the data branch whose timetables fill days the present ones do not cover
+        required: false
 
 permissions:
   contents: write
@@ -34,13 +38,28 @@ jobs:
       # An operator sometimes publishes its next timetable days before it starts. Until then, keep the
       # version published so far for the remaining days (scripts/bridge.js).
       - name: Keep current timetables until the next ones start
+        env:
+          NODE_OPTIONS: --max-old-space-size=12000
+          RESCUE: ${{ inputs.rescue }}
         run: |
           mkdir -p prev
           git fetch -q origin data || true
+          SRC=origin/data
+          if [[ "$RESCUE" =~ ^[0-9a-f]{40}$ ]]; then
+            git fetch -q --depth 1 origin "$RESCUE" && SRC=$RESCUE
+          fi
+          TODAY=$(TZ=Europe/Bratislava date +%Y%m%d)
           for f in data/*.zip; do
             n=$(basename "$f")
-            git show "origin/data:$n" > "prev/$n" 2>/dev/null || rm -f "prev/$n"
-            node scripts/bridge.js "$f" "prev/$n" "$f.out" && mv "$f.out" "$f"
+            git show "$SRC:$n" > "prev/$n" 2>/dev/null || rm -f "prev/$n"
+            if node scripts/bridge.js "$f" "prev/$n" "$f.out"; then
+              mv "$f.out" "$f"
+            else
+              # Never let a failure here replace a timetable that works today.
+              echo "::warning::$n could not be bridged"
+              rm -f "$f.out"
+              if ! node scripts/covers.js "$f" "$TODAY" && [ -f "prev/$n" ] && node scripts/covers.js "prev/$n" "$TODAY"; then cp "prev/$n" "$f"; fi
+            fi
           done
       - name: Publish to the data branch
         run: |
@@ -51,3 +70,10 @@ jobs:
           git add .
           git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Timetables $(date -u +%F)"
           git push -fq "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" data
+      # Published all the same, but a red run tells that somebody has to look at it.
+      - name: Every operator has a timetable for today
+        run: |
+          TODAY=$(TZ=Europe/Bratislava date +%Y%m%d)
+          bad=0
+          for f in out/*.zip; do node scripts/covers.js "$f" "$TODAY" || { echo "::error::$(basename "$f") has no timetable for $TODAY"; bad=1; }; done
+          exit $bad

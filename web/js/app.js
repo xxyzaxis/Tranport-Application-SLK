@@ -9,7 +9,7 @@ import { initSheet, setSnap, reapply } from './ui/sheet.js';
 import { startTracker } from './views/tracker.js';
 import { startClock, setServerTime } from './core/clock.js';
 import { inBrowser } from './core/api.js';
-import { pref, pruneHistory } from './core/prefs.js';
+import { pref, pruneHistory, renewPlanner } from './core/prefs.js';
 import { cfg, onRemote, preview } from './core/remote.js';
 import { ordered, tabOn } from './core/layout.js';
 import { startNotice } from './ui/notice.js';
@@ -46,8 +46,9 @@ const loaders = {
 
 let current = null;
 let currentTab = sessionStorage.getItem('sp.tab') || (pref('StartMode') === 'last' && localStorage.getItem('sp.lastTab')) || store.Get('settings').StartTab || 'city';
-let depth = 0;
-let reach = 0;
+// After a reload the screens opened before are still in the browser's history.
+let depth = history.state?.I ?? 0;
+let reach = depth;
 let mountId = 0;
 // How the next screen change animates: 'fwd' (opened something), 'back', 'tab', 'fade' or 'none'.
 let navDir = 'none';
@@ -164,7 +165,13 @@ export function back() {
 function parse() {
 	const raw = location.hash.replace(/^#/, '') || currentTab;
 	const [name, ...rest] = raw.split('/');
-	return { Name: loaders[name] && (name !== 'admin' || mayAdmin()) && (!HIDES[name] || cfg(HIDES[name])) ? name : 'city', Args: rest.map(decodeURIComponent) };
+	let args = null;
+	try {
+		args = rest.map(decodeURIComponent);
+	} catch {}
+	// A link that was cut off in the middle.
+	if (!args) return { Name: 'city', Args: [] };
+	return { Name: loaders[name] && (name !== 'admin' || mayAdmin()) && (!HIDES[name] || cfg(HIDES[name])) ? name : 'city', Args: args };
 }
 
 async function route() {
@@ -294,6 +301,7 @@ async function boot() {
 		});
 	}
 	pruneHistory();
+	renewPlanner();
 	// The first screen gets its own address, so the phone's back button returns to it.
 	if (location.hash.length < 2) history.replaceState({ I: 0 }, '', `#${currentTab}`);
 	const c = city() ?? catalog.Cities[0];
@@ -366,7 +374,7 @@ async function boot() {
 	startNotice();
 	if ('serviceWorker' in navigator && window.__TAURI_INTERNALS__) {
 		navigator.serviceWorker.getRegistrations().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
-		if ('caches' in window) caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {});
+		if ('caches' in window) caches.keys().then((keys) => keys.forEach((k) => k !== 'timetables' && caches.delete(k))).catch(() => {});
 	} else if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 		navigator.serviceWorker.register('/sw.js').catch(() => {});
 	}

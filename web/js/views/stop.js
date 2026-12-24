@@ -8,7 +8,7 @@ import { provider } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
 import { normalize } from '../core/text.js';
 import { hm, nowSec } from '../core/format.js';
-import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown, ticker, swallowClick } from '../ui/components.js';
+import { departureRow, skeleton, empty, iconButton, note, badge, since, modeIcons, lineColor, dropdown, ticker, swallowClick, partialNote } from '../ui/components.js';
 import { frame, movedSince, setStops, setVehicles, setLines, on, whenMap } from '../ui/map.js';
 import { planned, stationSides } from '../core/sides.js';
 import { favoriteDir, favoriteWhole, removeFavoriteStop, toggleFavoriteStop } from '../core/favorites.js';
@@ -465,7 +465,7 @@ export function mount(el, args, ctx) {
 			const at = middle(r.Stops);
 			whenMap().then(() => frame(at[0], at[1], r.Stops.map((x) => [x.Lat, x.Lon]), cfg('StopViewMin'), Math.max(cfg('StopViewMin'), cfg('StopViewMax'))));
 		}
-		patch(notes, offline ? note(t('OfflineTimetable')) : later ? note(t('LaterDepartures')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
+		patch(notes, partialNote(r), offline ? note(t('OfflineTimetable')) : later ? note(t('LaterDepartures')) : r.Errors.length && !r.Items.length ? note(t('Error')) : null);
 		draw();
 		if (!sides && !sidesAsked) {
 			sidesAsked = true;

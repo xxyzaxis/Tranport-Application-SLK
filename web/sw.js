@@ -1,4 +1,4 @@
-const SHELL = 'shell-v78';
+const SHELL = 'shell-v79';
 const API = 'api-v1';
 const shell = ['/', '/app.css', '/modern.css', '/voice.css', '/design.js', '/vendor/geist/geist.css', '/vendor/geist/latin.woff2', '/vendor/geist/latin-ext.woff2', '/manifest.webmanifest', '/icons/icon.svg?v=4', '/js/app.js', '/js/core/dom.js', '/js/core/design.js', '/js/core/i18n.js', '/js/core/store.js', '/js/core/api.js', '/js/core/live.js', '/js/core/location.js', '/js/core/format.js', '/js/core/catalog.js', '/js/core/text.js', '/js/ui/map.js', '/js/ui/sheet.js', '/js/ui/titlebar.js', '/js/ui/components.js', '/js/views/home.js', '/js/views/shared.js', '/js/views/tracker.js', '/js/views/notify.js', '/js/views/stop.js', '/js/views/timetable.js', '/js/views/update.js', '/js/core/version.js', '/js/core/clock.js', '/js/core/predict.js', '/js/core/remote.js', '/js/core/hub.js', '/js/core/notices.js', '/js/core/favorites.js', '/js/core/sides.js', '/js/core/ways.js', '/js/core/path.js', '/js/core/streets.js', '/js/core/stopspots.js', '/js/core/plans.js', '/js/core/feed.js', '/js/core/traffic.js', '/js/core/signs.js', '/js/core/iconset.js', '/js/core/abroad.js', '/admin/places.js', '/js/ui/planask.js', '/js/core/layout.js', '/js/ui/sorter.js', '/js/core/i18n-account.js', '/js/core/i18n-hub.js', '/js/ui/dialog.js', '/js/core/account.js', '/js/core/sync.js', '/js/core/merge.js', '/js/core/mirror.js', '/js/core/newcomer.js', '/js/core/i18n-sync.js', '/js/core/i18n-help.js', '/js/core/ask.js', '/js/core/say.js', '/js/core/names.js', '/js/core/i18n-voice.js', '/js/ui/voice.js', '/js/views/smart.js', '/js/views/syncopts.js', '/js/views/account.js', '/js/views/sync.js', '/js/ui/notice.js', '/js/core/arrival.js', '/js/core/prefs.js', '/js/core/i18n-settings.js', '/js/views/trip.js', '/js/views/trains.js', '/js/views/planner.js', '/js/views/lines.js', '/js/views/line.js', '/js/views/disruptions.js', '/js/views/settings.js', '/js/views/onboarding.js', '/js/views/debug.js', '/js/views/settings-items.js', '/js/core/haptic.js', '/js/core/motion.js', '/js/core/words.js', '/js/core/widgets.js', '/js/core/borders.js', '/js/core/find.js'];
 // Large, or missing when a server runs the engine: saved when they can be, and never stop the rest.
@@ -9,7 +9,7 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-	e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== API).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+	e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL && k !== API && k !== 'timetables').map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 async function trim() {
@@ -48,13 +48,21 @@ async function cacheFirst(req) {
 	return res;
 }
 
+// A connection that is there but does not answer: for a minute everything comes from the device.
+let stuck = 0;
+
 async function freshFirst(req) {
 	const c = await caches.open(SHELL);
+	if (Date.now() < stuck) {
+		const hit = await c.match(req, { ignoreSearch: true });
+		if (hit) return hit;
+	}
 	try {
 		const res = await fetch(req, { cache: 'no-cache', signal: AbortSignal.timeout(4000) });
 		if (res.ok) c.put(req, res.clone());
 		return res;
 	} catch (e) {
+		if (e?.name === 'TimeoutError') stuck = Date.now() + 60000;
 		const hit = await c.match(req, { ignoreSearch: true });
 		if (hit) return hit;
 		throw e;
@@ -71,7 +79,12 @@ self.addEventListener('fetch', (e) => {
 		return;
 	}
 	if (e.request.mode === 'navigate') {
-		e.respondWith(fetch(e.request).catch(() => caches.match('/')));
+		const quick = new Promise((ok) => setTimeout(ok, Date.now() < stuck ? 0 : 3000)).then(async () => {
+			const hit = await caches.match('/');
+			if (hit) stuck = Date.now() + 60000;
+			return hit ?? new Promise(() => {});
+		});
+		e.respondWith(Promise.race([fetch(e.request).catch(() => caches.match('/')), quick]));
 		return;
 	}
 	e.respondWith(url.pathname.startsWith('/vendor/') ? cacheFirst(e.request) : freshFirst(e.request));

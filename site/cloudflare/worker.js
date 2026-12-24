@@ -252,6 +252,10 @@ export class Hub {
 		return this.sql.exec('SELECT id, at, edited, email, body FROM marks ORDER BY edited DESC').toArray().map((r) => ({ ...JSON.parse(r.body), Id: r.id, At: r.at, Edited: r.edited, ...(withAuthor ? { By: r.email } : {}) }));
 	}
 
+	async tellLive() {
+		await this.env?.LIVE?.get(this.env.LIVE.idFromName('main'), { locationHint: 'eeur' }).fetch('https://live/marks').catch(() => {});
+	}
+
 	async changeMark({ Op, Id, Mark, By }) {
 		const now = Date.now();
 		if (Op === 'delete') {
@@ -267,7 +271,7 @@ export class Hub {
 			this.sql.exec('INSERT OR REPLACE INTO marks VALUES (?, ?, ?, ?, ?, ?, ?, ?)', old?.id ?? random(9), Mark.Kind, target, old?.at ?? now, now, By?.Uid ?? '', By?.Email ?? '', JSON.stringify(Mark));
 			this.note(old ? 'mark-edit' : 'mark', By, '', `${Mark.Kind} ${target || Mark.Title}`.slice(0, 80));
 		} else return Response.json({ Error: 'bad-body' }, { status: 400 });
-		await this.env?.LIVE?.get(this.env.LIVE.idFromName('main'), { locationHint: 'eeur' }).fetch('https://live/marks').catch(() => {});
+		await this.tellLive();
 		return Response.json({ List: this.marks(true) });
 	}
 
@@ -283,7 +287,11 @@ export class Hub {
 			const b = await req.json();
 			if (b.Op === 'delete') {
 				this.sql.exec('DELETE FROM icons WHERE id = ?', b.Id);
+				// Events go back to their road sign and the app to its own picture.
+				this.sql.exec("DELETE FROM marks WHERE kind = 'appicon' AND json_extract(body, '$.Icon') = ?", b.Id);
+				this.sql.exec("UPDATE marks SET body = json_set(body, '$.Icon', ''), edited = ? WHERE json_extract(body, '$.Icon') = ?", Date.now(), b.Id);
 				this.note('icon-delete', b.By, '', b.Id);
+				await this.tellLive();
 			} else {
 				if (this.sql.exec('SELECT COUNT(*) AS n FROM icons').one().n >= 100) return Response.json({ Error: 'full' }, { status: 409 });
 				const id = random(9);
@@ -301,7 +309,7 @@ export class Hub {
 		if (u.pathname === '/admins/forget') {
 			this.sql.exec('DELETE FROM admins WHERE uid = ?', u.searchParams.get('uid'));
 			this.sql.exec('DELETE FROM authors WHERE uid = ?', u.searchParams.get('uid'));
-			this.sql.exec("UPDATE notices SET uid = '', email = '' WHERE uid = ?", u.searchParams.get('uid'));
+			for (const table of ['notices', 'icons', 'marks']) this.sql.exec(`UPDATE ${table} SET uid = '', email = '' WHERE uid = ?`, u.searchParams.get('uid'));
 			this.sql.exec('DELETE FROM log WHERE uid = ? OR target = ?', u.searchParams.get('uid'), u.searchParams.get('uid'));
 			return new Response('ok');
 		}
@@ -468,11 +476,18 @@ async function admin(req, op, env) {
 		const out = await translate(env, b);
 		return secure(out, out.Error ? (out.Error === 'bad-body' ? 400 : 503) : 200);
 	}
+	// What the panel shows right after a change must not be the answer from before it.
+	const forgetTraffic = () => {
+		memory.delete(TRAFFIC);
+		return caches.default.delete(new Request(`https://cache.spoje${TRAFFIC}`)).catch(() => {});
+	};
 	if (op === 'icons') {
 		const By = me.Uid ? { Uid: me.Uid, Email: me.Email } : null;
 		if (b.Op === 'delete') {
 			if (typeof b.Id !== 'string' || !/^[a-f0-9]{18}$/.test(b.Id)) return secure({ Error: 'bad-body' }, 400);
-			return secure(await (await hub(env).fetch('https://hub/admin/icons', { method: 'PUT', body: JSON.stringify({ Op: 'delete', Id: b.Id, By }) })).json());
+			const r = await hub(env).fetch('https://hub/admin/icons', { method: 'PUT', body: JSON.stringify({ Op: 'delete', Id: b.Id, By }) });
+			await forgetTraffic();
+			return secure(await r.json());
 		}
 		let png = null;
 		try {
@@ -486,6 +501,7 @@ async function admin(req, op, env) {
 		const Mark = b.Op === 'save' ? cleanMark(b.Mark) : null;
 		if (!['save', 'delete'].includes(b.Op) || (b.Op === 'save' && !Mark) || (b.Op === 'delete' && (typeof b.Id !== 'string' || !b.Id)) || (b.Id !== undefined && typeof b.Id !== 'string')) return secure({ Error: 'bad-body' }, 400);
 		const r = await hub(env).fetch('https://hub/admin/marks', { method: 'PUT', body: JSON.stringify({ Op: b.Op, Id: b.Id, Mark, By: me.Uid ? { Uid: me.Uid, Email: me.Email } : null }) });
+		await forgetTraffic();
 		return secure(await r.json(), r.status);
 	}
 	if (op === 'notices') {
@@ -507,6 +523,8 @@ async function admin(req, op, env) {
 		if (!me.Key) return secure({ Error: 'key-only' }, 403);
 		const made = await stub.invite(email, 'sk');
 		const a = await stub.peek();
+		// An account somebody made with this address before its owner did.
+		if (made.Error === 'exists' && !a.Verified && !b.Sure) return secure({ Error: 'unverified', At: a.At }, 409);
 		await hub(env).fetch('https://hub/admins/grant', { method: 'PUT', body: JSON.stringify({ ...a, Role: 'owner' }) });
 		return secure({ Link: made.Link ?? '', Sent: !!made.Sent });
 	}

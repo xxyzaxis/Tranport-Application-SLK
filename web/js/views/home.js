@@ -70,8 +70,9 @@ export function mount(el, args, ctx) {
 			search.dispatchEvent(new Event('input'));
 			search.focus();
 		} }) }, icon('mic')) : null) : null;
-	const planOn = homeParts().some((x) => x.Id === 'plan' && x.On);
-	patch(el, header, planOn ? planBtn : null, searchBar, smart.el, results, body);
+	const [firstPart] = homeParts().filter((x) => x.On);
+	const planTop = firstPart?.Id === 'plan';
+	patch(el, header, planTop ? planBtn : null, searchBar, smart.el, results, body);
 
 	function showRecent() {
 		const recent = store.Get('recent').Places.filter((p) => !p.Category || p.Category === category).slice(0, 5);
@@ -102,7 +103,7 @@ export function mount(el, args, ctx) {
 	const parts = homeParts().filter((x) => x.On).map((x) => x.Id);
 	const shown = (id) => parts.includes(id);
 	const part = {
-		plan: myPlan,
+		plan: planTop ? myPlan : [planBtn, myPlan],
 		news: live.disruptions,
 		favorites: live.favs,
 		tickets: ticketButtons(usable(category)),
@@ -118,6 +119,7 @@ export function mount(el, args, ctx) {
 		smart.clear();
 		const q = value.trim();
 		if (q.length < 2) {
+			searchCtl?.abort();
 			patch(results);
 			body.classList.remove('hide');
 			if (!q && document.activeElement === search) showRecent();

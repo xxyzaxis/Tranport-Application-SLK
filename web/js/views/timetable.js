@@ -2,7 +2,7 @@ import { h, patch } from '../core/dom.js';
 import { t, locale } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
 import { nowSec, hourLabel } from '../core/format.js';
-import { badge, skeleton, empty, iconButton, note, staleNote } from '../ui/components.js';
+import { badge, skeleton, empty, iconButton, note, staleNote, partialNote } from '../ui/components.js';
 import { focus, setStops, whenMap } from '../ui/map.js';
 import { todayKey, directionLabel } from './stop.js';
 
@@ -20,7 +20,7 @@ function dayName(offset) {
 export function mount(el, args, ctx) {
 	const ids = (args[0] ?? '').split(',').filter(Boolean);
 	let lineFilter = args[1] ?? '';
-	let day = 0;
+	let day = Math.max(0, Math.min(6, Number(args[2]) || 0));
 	let only = '';
 	let data = null;
 	let ctl = null;
@@ -36,8 +36,12 @@ export function mount(el, args, ctx) {
 		patch(days, Array.from({ length: 7 }, (_, i) => h('button', { class: `chip ${i === day ? 'on' : ''}`, onclick: () => { day = i; drawDays(); load(); } }, dayName(i))));
 	}
 
+	// The chosen day and line stay in the address, so coming back from a trip shows them again.
+	const keep = () => history.replaceState(history.state, '', `#timetable/${encodeURIComponent(ids.join(','))}/${encodeURIComponent(lineFilter)}/${day}`);
+
 	function draw() {
 		if (!data) return;
+		if (location.hash.startsWith('#timetable/')) keep();
 		const all = data.Items;
 		const names = [...new Map(all.map((d) => [d.Line.Name, d.Line])).values()].sort((a, b) => String(a.Name).localeCompare(String(b.Name), undefined, { numeric: true }));
 		if (lineFilter && !names.some((l) => l.Name === lineFilter)) lineFilter = '';
@@ -51,7 +55,7 @@ export function mount(el, args, ctx) {
 			h('button', { class: `chip ${only ? '' : 'on'}`, onclick: () => { only = ''; draw(); } }, t('AllDirections')),
 			stopIds.map((id) => h('button', { class: `chip ${only === id ? 'on' : ''}`, onclick: () => { only = id; draw(); } }, directionLabel(byLine, id, id)))) : null);
 		const items = only ? byLine.filter((d) => d.Stop?.Id === only) : byLine;
-		if (!items.length) return patch(body, staleNote(data), empty(t('NoTimetable'), 'clock'));
+		if (!items.length) return patch(body, staleNote(data), partialNote(data), empty(t('NoTimetable'), 'clock'));
 		const now = nowSec();
 		const [nowHour] = parts(now);
 		const hours = new Map();
@@ -62,7 +66,7 @@ export function mount(el, args, ctx) {
 		}
 		const showBadge = !lineFilter && names.length > 1;
 		body.classList.toggle('tt12', hourLabel(13) !== '13');
-		patch(body, staleNote(data), moved ? note(t('NoServiceThatDay', { day: dayName(moved.From) }), t('ShowingDay', { day: dayName(day) }), 'warn') : null, [...hours.entries()].sort((a, b) => a[0] - b[0]).map(([hr, list]) => h('div', { class: `tt-hour ${day === 0 && hr === nowHour ? 'now' : ''}`.trim() },
+		patch(body, staleNote(data), partialNote(data), moved ? note(t('NoServiceThatDay', { day: dayName(moved.From) }), t('ShowingDay', { day: dayName(day) }), 'warn') : null, [...hours.entries()].sort((a, b) => a[0] - b[0]).map(([hr, list]) => h('div', { class: `tt-hour ${day === 0 && hr === nowHour ? 'now' : ''}`.trim() },
 			h('b', null, hourLabel(hr)),
 			h('div', { class: 'tt-mins' }, list.map(({ d, mm }) => h('button', { class: day === 0 && d.Time < now ? 'gone' : '', title: d.Headsign, onclick: () => ctx.go(`trip/${d.Provider}/${encodeURIComponent(d.Trip)}/${d.Seq}`) }, showBadge ? badge(d.Line) : null, h('span', null, mm)))),
 		)));

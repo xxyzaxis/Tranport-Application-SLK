@@ -20,6 +20,7 @@ export function cleanMark(m) {
 		const Points = (Array.isArray(m.Points) ? m.Points : []).slice(0, 20).map(point).filter(Boolean);
 		const Lines = (Array.isArray(m.Lines) ? m.Lines : []).slice(0, 10).map((l) => (Array.isArray(l) ? l.slice(0, 300).map(point).filter(Boolean) : [])).filter((l) => l.length > 1);
 		const out = { Kind: 'road', Sign: SIGNS.includes(m.Sign) ? m.Sign : 'warn', Title: text(m.Title, 160), Text: text(m.Text, 1200), Place: text(m.Place, 120), Delay: Number.isInteger(m.Delay) && m.Delay > 0 && m.Delay < 600 ? m.Delay : 0, From: time(m.From), To: time(m.To), Points, Lines, ...look(m) };
+		if (out.To && out.To <= Math.max(Date.now(), out.From)) return null;
 		return (Points.length || Lines.length) && out.Title ? out : null;
 	}
 	if (m.Kind === 'police') {

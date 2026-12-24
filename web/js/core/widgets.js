@@ -94,12 +94,19 @@ function entry(d, live, fav) {
 	};
 }
 
+// Without a connection the engine answers with errors and no departures. That is no reason to empty a widget.
+async function answer(path, opts) {
+	const r = await api(path, opts);
+	if (r.Errors?.length && !r.Items?.length) throw new Error('offline');
+	return r;
+}
+
 export async function stopItems(ids, { lines = [], only = '', head = '', max = 60, onlyFav = false } = {}) {
 	const params = (date) => ({ params: { stops: ids, date } });
 	const [dep, t0, t1] = await Promise.all([
-		api('/api/departures', { params: { stops: ids, limit: 80, mode: 'dep', window: 3 * 3600 } }).catch(() => null),
-		api('/api/timetable', params(dayKey(0))).catch(() => null),
-		api('/api/timetable', params(dayKey(1))).catch(() => null),
+		answer('/api/departures', { params: { stops: ids, limit: 80, mode: 'dep', window: 3 * 3600 } }).catch(() => null),
+		answer('/api/timetable', params(dayKey(0))).catch(() => null),
+		answer('/api/timetable', params(dayKey(1))).catch(() => null),
 	]);
 	// Without any answer the widget keeps what it has.
 	if (!dep && !t0 && !t1) throw new Error('offline');
@@ -130,7 +137,7 @@ export async function stopItems(ids, { lines = [], only = '', head = '', max = 6
 
 // The timetable of one later day for a stop, kept on the phone so a widget goes on without the app.
 async function dayItems(ids, date, { lines = [], only = '', head = '', onlyFav = false } = {}) {
-	const r = await api('/api/timetable', { params: { stops: ids, date } });
+	const r = await answer('/api/timetable', { params: { stops: ids, date } });
 	const fav = favorites();
 	const mark = pref('Dep.HighlightFav') && !onlyFav ? fav : null;
 	const dirs = ownDirs(r.Items ?? [], { only, head, onlyFav });
@@ -209,8 +216,9 @@ function journeyItems(list) {
 async function routeData(from, to) {
 	const providers = usableIds(null);
 	const base = nowSec();
-	const runs = await Promise.all([0, 3600, 7200, 10800].map((off) => api('/api/plan', { params: { from: from.Ids[0], to: to.Ids[0], time: off ? base + off : undefined, providers, limit: 6 } }).then((r) => r.Journeys ?? [], () => [])));
-	return { Title: `${from.Name} → ${to.Name}`, Sub: '', Route: 'planner', Items: journeyItems(runs.flat()).slice(0, 30) };
+	const runs = await Promise.all([0, 3600, 7200, 10800].map((off) => api('/api/plan', { params: { from: from.Ids[0], to: to.Ids[0], time: off ? base + off : undefined, providers, limit: 6 } }).then((r) => (r.Error === 'no-providers' ? null : r.Journeys ?? []), () => null)));
+	if (runs.every((r) => !r)) throw new Error('offline');
+	return { Title: `${from.Name} → ${to.Name}`, Sub: '', Route: 'planner', Items: journeyItems(runs.flatMap((r) => r ?? [])).slice(0, 30) };
 }
 
 let alertCache = { At: 0, Items: [] };
@@ -218,7 +226,7 @@ let alertCache = { At: 0, Items: [] };
 async function disruptions() {
 	if (nowSec() - alertCache.At < 120) return alertCache.Items;
 	const r = await api('/api/disruptions', { params: { providers: usableIds(null) } }).catch(() => null);
-	if (r) alertCache = { At: nowSec(), Items: r.Items ?? [] };
+	if (r && (r.Items?.length || !r.Errors?.length)) alertCache = { At: nowSec(), Items: r.Items ?? [] };
 	return alertCache.Items;
 }
 
@@ -288,6 +296,7 @@ async function build(w, force) {
 		const fav = store.Get('favorites');
 		const favLines = new Set((fav.Lines ?? []).map((l) => String(l.Name ?? '')));
 		const all = await disruptions();
+		if (!alertCache.At) throw new Error('offline');
 		const score = (a) => ((a.Lines ?? []).some((l) => favLines.has(String(l))) ? 0 : 2) + (a.Kind === 'alert' ? 0 : 1);
 		const texts = [...all].sort((a, b) => score(a) - score(b)).slice(0, 12).map((a) => ({ ...alertText(a), F: score(a) < 2 ? 1 : 0, R: `disruptions/city/${a.Provider}` }));
 		return { cfg, data: { ...base, Layout: 'text', Title: cfg.Title || t('W_alerts'), Sub: '', Route: 'disruptions', Texts: texts, Empty: t('NoDisruptions') } };
@@ -333,7 +342,7 @@ async function build(w, force) {
 async function timetableHours(stop, cfg, span = 2) {
 	const lines = cfg.Lines ?? [];
 	let answers = 0;
-	const days = await Promise.all(Array.from({ length: span }, (_, d) => d).map((d) => api('/api/timetable', { params: { stops: stop.Ids, date: dayKey(d) } }).then((r) => (answers++, r), () => null)));
+	const days = await Promise.all(Array.from({ length: span }, (_, d) => d).map((d) => answer('/api/timetable', { params: { stops: stop.Ids, date: dayKey(d) } }).then((r) => (answers++, r), () => null)));
 	if (!answers) throw new Error('offline');
 	const hourOf = (sec) => new Date(sec * 1000).toLocaleTimeString('en-GB', { timeZone: 'Europe/Bratislava', hour: '2-digit', minute: '2-digit', hour12: false }).split(':');
 	const order = new Map(Array.from({ length: span + 1 }, (_, d) => [dayKey(d), d]));

@@ -21,13 +21,30 @@ const feed = createFeed({
 	onRoads: (text) => self.postMessage({ roads: text }),
 });
 
+// The last timetable of every operator stays on the device, so the app also works without a connection.
+const KEPT = 'timetables';
+
+async function timetable(url, opts) {
+	const store = await self.caches?.open(KEPT).catch(() => null);
+	try {
+		const res = await realFetch(url, { ...opts, signal: AbortSignal.timeout?.(60000) });
+		if (res.ok && store) await store.put(url, res.clone()).catch(() => {});
+		if (res.status < 500) return res;
+		return (await store?.match(url)) ?? res;
+	} catch (e) {
+		const kept = await store?.match(url);
+		if (kept) return kept;
+		throw e;
+	}
+}
+
 self.fetch = async (input, opts) => {
 	const url = typeof input === 'string' ? input : input.url ?? String(input);
 	const live = url.startsWith(`${origin}/up/`);
 	const started = performance.now();
 	let pushed = false;
 	try {
-		const normal = () => realFetch(input, opts);
+		const normal = () => (/\.zip$/.test(url) ? timetable(url, opts) : realFetch(input, opts));
 		const res = live ? await feed(url.slice(origin.length), normal, () => pushed = true) : await normal();
 		if (debug) {
 			const size = Number(res.headers.get('content-length')) || null;

@@ -145,9 +145,13 @@ pub async fn update_web(on: Channel<Value>) -> Result<Value, String> {
 	let total = todo.len();
 	let _ = on.send(json!({ "Done": 0, "Total": total }));
 	for (i, (rel, hash)) in todo.iter().enumerate() {
-		let path = dir.join("files").join(rel);
-		let have = tokio::fs::read(&path).await.ok().filter(|b| &sha(b) == hash);
-		if have.is_none() && !embedded.get(rel).is_some_and(|b| &sha(b) == hash) {
+		// Everything is collected aside first: a download that breaks off must not touch the version in use.
+		let path = dir.join("stage").join(rel);
+		let mut have = false;
+		for p in [&path, &dir.join("files").join(rel)] {
+			have |= tokio::fs::read(p).await.is_ok_and(|b| &sha(&b) == hash);
+		}
+		if !have && !embedded.get(rel).is_some_and(|b| &sha(b) == hash) {
 			let res = client().get(format!("{}{rel}", site())).timeout(std::time::Duration::from_secs(120)).send().await.map_err(|e| e.to_string())?;
 			if !res.status().is_success() {
 				return Err(format!("{rel}: HTTP {}", res.status().as_u16()));
@@ -163,6 +167,18 @@ pub async fn update_web(on: Channel<Value>) -> Result<Value, String> {
 		}
 		let _ = on.send(json!({ "Done": i + 1, "Total": total }));
 	}
+	for (rel, hash) in &todo {
+		let from = dir.join("stage").join(rel);
+		if !tokio::fs::read(&from).await.is_ok_and(|b| &sha(&b) == hash) {
+			continue;
+		}
+		let to = dir.join("files").join(rel);
+		if let Some(parent) = to.parent() {
+			tokio::fs::create_dir_all(parent).await.map_err(|e| e.to_string())?;
+		}
+		tokio::fs::rename(&from, &to).await.map_err(|e| e.to_string())?;
+	}
+	let _ = tokio::fs::remove_dir_all(dir.join("stage")).await;
 	let files = assemble(&m, &dir, &embedded).ok_or("incomplete")?;
 	tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
 	tokio::fs::write(dir.join("manifest.json"), serde_json::to_vec(&m).unwrap()).await.map_err(|e| e.to_string())?;

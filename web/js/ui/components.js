@@ -3,7 +3,7 @@ import { leave } from './dialog.js';
 import { h, icon, patch, motionOk } from '../core/dom.js';
 import { modern, THEMES } from '../core/design.js';
 import { t, locale } from '../core/i18n.js';
-import { hm, until, delayText, dist, dayLabel, nowSec, ago } from '../core/format.js';
+import { hm, until, delayText, dist, dayLabel, nowSec, ago, dateLabel } from '../core/format.js';
 import { getCatalog } from '../core/catalog.js';
 import { colorOfLine } from './map.js';
 import { resolve, goneAt } from '../core/arrival.js';
@@ -327,6 +327,16 @@ export function skeleton(n = 4) {
 
 export function empty(text, ic = null) {
 	return h('div', { class: 'empty' }, ic ? icon(ic, 'l') : null, h('span', null, text));
+}
+
+// Says which operators' timetables have holes, wherever departures or trips of theirs are shown.
+export function partialNote(data) {
+	const short = (id) => (getCatalog()?.Providers ?? []).find((p) => p.Id === id)?.Short ?? id;
+	const names = (data?.Incomplete ?? []).map(short);
+	return [
+		...(data?.NotYet ?? []).map((x) => note(`${short(x.Id)}: ${t('TimetableStarts', { date: dateLabel(x.From) })}`, null, 'warn')),
+		names.length ? note(t('PL_Partial', { name: names.join(', ') }), null, 'warn') : null,
+	];
 }
 
 export function staleNote(data) {

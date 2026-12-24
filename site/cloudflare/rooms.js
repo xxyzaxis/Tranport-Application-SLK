@@ -127,6 +127,8 @@ export class Room {
 				await this.env.SYNC.delete(code);
 				await this.store.setAlarm(Date.now() + 2 * DAY);
 				spread(this.state.getWebSockets(), { T: 'newer' });
+				// Whoever uses the code after it was made again is somebody else.
+				for (const ws of this.state.getWebSockets()) ws.close(4001, 'deleted');
 			}
 			return json({ Ok: true });
 		}

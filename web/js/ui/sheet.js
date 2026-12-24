@@ -152,8 +152,9 @@ export function initSheet() {
 		const order = ['full', 'list', 'half', 'peek'];
 		let target = order.reduce((a, b) => (Math.abs(hs[a] - y) < Math.abs(hs[b] - y) ? a : b));
 		if (Math.abs(v) > .5) {
-			const i = order.indexOf(snap);
-			target = order[Math.max(0, Math.min(3, i + (v > 0 ? 1 : -1)))];
+			// A flick goes at least one step on, and never back from where the finger already is.
+			const i = order.indexOf(snap), k = order.indexOf(target), step = v > 0 ? 1 : -1;
+			target = order[Math.max(0, Math.min(3, step > 0 ? Math.max(i + 1, k) : Math.min(i - 1, k)))];
 		}
 		setSnap(target);
 	};

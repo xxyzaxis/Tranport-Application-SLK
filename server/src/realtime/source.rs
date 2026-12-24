@@ -13,6 +13,7 @@ struct State {
 	fetched_at: u64,
 	last_demand: u64,
 	last_error: Option<String>,
+	failed_at: u64,
 }
 
 pub struct RealtimeSource {
@@ -67,9 +68,18 @@ impl RealtimeSource {
 			}
 			return data;
 		}
-		let out = match crate::rt::timeout(std::time::Duration::from_secs(8), self.refresh()).await {
-			Some(r) => r.or(data),
-			None => data,
+		// A source that just failed is not waited for again: a plan asks several times, and the timetable is there.
+		let quiet = now_ms().saturating_sub(self.state.lock().unwrap().failed_at) < 20_000;
+		let out = if quiet {
+			data
+		} else {
+			match crate::rt::timeout(std::time::Duration::from_secs(6), self.refresh()).await {
+				Some(r) => r.or(data),
+				None => {
+					self.state.lock().unwrap().failed_at = now_ms();
+					data
+				}
+			}
 		};
 		out.filter(|_| now_ms().saturating_sub(self.fetched_at()) <= self.max_age_ms())
 	}
@@ -80,6 +90,7 @@ impl RealtimeSource {
 		if s.data.as_ref().map(|d| d.timestamp <= feed.timestamp).unwrap_or(true) {
 			s.data = Some(Arc::new(feed));
 			s.fetched_at = now_ms().max(s.fetched_at + 1);
+			s.failed_at = 0;
 			s.last_error = None;
 		}
 		now_ms().saturating_sub(s.last_demand) < 45_000
@@ -164,9 +175,13 @@ impl RealtimeSource {
 				}
 				s.data = Some(Arc::new(feed));
 				s.fetched_at = now_ms();
+				s.failed_at = 0;
 				s.last_error = None;
 			}
-			Err(e) => s.last_error = Some(e),
+			Err(e) => {
+				s.failed_at = now_ms();
+				s.last_error = Some(e);
+			}
 		}
 		s.data.clone()
 	}

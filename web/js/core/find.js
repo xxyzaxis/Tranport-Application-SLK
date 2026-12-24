@@ -22,10 +22,12 @@ export async function findPlaces(q, { signal, providers, pos = null, center = fa
 	const names = landmark(q, own ?? '') ?? [];
 	const [plain, ...marks] = await Promise.all([ask(said === fold(q) ? q : said), ...names.map((n) => ask(n))]);
 	const out = new Map();
+	const exact = plain.Places.filter((p) => fold(p.Name) === fold(q).trim());
 	const add = (list) => list.forEach((p) => out.has(p.Stops.join()) || out.set(p.Stops.join(), p));
 	const found = marks.flatMap((r, i) => r.Places.filter((p) => (names[i] === own ? p.Modes?.includes('train') && p.Name === own : fits(names[i], p.Name) >= SURE) && far(p, at) < (names.includes('Letisko') ? 16 : 7)).sort((a, b) => far(a, at) - far(b, at)).slice(0, 2));
 	// The one in this town, not the one in the next village.
 	const here = found.filter((p) => far(p, at) < 4);
+	add(exact);
 	add((here.length ? here : found).sort((a, b) => (b.Name === own) - (a.Name === own)));
 	if (center && !out.size && names.includes('Centrum') && town) add([{ Name: `${own}, centrum`, Stops: [`${town.Lat},${town.Lon}`], Lat: town.Lat, Lon: town.Lon }]);
 	// The airport people fly from, also when they ask for it in another town.

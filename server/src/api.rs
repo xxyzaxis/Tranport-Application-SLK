@@ -196,6 +196,14 @@ async fn departures_for(registry: &Registry, stop_ids: &[String], from: i64, lim
 	Ok(out)
 }
 
+fn partial(providers: &[Arc<Provider>]) -> Vec<&str> {
+	providers.iter().filter(|p| p.incomplete()).map(|p| p.id()).collect()
+}
+
+fn not_yet(providers: &[Arc<Provider>]) -> Vec<Value> {
+	providers.iter().filter_map(|p| p.starts().map(|d| json!({ "Id": p.id(), "From": d }))).collect()
+}
+
 fn health() -> Result<Reply, ApiError> {
 	reply(&json!({ "Ok": true, "Time": now() }))
 }
@@ -266,6 +274,10 @@ async fn search(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	// The name of a town means its stations first, not the closest stop that happens to start with it.
 	let rank = |p: &Place| {
 		let Some(rest) = p.key.strip_prefix(nq.as_str()) else { return 4 };
+		// "ko" is the start of many names, not the name of a town.
+		if rest.starts_with(|c: char| c.is_alphanumeric()) {
+			return 3;
+		}
 		let has = |list: &[&str]| rest.split(|c: char| !c.is_alphanumeric()).any(|w| list.contains(&w));
 		if rest.is_empty() {
 			0
@@ -307,7 +319,7 @@ async fn stops_box(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	}
 	let providers = reg.select(&ids(q, "providers"), category(q));
 	let children = q.get("children").map(|v| v == "1").unwrap_or(false);
-	let (stops, _) = settle(&providers, |p| async move { p.in_box(south, west, north, east, 500, children).await }).await;
+	let (stops, errors) = settle(&providers, |p| async move { p.in_box(south, west, north, east, 500, children).await }).await;
 	let list: Vec<Value> = stops.into_iter().map(|x| {
 		let mut v = json!({ "Id": x.id, "Name": x.name, "Lat": x.lat, "Lon": x.lon, "Modes": x.modes });
 		if let Some(h) = x.heading {
@@ -315,7 +327,8 @@ async fn stops_box(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 		}
 		v
 	}).collect();
-	cached(&json!({ "Stops": list }), "public, max-age=600")
+	let out = json!({ "Stops": list, "Errors": errors });
+	if errors.is_empty() { cached(&out, "public, max-age=600") } else { reply(&out) }
 }
 
 async fn major(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
@@ -343,7 +356,7 @@ async fn departures(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let window = num(q, "window").map(|v| v as i64).filter(|v| *v > 0).unwrap_or(4 * 3600).min(24 * 3600);
 	let arrivals = q.get("mode").map(|m| m == "arr").unwrap_or(false);
 	let r = departures_for(reg, &stops, from, limit, window, arrivals).await?;
-	reply(&json!({ "Items": r.items, "Stops": r.stops, "Realtime": r.realtime, "Errors": r.errors, "Time": now(), "Refresh": refresh_hint(&r.providers, false) }))
+	reply(&json!({ "Items": r.items, "Stops": r.stops, "Realtime": r.realtime, "Errors": r.errors, "Incomplete": partial(&r.providers), "NotYet": not_yet(&r.providers), "Time": now(), "Refresh": refresh_hint(&r.providers, false) }))
 }
 
 async fn timetable(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
@@ -358,7 +371,7 @@ async fn timetable(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let end = service_day_start(add_days(date, 1), DEFAULT_TZ);
 	let r = departures_for(reg, &stops, start, 3000, end - start, false).await?;
 	let items: Vec<Value> = r.items.iter().filter(|d| d.scheduled >= start && d.scheduled < end).map(|d| json!({ "Time": d.scheduled, "Line": d.line, "Headsign": d.headsign, "Number": d.number, "Provider": d.provider, "Trip": d.trip, "Seq": d.seq, "Stop": d.stop, "Start": d.start, "Risk": d.risk })).collect();
-	reply(&json!({ "Date": date, "Items": items, "Stops": r.stops, "Errors": r.errors, "Time": now() }))
+	reply(&json!({ "Date": date, "Items": items, "Stops": r.stops, "Errors": r.errors, "Incomplete": partial(&r.providers), "NotYet": not_yet(&r.providers), "Time": now() }))
 }
 
 async fn trip(reg: &Registry, provider: &str, r: &str, q: &Query) -> Result<Reply, ApiError> {

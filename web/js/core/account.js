@@ -61,7 +61,9 @@ async function call(op, body = {}, auth = true) {
 	throw new AccountError(out.Error ?? 'other');
 }
 
-async function enter(r) {
+// show: a new recovery code has to be seen before syncing starts, because that may reload the page.
+async function enter(r, show = null) {
+	if (r.Recovery && show) await show(r.Recovery);
 	await adopt({ Token: r.Token, Email: r.Email });
 	await refresh().catch(() => {});
 	return r;
@@ -78,12 +80,12 @@ export async function signIn(email, password, code = '') {
 	return enter(await call('login', { Email: normEmail(email), Pass: await derive(email, password), Code: code, Device: deviceName() }, false));
 }
 
-export async function resetWithCode(email, recovery, password) {
-	return enter(await call('reset', { Email: normEmail(email), Recovery: recovery, Pass: await derive(email, password), Device: deviceName() }, false));
+export async function resetWithCode(email, recovery, password, show) {
+	return enter(await call('reset', { Email: normEmail(email), Recovery: recovery, Pass: await derive(email, password), Device: deviceName() }, false), show);
 }
 
-export async function resetWithLink(ticket, email, password, code = '') {
-	return enter(await call('reset', { Ticket: ticket, Pass: await derive(email, password), Code: code, Device: deviceName() }, false));
+export async function resetWithLink(ticket, email, password, code = '', show = null) {
+	return enter(await call('reset', { Ticket: ticket, Pass: await derive(email, password), Code: code, Device: deviceName() }, false), show);
 }
 
 export const pairNew = () => call('pair-new');

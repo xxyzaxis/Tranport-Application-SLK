@@ -5,7 +5,7 @@ import { api } from '../core/api.js';
 import { store } from '../core/store.js';
 import { LiveTask } from '../core/live.js';
 import { hm, nowSec, delayText, ago, dayLabel, until } from '../core/format.js';
-import { badge, skeleton, empty, iconButton, note, since, tip, lineTip } from '../ui/components.js';
+import { badge, skeleton, empty, iconButton, note, since, tip, lineTip , topBar } from '../ui/components.js';
 import { setRoute, setSelected, fit, focus, on, whenMap, vehicleColor, setFollow } from '../ui/map.js';
 import { pref } from '../core/prefs.js';
 import { addWatch, removeWatch, findWatch } from './notify.js';
@@ -258,7 +258,10 @@ export function mount(el, args, ctx) {
 			data = await api(`/api/trips/${encodeURIComponent(prov)}/${encodeURIComponent(ref)}`, { signal });
 		} catch (e) {
 			if (e.name === 'AbortError') throw e;
-			if (!data) patch(body, note(t('Error')));
+			if (!data) {
+				patch(head, topBar({ title: t('Connections'), back: ctx.back }));
+				patch(body, note(t('Error')));
+			}
 			throw e;
 		}
 		render();

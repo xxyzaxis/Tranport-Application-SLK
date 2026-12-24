@@ -15,7 +15,7 @@ import { statusNotes } from './home.js';
 import { currentPlan, dropPlan, newPlan, pickTrip, rivals } from '../core/plans.js';
 import { lastPosition, requestPosition } from '../core/location.js';
 import { hm, duration, dist, nowSec, delayText, walkMin, dayLabel } from '../core/format.js';
-import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor, countdownEl } from '../ui/components.js';
+import { badge, section, skeleton, empty, topBar, iconButton, note, dropdown, lineColor, countdownEl, partialNote } from '../ui/components.js';
 import { resolve } from '../core/arrival.js';
 import { pref, setPref, keepHistory } from '../core/prefs.js';
 import { setTrafficFocus, setRoute, setVehicles, fit, whenMap, on, popup, closePopup, setPin, setCursor } from '../ui/map.js';
@@ -51,15 +51,42 @@ function placeLabel(p) {
 }
 
 function sameJourney(a, b) {
-	return a && b && a.From.Spec === b.From.Spec && a.To.Spec === b.To.Spec;
+	const same = (x, y) => x.Spec === y.Spec || (isHere(x) && isHere(y));
+	return a && b && same(a.From, b.From) && same(a.To, b.To);
 }
 
 const WAY_ICON = { city: 'bus', rail: 'train', regional: 'coach' };
 
+// Times are those of Slovakia, whatever the phone is set to.
+const WALL = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Bratislava', hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
+function wall(sec) {
+	const x = Object.fromEntries(WALL.formatToParts(new Date(sec * 1000)).map((p) => [p.type, Number(p.value)]));
+	return { Day: Date.UTC(x.year, x.month - 1, x.day) / 86400000, Min: x.hour * 60 + x.minute };
+}
+
+function atWall(day, min) {
+	const want = day * 86400 + min * 60;
+	let sec = want;
+	for (let i = 0; i < 2; i++) {
+		const got = wall(sec);
+		sec += want - (got.Day * 86400 + got.Min * 60);
+	}
+	return sec;
+}
+
+const isHere = (p) => !!p && (p.Current || p.Label === t('CurrentLocation'));
+
+// "My location" means where the person is now, not where they were when it was picked or saved.
+async function whereNow(p) {
+	const last = lastPosition();
+	const pos = last && Date.now() - last.At < 60000 ? last : await requestPosition({ timeout: 5000 }).catch(() => last);
+	return pos ? { ...p, Current: true, Spec: `${pos.Lat.toFixed(5)},${pos.Lon.toFixed(5)}`, Lat: pos.Lat, Lon: pos.Lon } : p;
+}
+
 function defaultPlaces() {
 	if (state.From || state.To) return;
 	const pos = pref('Planner.From') === 'location' ? lastPosition() : null;
-	if (pos) state.From = { Label: t('CurrentLocation'), Spec: `${pos.Lat.toFixed(5)},${pos.Lon.toFixed(5)}`, Lat: pos.Lat, Lon: pos.Lon, Icon: 'locate' };
+	if (pos) state.From = { Label: t('CurrentLocation'), Spec: `${pos.Lat.toFixed(5)},${pos.Lon.toFixed(5)}`, Lat: pos.Lat, Lon: pos.Lon, Icon: 'locate', Current: true };
 	const to = pref('Planner.To');
 	const fav = to ? store.Get('favorites').Stops.find((f) => f.Ids.join(',') === to) : null;
 	if (fav) state.To = { Label: fav.Name, Spec: fav.Ids[0], Lat: fav.Lat, Lon: fav.Lon };
@@ -101,6 +128,8 @@ async function stopsOnFoot(p, providers, max) {
 	if (!here) return '';
 	const la = max / 110540, lo = max / (111320 * Math.cos(here[0] * Math.PI / 180));
 	const r = await api('/api/stops/box', { ttl: 600000, params: { bbox: [here[0] - la, here[1] - lo, here[0] + la, here[1] + lo].map((x) => x.toFixed(4)), providers, children: 1 } }).catch(() => null);
+	// No timetable could be read. That is not the same as no stop around here.
+	if (r?.Errors?.length && !r.Stops.length) throw new Error('offline');
 	const list = (r?.Stops ?? []).map((s) => ({ s, D: Math.hypot((s.Lat - here[0]) / la, (s.Lon - here[1]) / lo) })).filter((x) => x.D <= 1).sort((a, b) => a.D - b.D).slice(0, 400).map((x) => x.s);
 	if (!r) return '';
 	await learnPlaces(list);
@@ -146,8 +175,11 @@ async function onStreets(j, from, to) {
 
 // The trip most people would take: early there, little walking, few changes. A minute on foot counts as
 // two, a change as five more minutes, a tight change as four more, one that will likely fail or a canceled ride as a lot.
+// Seconds of standing around at changes.
+const waiting = (j) => j.Duration - j.Legs.reduce((n, l) => n + (l.Kind === 'walk' ? l.Duration ?? 0 : l.End - l.Start), 0);
+
 function best(list) {
-	const cost = (j) => j.Arrival + j.Duration * .2 + onFoot(j.Walk ?? 0) + 2 * onFoot(Math.max(0, (j.Walk ?? 0) - 400)) + j.Transfers * 300 + ((j.Spare ?? 120) < 45 ? 900 : j.TransferAtRisk ? 240 : 0) + (j.Cancelled ? 86400 : 0);
+	const cost = (j) => j.Arrival + j.Duration * .2 + onFoot(j.Walk ?? 0) + 2 * onFoot(Math.max(0, (j.Walk ?? 0) - 400)) + j.Transfers * 300 + ((j.Spare ?? 120) < 45 ? 900 : j.TransferAtRisk ? 240 : 0) + (j.Cancelled ? 86400 : 0) + Math.max(0, waiting(j) - 2700);
 	return list.reduce((a, b) => (a && cost(a) <= cost(b) ? a : b), null);
 }
 
@@ -187,14 +219,13 @@ export function mount(el, args, ctx) {
 	const toIn = h('input', { placeholder: t('To'), 'aria-label': t('To'), autocomplete: 'off', value: placeLabel(state.To) });
 	const sug = h('ul', { class: 'sug' });
 	const pad = (n) => String(n).padStart(2, '0');
-	const base = new Date((state.Time ?? nowSec()) * 1000);
-	const today0 = new Date(nowSec() * 1000);
-	today0.setHours(0, 0, 0, 0);
-	let dayOffset = Math.max(0, Math.min(6, Math.round((new Date(base).setHours(0, 0, 0, 0) - today0.getTime()) / 86400000)));
-	let hhmm = `${pad(base.getHours())}:${pad(Math.floor(base.getMinutes() / 10) * 10)}`;
+	const base = wall(state.Time ?? nowSec());
+	const today = wall(nowSec()).Day;
+	let dayOffset = Math.max(0, Math.min(6, base.Day - today));
+	let hhmm = `${pad(Math.floor(base.Min / 60))}:${pad(Math.floor(base.Min % 60 / 10) * 10)}`;
 	const dayOptions = Array.from({ length: 7 }, (_, i) => {
-		const d = new Date(today0.getTime() + i * 86400000);
-		return [String(i), i === 0 ? t('Today') : i === 1 ? t('Tomorrow') : d.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'numeric' })];
+		const d = new Date((today + i) * 86400000);
+		return [String(i), i === 0 ? t('Today') : i === 1 ? t('Tomorrow') : d.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'numeric', timeZone: 'UTC' })];
 	});
 	const timeOptions = Array.from({ length: 144 }, (_, i) => {
 		const v = `${pad(Math.floor(i / 6))}:${pad((i % 6) * 10)}`;
@@ -202,9 +233,14 @@ export function mount(el, args, ctx) {
 	});
 	const apply = () => {
 		const [hh, mm] = hhmm.split(':').map(Number);
-		const d = new Date(today0.getTime() + dayOffset * 86400000);
-		d.setHours(hh, mm, 0, 0);
-		state.Time = Math.floor(d.getTime() / 1000);
+		state.Time = atWall(today + dayOffset, hh * 60 + mm);
+		// An hour that is over means the next day: at midnight nobody plans for the morning that was.
+		if (state.Time < nowSec() - 1800) {
+			state.Time = atWall(wall(nowSec()).Day, hh * 60 + mm);
+			if (state.Time < nowSec() - 1800) state.Time = atWall(wall(nowSec()).Day + 1, hh * 60 + mm);
+			Object.assign(state, { Result: null, Own: true });
+			return ctx.Refresh();
+		}
 		nowChip.classList.remove('on');
 		run();
 	};
@@ -246,7 +282,7 @@ export function mount(el, args, ctx) {
 	const sign = (to) => (modern ? h('span', { class: `sym ${to ? 'to' : ''}`.trim() }, icon(to ? 'flag' : 'pin')) : h('span', { class: `mk ${to ? 'to' : ''}`.trim() }));
 	const box = h('div', { class: 'pl' }, sign(false), fromIn, swap, h('span', { class: 'dv' }), sign(true), toIn);
 	const results = h('div', { class: 'multi plres' });
-	const say = voiceSupported() ? iconButton('mic', t('PL_Say'), () => openVoice({ onRoute: (r) => openTrip(r, () => ctx.Refresh()), onText: (text) => {
+	const say = voiceSupported() ? iconButton('mic', t('PL_Say'), () => openVoice({ onRoute: (r) => openTrip(r, () => ctx.setSnap?.('list')), onText: (text) => {
 		fold(false);
 		const input = state.From ? toIn : fromIn;
 		input.focus();
@@ -288,7 +324,7 @@ export function mount(el, args, ctx) {
 	patch(el, topBar({ title: t('Planner'), actions: [say, clear] }), sum, twoBar, box, h('div', { class: 'pltime', style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), h('div', { class: 'plways' }, wayDd ? h('span', { class: 'lab' }, t('WaysTitle')) : null, wayDd, directChip), sug, done, results);
 
 	// Suggestions while typing and the search for trips each have their own way to be stopped.
-	let active = null, ctl = null, typed = null, picked = 0, timer = 0, pickMode = null;
+	let active = null, ctl = null, typed = null, picked = 0, entered = false, timer = 0, pickMode = null;
 
 	function options(q) {
 		const out = [];
@@ -322,7 +358,11 @@ export function mount(el, args, ctx) {
 
 	function setPlace(key, place, fromMap = false) {
 		stopTyping();
-		state[key] = { Label: place.Label, Spec: place.Spec, Lat: place.Lat, Lon: place.Lon };
+		if (pickMode) {
+			pickMode = null;
+			setCursor('');
+		}
+		state[key] = { Label: place.Label, Spec: place.Spec, Lat: place.Lat, Lon: place.Lon, ...(place.Current ? { Current: true } : {}) };
 		(key === 'From' ? fromIn : toIn).value = place.Label;
 		patch(sug);
 		results.classList.remove('hide');
@@ -371,8 +411,8 @@ export function mount(el, args, ctx) {
 		}
 		if (o.Current) {
 			try {
-				const p = lastPosition() ?? await requestPosition();
-				place = { Label: t('CurrentLocation'), Spec: `${p.Lat.toFixed(5)},${p.Lon.toFixed(5)}`, Lat: p.Lat, Lon: p.Lon };
+				if (!lastPosition()) await requestPosition();
+				place = await whereNow({ Label: t('CurrentLocation') });
 			} catch {
 				toast(t('LocationDenied'));
 				return;
@@ -392,7 +432,10 @@ export function mount(el, args, ctx) {
 		input.addEventListener('keydown', (e) => {
 			if (e.key !== 'Enter') return;
 			e.preventDefault();
-			(sug.querySelector('.row:not([data-pick])') ?? sug.querySelector('.row'))?.click();
+			const row = sug.querySelector('.row:not([data-pick])') ?? sug.querySelector('.row');
+			// The list is still that of an older text or on its way: the first of the new one is taken.
+			if (row && !sug.dataset.wait) row.click();
+			else entered = true;
 		});
 		input.addEventListener('blur', () => setTimeout(() => {
 			if (document.activeElement !== fromIn && document.activeElement !== toIn) {
@@ -404,7 +447,13 @@ export function mount(el, args, ctx) {
 		input.addEventListener('input', () => {
 			clearTimeout(timer);
 			const q = input.value.trim();
+			entered = false;
+			delete sug.dataset.wait;
+			typed?.abort();
 			if (q.length < 2) return showSug(options(''));
+			sug.dataset.wait = '1';
+			patch(sug, h('li', null, skeleton(3)));
+			results.classList.add('hide');
 			timer = setTimeout(async () => {
 				typed?.abort();
 				typed = new AbortController();
@@ -413,6 +462,7 @@ export function mount(el, args, ctx) {
 				try {
 					const r = await findPlaces(q, { signal, providers: [...new Set([...providers, ...allWays()])], pos, center: true });
 					if (signal.aborted) return;
+					delete sug.dataset.wait;
 					showSug(r.Places.slice(0, 8).map((p) => {
 						const land = countryOf(p.Lon, p.Lat);
 						const lines = p.Modes?.[0] === 'train' ? t('Rail') : p.Lines?.slice(0, 6).map((l) => l.Name).join(' · ');
@@ -420,8 +470,14 @@ export function mount(el, args, ctx) {
 					}));
 					const lost = cityWithoutBuses(city());
 					if (!r.Places.length || r.NotHere) sug.prepend(h('li', null, note(t(r.Places.length ? 'PL_NotHere' : 'NoResults', { city: city()?.Name ?? '' }), lost ? t('PL_NoCity', { city: lost.Name }) : null, 'warn')), h('li', null, h('button', { class: 'row', type: 'button', 'data-pick': '', onmousedown: (e) => e.preventDefault(), onclick: () => choose({ Pick: true }) }, icon('map'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('PickOnMap'))))));
+					if (entered) {
+						entered = false;
+						sug.querySelector('.row:not([data-pick])')?.click();
+					}
 				} catch (e) {
-					if (!isAbort(e)) showSug([]);
+					if (isAbort(e) || signal.aborted) return;
+					delete sug.dataset.wait;
+					patch(sug, h('li', null, note(t(navigator.onLine ? 'Error' : 'Offline'), null, 'warn')), h('li', null, h('button', { class: 'btn w', type: 'button', onmousedown: (e2) => e2.preventDefault(), onclick: () => input.dispatchEvent(new Event('input')) }, icon('sync'), t('Retry'))));
 				}
 			}, 200);
 		});
@@ -593,6 +649,8 @@ export function mount(el, args, ctx) {
 			...statusNotes(providers.map((id) => provider(id)).filter(Boolean)),
 			r.Missing?.length ? note(t('PS_Missing', { name: r.Missing.map((id) => provider(id)?.Short ?? id).join(', ') }), null, 'warn') : null,
 			r.Wider ? note(t('PS_Wider')) : null,
+			partialNote({ NotYet: r.NotYet }),
+			r.Journeys.length ? null : partialNote({ Incomplete: r.Incomplete }),
 			silent ? note(t('PL_NoCity', { city: silent.Name }), null, 'warn') : null,
 			r.Added ? note(t('PS_Added', { name: r.Added.map((id) => provider(id)?.Short ?? id).join(', ') || t('Way_all') }), null, 'warn') : null,
 			!silent && r.Journeys.length && soonest - (state.Time ?? nowSec()) > 5400 ? note(t('PL_First', { when: `${lang() === 'de' ? dayLabel(soonest) : dayLabel(soonest).toLowerCase()} ${hm(soonest)}`.trim() }), null, 'warn') : null,
@@ -603,6 +661,7 @@ export function mount(el, args, ctx) {
 		// A long way on foot is not the first thing to offer.
 		const walkRow = (most) => (walkAll && (r.WalkOnly.Distance <= 1500) === (most === 1500) ? walkAll : null);
 		if (r.Error === 'failed') return patch(results, empty(t('Error'), 'alert'), h('button', { class: 'btn w', type: 'button', onclick: () => run() }, icon('sync'), t('PS_Retry')));
+		if (r.Near && r.WalkOnly) return patch(results, h('div', { class: 'row' }, icon('walk'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${t('Walk')} ${dist(r.WalkOnly.Distance)}`)), h('span', { class: 'tm' }, `${Math.max(1, Math.round(r.WalkOnly.Duration / 60))} ${t('Min')}`)));
 		if (!r.Journeys.length && r.Far) return patch(results, notes, empty(t('PS_NoStops', { name: r.Far }), 'pin'), r.WalkOnly ? note(`${t('Walk')} ${dist(r.WalkOnly.Distance)}`, `${Math.max(1, Math.round(r.WalkOnly.Duration / 60))} ${t('Min')}`) : null, stranded);
 		if (!r.Journeys.length) return patch(results, notes, pref('Planner.Direct') ? [empty(t('NoDirect')), h('button', { class: 'btn w', type: 'button', onclick: () => direct(false) }, icon('transfer'), t('WithChange'))] : empty(t('NoJourneys')), r.WalkOnly ? note(`${t('Walk')} ${dist(r.WalkOnly.Distance)}`, `${Math.max(1, Math.round(r.WalkOnly.Duration / 60))} ${t('Min')}`) : null, stranded);
 		patch(results, notes, stranded,
@@ -641,6 +700,7 @@ export function mount(el, args, ctx) {
 			walkRow(Infinity),
 			h('button', { class: 'btn alt w pllater', type: 'button', onclick: (e) => later(e.currentTarget) }, icon('clock'), t('PL_Later')),
 			r.Guess ? note(t('PS_Guess'), null, 'warn') : null,
+			partialNote({ Incomplete: r.Incomplete }),
 		);
 	}
 
@@ -712,6 +772,7 @@ export function mount(el, args, ctx) {
 		fromIn.value = placeLabel(state.From);
 		toIn.value = placeLabel(state.To);
 		nowChip.classList.toggle('on', !state.Time);
+		if (state.From && state.To) fold(true);
 		drawPins();
 		run(!state.Own);
 		state.Own = false;
@@ -729,14 +790,14 @@ export function mount(el, args, ctx) {
 	async function find(signal, reach, start = state.Time ?? nowSec(), ways = state.Result?.Ways ?? usedWays(), free = false) {
 		const { From, To } = state;
 		const soon = start;
-		const [fromWalk, toWalk] = await within(5000, Promise.all([stopsOnFoot(From, ways, reach), stopsOnFoot(To, ways, reach)]), ['', '']);
+		const [fromWalk, toWalk] = await within(left(), Promise.all([stopsOnFoot(From, ways, reach), stopsOnFoot(To, ways, reach)]), ['', '']);
 		signal.throwIfAborted();
 		const changes = new Map();
 		let r = null, trips = [];
 		for (let turn = 0; turn < 5; turn++) {
 			const changeWalk = [...changes].slice(-60).map(([k, m]) => `${k}~${m}`).join(',');
 			r = await api('/api/plan', { signal, params: { from: From.Spec, to: To.Spec, fromWalk: fromWalk || undefined, toWalk: toWalk || undefined, changeWalk: changeWalk || undefined, time: soon, providers: ways, walk: reach, ...limits(), ...(free ? { modes: undefined } : {}) } });
-			trips = await within(5000, Promise.all((r.Journeys ?? []).map((j) => onStreets(j, From, To))), null) ?? r.Journeys.map((j) => ({ ...j, Guess: true, Legs: j.Legs.map((l) => (l.Kind === 'walk' ? { ...l, Guess: true } : l)) }));
+			trips = await within(left(), Promise.all((r.Journeys ?? []).map((j) => onStreets(j, From, To))), null) ?? r.Journeys.map((j) => ({ ...j, Guess: true, Legs: j.Legs.map((l) => (l.Kind === 'walk' ? { ...l, Guess: true } : l)) }));
 			signal.throwIfAborted();
 			let again = false;
 			for (const c of trips.flatMap((j) => j.Changes ?? [])) {
@@ -746,7 +807,7 @@ export function mount(el, args, ctx) {
 			}
 			if (!again) break;
 		}
-		const foot = r.WalkOnly && spot(From) && spot(To) ? await within(5000, walkRoute(spot(From), spot(To)), null) : null;
+		const foot = r.WalkOnly && spot(From) && spot(To) ? await within(left(), walkRoute(spot(From), spot(To)), null) : null;
 		signal.throwIfAborted();
 		const WalkOnly = !r.WalkOnly || foot?.None ? null : foot ? { Distance: Math.round(foot.Distance), Duration: onFoot(foot.Distance), Way: foot.Path } : { ...r.WalkOnly, Guess: true };
 		const works = trips.filter((j) => !j.Dead && [j.Legs[0], j.Legs.at(-1)].every((l) => l.Kind !== 'walk' || l.Guess || l.Distance <= reach * 1.2) && (j.Spare ?? 0) >= 0 && j.Departure >= soon - 60 && (j.Board ?? j.Departure) >= soon - 30 && !(WalkOnly && !WalkOnly.Guess && (j.Walk ?? 0) >= WalkOnly.Distance));
@@ -760,14 +821,23 @@ export function mount(el, args, ctx) {
 			Guess: Journeys.some((j) => j.Guess) || !!WalkOnly?.Guess,
 			Far: fromWalk === NOWHERE ? From.Label : toWalk === NOWHERE ? To.Label : '',
 			Missing: ways.filter((id) => r.Providers && !r.Providers.includes(id)),
+			Incomplete: r.Incomplete,
+			NotYet: r.NotYet,
 			Ways: ways,
 			Reach: reach,
+			Free: free,
+			Near: !!r.Near,
 		};
 	}
 
 	let finding = false;
+	// All waiting for the street map in one search together. After that walks are estimated.
+	let streetsUntil = 0;
+	const left = () => Math.max(250, streetsUntil - performance.now());
 
 	async function later(button) {
+		streetsUntil = performance.now() + 5000;
+		ctl ??= new AbortController();
 		const { signal } = ctl, r = state.Result;
 		button.disabled = true;
 		finding = true;
@@ -779,7 +849,7 @@ export function mount(el, args, ctx) {
 			const often = [...ends.values()].sort((a, b) => b.N - a.N || a.At - b.At)[0].At;
 			let fresh = [];
 			for (const from of new Set([often, Math.max(...r.Journeys.map((j) => j.Departure))])) {
-				fresh = (await find(signal, r.Reach, from + 60)).Journeys.filter((j) => !known.has(tripKey(j)));
+				fresh = (await find(signal, r.Reach, from + 60, undefined, r.Free)).Journeys.filter((j) => !known.has(tripKey(j)));
 				if (signal.aborted || state.Result !== r) return;
 				if (fresh.length) break;
 			}
@@ -828,7 +898,13 @@ export function mount(el, args, ctx) {
 			fold(false);
 			return draw();
 		}
-		if (!quiet && !fromRemote) await offerCity();
+		if (!quiet && !fromRemote) {
+			for (const key of ['From', 'To']) if (isHere(state[key])) state[key] = await whereNow(state[key]);
+			if (gone) return;
+			drawPins();
+			await offerCity();
+		}
+		if (gone) return;
 		// A search made here is a new plan of its own.
 		if (!quiet && !fromRemote) Object.assign(state, { Plan: '', Rev: 0, Want: null });
 		const open = quiet && state.Open >= 0 ? tripKey(shownTrip()) : '';
@@ -848,6 +924,7 @@ export function mount(el, args, ctx) {
 			if (!fromRemote) dispatchEvent(new CustomEvent('plan-changed', { detail: { From: state.From, To: state.To, Time: state.Time } }));
 		}
 		finding = true;
+		streetsUntil = performance.now() + 6000;
 		try {
 			const reach = pref('Planner.MaxWalk');
 			const ways = usedWays();
@@ -877,7 +954,7 @@ export function mount(el, args, ctx) {
 				const mine = (j) => tripKey(j) === Key;
 				if (!r.Journeys.some(mine) && Trip.Arrival > nowSec()) {
 					const going = Trip.Departure <= nowSec() + 60;
-					const found = going ? await within(6000, onStreets(Trip, state.From, state.To), null) : (await find(signal, r.Wider ? 3000 : reach, Trip.Departure - 180)).Journeys.find(mine);
+					const found = going ? await within(6000, onStreets(Trip, state.From, state.To), null) : (await find(signal, r.Wider ? 3000 : reach, Trip.Departure - 180, undefined, r.Free)).Journeys.find(mine);
 					signal.throwIfAborted();
 					if (found && !found.Dead) r.Journeys = [...r.Journeys, found].sort((a, b) => a.Departure - b.Departure);
 				}
@@ -906,11 +983,32 @@ export function mount(el, args, ctx) {
 		else if (!shownTrip() || tripKey(shownTrip()) !== shown) showOnMap();
 	}
 
+	// A trip that is under way stays, but its times, delays and canceled rides have to be the present ones.
+	async function freshen(j) {
+		const r = state.Result, key = tripKey(j);
+		const Legs = await Promise.all(j.Legs.map(async (l) => {
+			if (l.Kind !== 'ride' || (l.Realtime?.Arrival ?? l.End) < nowSec() - 60) return l;
+			const x = await api(`/api/trips/${l.Provider}/${encodeURIComponent(l.Trip)}`, { quiet: true });
+			const [a, b] = [l.FromSeq, l.ToSeq].map((q) => x.Stops.find((s) => s.Seq === q));
+			if (!a || !b) return l;
+			const off = x.Cancelled || [a, b].some((s) => ['cancelled', 'skipped'].includes(s.Status));
+			return { ...l, Realtime: { ...l.Realtime, Departure: a.PredDep, Arrival: b.PredArr, Delay: a.Dep > nowSec() ? a.Delay ?? b.Delay : b.Delay ?? a.Delay, Status: off ? 'cancelled' : a.PredDep || b.PredArr ? 'live' : 'scheduled' } };
+		}));
+		const next = await onStreets({ ...j, Legs }, state.From, state.To);
+		if (gone || state.Result !== r) return;
+		const i = r.Journeys.findIndex((x) => tripKey(x) === key);
+		if (i < 0) return;
+		r.Journeys[i] = { ...next, Cancelled: Legs.some((l) => l.Realtime?.Status === 'cancelled') };
+		state.Open = sortJourneys(r.Journeys).findIndex((x) => tripKey(x) === key);
+		draw();
+	}
+
 	// Trips for "now" get old: buses leave, run late or are canceled. A trip someone is already on stays.
 	const keeper = new LiveTask(async () => {
 		if (state.Time || !state.From || !state.To || !state.Result || finding || [fromIn, toIn].includes(document.activeElement)) return 30;
 		const j = shownTrip();
 		const going = state.Open >= 0 && j && j.Departure <= nowSec() && j.Arrival > nowSec() - 60;
+		if (going) await freshen(j).catch(() => {});
 		if (!going && !(state.Result.Later && nowSec() - state.Result.Time < 300) && nowSec() - (state.Result.Time ?? 0) > 55) run(true, true);
 		return 30;
 	}, { interval: 30, min: 10, immediate: false });

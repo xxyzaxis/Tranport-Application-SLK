@@ -23,13 +23,17 @@ function notesView(text) {
 
 export function openExternal(url) {
 	const opener = window.__TAURI__?.opener;
-	if (opener?.openUrl) return opener.openUrl(url);
+	// Installed apps may open only some addresses. The others are shown, to open in a browser.
+	if (opener?.openUrl) return Promise.resolve(opener.openUrl(url)).catch(async () => {
+		const { confirmDialog } = await import('../ui/dialog.js');
+		if (await confirmDialog({ title: url, ok: t('Copy'), cancel: t('Cancel') })) navigator.clipboard?.writeText(url).then(() => toast(t('Copied')), () => {});
+	});
 	window.open(url, '_blank', 'noopener');
 }
 
 const RELEASES = `https://github.com/${RELEASE_REPO}/releases/download`;
 
-function dialog({ title, sub, notes, primary, onPrimary }) {
+function dialog({ title, sub, notes, primary, onPrimary, onLater = () => {} }) {
 	const close = () => {
 		removeEventListener('keydown', onKey);
 		leave(wrap);
@@ -57,7 +61,10 @@ function dialog({ title, sub, notes, primary, onPrimary }) {
 			go,
 			more,
 			list,
-			h('div', { class: 'upd-actions' }, h('button', { class: 'lnk', type: 'button', onclick: close }, t('UpdateLater'))),
+			h('div', { class: 'upd-actions' }, h('button', { class: 'lnk', type: 'button', onclick: () => {
+				onLater();
+				close();
+			} }, t('UpdateLater'))),
 		));
 	addEventListener('keydown', onKey);
 	document.body.append(wrap);
@@ -74,8 +81,10 @@ async function nativeCheck(manual) {
 		if (document.querySelector('.modal[data-upd]')) return;
 		const info = await core.invoke('update_check');
 		const shell = info.Shell ?? info.Version;
-		if (info.NeedsEngine && info.Platform === 'android') {
-			return dialog({ title: t('UpdateTitle', { v: shell }), sub: t('UpdateAndroidSub'), notes: info.Notes, primary: t('UpdateNow'), onPrimary: () => openExternal(`${RELEASES}/v${shell}/Spoje-Android.apk`) });
+		// Who puts off the new APK still gets the fixes that need none.
+		const putOff = () => localStorage.setItem('sp.shelllater', shell);
+		if (info.NeedsEngine && info.Platform === 'android' && (manual || !info.Changed || localStorage.getItem('sp.shelllater') !== shell)) {
+			return dialog({ onLater: putOff, title: t('UpdateTitle', { v: shell }), sub: t('UpdateAndroidSub'), notes: info.Notes, primary: t('UpdateNow'), onPrimary: () => openExternal(`${RELEASES}/v${shell}/Spoje-Android.apk`) });
 		}
 		if (info.NeedsEngine && info.Platform === 'windows') {
 			return dialog({ title: t('UpdateTitle', { v: shell }), sub: t('UpdateShellSub'), notes: info.Notes, primary: t('UpdateRestart'), onPrimary: async () => {

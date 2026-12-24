@@ -194,14 +194,22 @@ function recognize({ signal, done, onStart, onWords }) {
 
 const point = (p) => (p ? { Label: p.Label, Spec: p.Spec, Lat: p.Lat, Lon: p.Lon } : null);
 const stamp = (sec) => `${dayLabel(sec)} ${hm(sec)}`.trim();
+// "Tomorrow" in the middle of a sentence is lower case, except in German.
+export const byNote = (sec) => {
+	const day = dayLabel(sec);
+	return t('V_ByNote', { time: `${day === t('Tomorrow') && lang() !== 'de' ? day.toLowerCase() : day} ${hm(sec)}`.trim() });
+};
 
 let open = null;
+// Going to another screen, with the browser's Back or a link, also lets the microphone go.
+const GONE = ['hashchange', 'popstate', 'pagehide'];
 
 // Listens at once, because the person has just tapped the microphone. onRoute({ From, To, Time }): From null is the
 // current location, Time null is now. onText(text): what was said was no trip.
 export function openVoice({ onRoute, onText }) {
 	if (open) return;
 	let ctl = null;
+	const opener = document.activeElement;
 	const live = h('div', { class: 'vo-body' });
 	const title = h('h2', { id: 'vo-t', tabindex: '-1' }, t('V_Title'));
 	const el = h('dialog', { class: 'vo', 'aria-labelledby': 'vo-t' }, h('div', { class: 'vo-in' },
@@ -219,7 +227,10 @@ export function openVoice({ onRoute, onText }) {
 		open = null;
 		ctl?.abort();
 		document.removeEventListener('visibilitychange', hidden);
+		for (const x of GONE) removeEventListener(x, close);
+		el.close();
 		leave(el);
+		if (opener?.isConnected) opener.focus?.({ preventScroll: true });
 	}
 
 	function show(state, ...parts) {
@@ -301,14 +312,15 @@ export function openVoice({ onRoute, onText }) {
 
 	function result(text, r) {
 		const other = (list, pick) => (list.length ? h('div', { class: 'vo-or' }, h('small', null, t('V_Or')), list.map((p) => h('button', { type: 'button', onclick: () => pick(p) }, p.Label))) : null);
-		const swap = (key) => (p) => result(text, { ...r, [key]: p, Fit: 1, Missing: key === 'From' ? '' : r.Missing, Others: { ...r.Others, [key]: [r[key], ...r.Others[key].filter((x) => x.Label !== p.Label)].filter(Boolean) } });
+		const swap = (key) => (p) => result(text, { ...r, [key]: p, Fit: r.Others[key === 'From' ? 'To' : 'From'].length ? r.Fit : 1, Missing: key === 'From' ? '' : r.Missing, Others: { ...r.Others, [key]: [r[key], ...r.Others[key].filter((x) => x.Label !== p.Label)].filter(Boolean) } });
+		const doubts = [r.Missing && t('V_NoFrom', { name: r.Missing }), r.Fit < SURE && t('V_Check'), r.Vague && t('V_When'), r.By && byNote(r.By)].filter(Boolean);
+		// Above the trip, where the buttons at the bottom of a small phone cannot cover them.
 		show('route', quote(text),
+			doubts.length ? h('div', { class: 'vo-warn', role: 'alert' }, doubts.map((x) => h('p', null, x))) : null,
 			h('div', { class: 'vo-trip' },
 				h('div', null, icon(r.From ? 'pin' : 'locate'), h('div', null, h('small', null, t('From')), h('b', null, r.From?.Label ?? t('CurrentLocation')), other(r.Others.From, swap('From')))),
 				h('div', null, icon('route'), h('div', null, h('small', null, t('To')), h('b', null, r.To.Label), other(r.Others.To, swap('To')))),
 				h('div', null, icon('clock'), h('div', null, h('small', null, t('Leave')), h('b', null, r.Time ? stamp(r.Time) : t('LeaveNow'))))),
-			r.Missing ? h('p', { class: 'vo-warn', role: 'alert' }, t('V_NoFrom', { name: r.Missing })) : r.Fit < SURE ? h('p', { class: 'vo-warn', role: 'alert' }, t('V_Check')) : null,
-			r.By ? h('p', { class: 'vo-warn' }, t('V_ByNote', { time: stamp(r.By) })) : null,
 			h('div', { class: 'vo-do' }, main(t('V_Show'), 'route', () => {
 				close();
 				onRoute({ From: point(r.From), To: point(r.To), Time: r.Time ?? null });
@@ -347,6 +359,7 @@ export function openVoice({ onRoute, onText }) {
 	});
 	el.addEventListener('click', (e) => e.target === el && close());
 	document.addEventListener('visibilitychange', hidden);
+	for (const x of GONE) addEventListener(x, close);
 	document.body.append(el);
 	el.showModal();
 	title.focus();

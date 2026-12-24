@@ -10,7 +10,21 @@ permissions:
   actions: write
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The shell compares its own Cargo.toml version with the release. If they differ, every app asks for the same update forever.
+      - name: Versions agree
+        run: |
+          CONF=$(jq -r .version app/src-tauri/tauri.conf.json)
+          CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' app/src-tauri/Cargo.toml | head -n 1)
+          echo "tauri.conf.json $CONF, Cargo.toml $CARGO, ref $GITHUB_REF_NAME"
+          [ "$CONF" = "$CARGO" ]
+          case "$GITHUB_REF" in refs/tags/v*) [ "v$CONF" = "$GITHUB_REF_NAME" ];; esac
+
   windows:
+    needs: check
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +58,7 @@ jobs:
           path: dist/*.exe
 
   android:
+    needs: check
     runs-on: ubuntu-latest
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

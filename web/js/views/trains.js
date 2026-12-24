@@ -3,6 +3,7 @@ import { h, icon, patch, toast } from '../core/dom.js';
 import { modern } from '../core/design.js';
 import { t } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
+import { findPlaces } from '../core/find.js';
 import { store } from '../core/store.js';
 import { usableIds, provider, usable } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
@@ -37,6 +38,7 @@ export function mount(el, args, ctx) {
 		clearTimeout(timer);
 		const q = search.value.trim();
 		if (q.length < 2) {
+			ctl?.abort();
 			patch(results);
 			body.classList.remove('hide');
 			return;
@@ -47,7 +49,7 @@ export function mount(el, args, ctx) {
 			try {
 				const numeric = /\d/.test(q);
 				const [st, tr] = await Promise.all([
-					numeric ? { Places: [] } : api('/api/stops/search', { signal: ctl.signal, params: { q, providers } }),
+					numeric ? { Places: [] } : findPlaces(q, { signal: ctl.signal, providers }),
 					numeric || q.length >= 3 ? api('/api/trips/search', { signal: ctl.signal, params: { q, providers } }).catch(() => ({ Trips: [] })) : { Trips: [] },
 				]);
 				body.classList.add('hide');

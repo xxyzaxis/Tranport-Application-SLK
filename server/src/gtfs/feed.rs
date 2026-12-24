@@ -87,6 +87,8 @@ pub struct GtfsFeed {
 	pub removed: HashMap<u32, Vec<u32>>,
 	pub valid_from: u32,
 	pub valid_to: u32,
+	// Share of trips published without any times. Nobody can be told when those go.
+	pub timeless: f32,
 	pub trip_ids: Vec<String>,
 	pub trip_route: Vec<u32>,
 	pub trip_service: Vec<u32>,
@@ -167,6 +169,7 @@ impl GtfsFeed {
 			removed: HashMap::new(),
 			valid_from: 0,
 			valid_to: 0,
+			timeless: 0.0,
 			trip_ids: vec![],
 			trip_route: vec![],
 			trip_service: vec![],
@@ -208,6 +211,7 @@ impl GtfsFeed {
 		let mut shape_ids = HashMap::new();
 		f.parse_trips(&files["trips.txt"], &mut service_ids, &mut shape_ids);
 		f.parse_stop_times(&files["stop_times.txt"]);
+		f.drop_timeless();
 		f.place_unlocated();
 		if let Some(b) = files.get("shapes.txt") {
 			f.parse_shapes(b, &shape_ids);
@@ -718,6 +722,37 @@ impl GtfsFeed {
 		}
 		self.trip_first = (0..nt).map(|ti| if self.trip_end[ti] > self.trip_start[ti] { self.st_dep[self.trip_start[ti] as usize] } else { 0 }).collect();
 		self.trip_last = (0..nt).map(|ti| if self.trip_end[ti] > self.trip_start[ti] { self.st_arr[self.trip_end[ti] as usize - 1] } else { 0 }).collect();
+	}
+
+	fn drop_timeless(&mut self) {
+		let keep: Vec<bool> = (0..self.trip_ids.len()).map(|t| self.trip_end[t] > self.trip_start[t]).collect();
+		let n = keep.iter().filter(|k| **k).count();
+		if n == keep.len() {
+			return;
+		}
+		self.timeless = (keep.len() - n) as f32 / keep.len() as f32;
+		fn pick<T>(v: &mut Vec<T>, keep: &[bool]) {
+			let mut i = 0;
+			v.retain(|_| {
+				i += 1;
+				keep[i - 1]
+			});
+		}
+		let mut next = 0;
+		let new: Vec<u32> = keep.iter().map(|k| { next += *k as u32; next.saturating_sub(1) }).collect();
+		self.st_trip.iter_mut().for_each(|t| *t = new[*t as usize]);
+		pick(&mut self.trip_ids, &keep);
+		pick(&mut self.trip_route, &keep);
+		pick(&mut self.trip_service, &keep);
+		pick(&mut self.trip_headsign, &keep);
+		pick(&mut self.trip_short, &keep);
+		pick(&mut self.trip_dir, &keep);
+		pick(&mut self.trip_shape, &keep);
+		pick(&mut self.trip_start, &keep);
+		pick(&mut self.trip_end, &keep);
+		pick(&mut self.trip_first, &keep);
+		pick(&mut self.trip_last, &keep);
+		self.trip_idx = self.trip_ids.iter().enumerate().map(|(i, s)| (s.clone(), i as u32)).collect();
 	}
 
 	fn parse_shapes(&mut self, b: &[u8], shape_ids: &HashMap<String, u32>) {

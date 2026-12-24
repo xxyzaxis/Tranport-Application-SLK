@@ -277,6 +277,7 @@ html.compact .sec{margin-top:12px}
 .row.dep.isfav{box-shadow:none}
 .row .t2>[data-gone]::before{content:none!important}
 .row .t2:has(>[data-gone]){flex-wrap:wrap;max-height:22px;gap:0 8px}
+.row .t2.nd:has(>[data-gone]){max-height:none;gap:4px}
 .t2.pad,.setx-foot{font-size:13px;color:var(--ink2)}
 .alertcard{margin-top:8px}
 .kv+.btn:not(.alt){height:38px;background:none;border:1px solid var(--line2);color:var(--acc)}

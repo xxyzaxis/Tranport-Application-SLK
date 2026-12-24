@@ -145,8 +145,8 @@ export function accountForm(ctx, busy = () => {}, code = '') {
 			return patch(box, form([h('p', { class: 'muted acc-s' }, t('A_ForgotSub')), e.el, r.el, p.el], t('A_SetPw'), async () => {
 				const value = strong(p.input.value);
 				busy(true);
-				const x = await acc.resetWithCode(e.input.value, r.input.value, value);
-				showRecovery(box, x.Recovery, open);
+				await acc.resetWithCode(e.input.value, r.input.value, value, (made) => new Promise((ok) => showRecovery(box, made, ok)));
+				open();
 			}), h('div', { class: 'acc-more' },
 				h('button', { class: 'lnk', type: 'button', onclick: () => acc.forgot(e.input.value).then(() => toast(t('A_MailMaybe')), (x) => toast(say(x))) }, t('A_MailLink')),
 				h('button', { class: 'lnk', type: 'button', onclick: () => { mode = 'in'; draw(); } }, t('Back'))));
@@ -191,17 +191,15 @@ export function mountLink(el, args, ctx) {
 	const c = digits();
 	c.el.hidden = true;
 	patch(box, form([e.el, p.el, c.el], t('A_SetPw'), async () => {
-		let r;
 		try {
-			r = await acc.resetWithLink(ticket, email, strong(p.input.value), c.input.value);
+			await acc.resetWithLink(ticket, email, strong(p.input.value), c.input.value, (made) => new Promise((ok) => showRecovery(box, made, ok)));
 		} catch (x) {
 			if (x.message !== 'code') throw x;
 			c.el.hidden = false;
 			c.input.focus();
 			return;
 		}
-		if (r.Recovery) showRecovery(box, r.Recovery, done);
-		else done();
+		done();
 	}));
 	return () => {};
 }

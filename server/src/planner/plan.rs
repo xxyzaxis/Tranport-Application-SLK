@@ -271,6 +271,9 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 		return json!({ "Journeys": [], "Error": "no-stops-nearby" });
 	}
 	let direct = distance(a.lat, a.lon, b.lat, b.lon);
+	if direct < 300.0 {
+		return json!({ "Journeys": [], "Near": true, "Providers": providers.iter().map(|p| p.id().to_string()).collect::<Vec<_>>(), "WalkOnly": { "Distance": (direct * 1.3).round() as i64, "Duration": (walk_sec(direct * 1.3) as f64 * o.walk_factor).round() as i64 } });
+	}
 	let access: Vec<(u32, i32)> = a.points.iter().map(|p| (p.0, p.1)).collect();
 	let egress: Vec<(u32, i32)> = b.points.iter().map(|p| (p.0, p.1)).collect();
 	let found = {
@@ -393,10 +396,19 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 		}
 		dep > 0 || arr > 0 || changes > 0 || walk > 0 || x > y
 	};
-	let good: Vec<usize> = (0..out.len()).filter(|&x| !(0..out.len()).any(|y| x != y && worse(x, y))).collect();
-	let mut good = if good.is_empty() { (0..out.len()).collect() } else { good };
+	// The best ones first: a trip is left out only for one that stays.
+	let mut order: Vec<usize> = (0..out.len()).collect();
+	order.sort_by_key(|&x| (num(&out[x], "Arrival") * 2 - num(&out[x], "Departure") + num(&out[x], "Walk") * 2 + num(&out[x], "Transfers") * 300, x));
+	let mut good: Vec<usize> = vec![];
+	for x in order {
+		if !good.iter().any(|&y| worse(x, y)) {
+			good.push(x);
+		}
+	}
+	good.sort_unstable();
+	let soonest = good.iter().map(|&x| num(&out[x], "Arrival")).min().unwrap_or(0);
 	// A night line hours after the others would hide everything that goes in between.
-	if let Some(cut) = (5..good.len()).find(|&i| num(&out[good[i]], "Departure") > num(&out[good[i - 1]], "Departure") + 14400) {
+	if let Some(cut) = (5..good.len()).find(|&i| num(&out[good[i]], "Departure") > num(&out[good[i - 1]], "Departure") + 14400 && num(&out[good[i]], "Arrival") > soonest + 3600) {
 		good.truncate(cut);
 	}
 	// Every way to go gets its place before later departures of the same lines do.
@@ -410,6 +422,8 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 		"To": { "Name": b.name, "Lat": b.lat, "Lon": b.lon },
 		"WalkOnly": if direct < o.max_walk.max(4000.0) { json!({ "Distance": (direct * 1.3).round() as i64, "Duration": (walk_sec(direct * 1.3) as f64 * o.walk_factor).round() as i64 }) } else { Value::Null },
 		"Journeys": pareto,
+		"NotYet": providers.iter().filter_map(|p| p.starts().map(|d| json!({ "Id": p.id(), "From": d }))).collect::<Vec<_>>(),
+		"Incomplete": providers.iter().filter(|p| p.incomplete()).map(|p| p.id()).collect::<Vec<_>>(),
 		"Providers": providers.iter().map(|p| p.id().to_string()).collect::<Vec<_>>(),
 	})
 }
@@ -458,8 +472,9 @@ async fn describe(net: &Network, j: &Journey, a: &Place, b: &Place, rt_cache: &m
 				}
 				let pb = prov.predict(f, rt.as_deref(), run.ti, run.date, st0, false);
 				let pa = prov.predict(f, rt.as_deref(), run.ti, run.date, st1, true);
-				let status = if pb.status == "cancelled" || pb.status == "skipped" {
-					pb.status
+				// A stop left out at either end is as good as a canceled ride.
+				let status = if [pb.status, pa.status].iter().any(|s| *s == "cancelled" || *s == "skipped") {
+					"cancelled"
 				} else if pb.status == "live" || pa.status == "live" {
 					"live"
 				} else {

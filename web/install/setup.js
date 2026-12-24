@@ -6,6 +6,7 @@ const T = {
 	hu: { Sub: 'Tömegközlekedés Szlovákiában', Pick: 'Válasszon ikont', Install: 'Telepítés', Download: 'Letöltés Androidra', DownloadPc: 'Letöltés Windowsra', Downloading: 'Letöltés', Installing: 'Telepítés…', Done: 'Kész', Open: 'Spoje megnyitása', Saved: 'Nyissa meg a letöltött fájlt, és erősítse meg a telepítést. Ha az Android kérdezi, engedélyezze a telepítést ebből a forrásból.', Failed: 'A telepítés sikertelen', Retry: 'Újra', Ios: 'iPhone-ra az alkalmazás egyelőre nem telepíthető az App Store-on kívül. Nyissa meg a Spoje-t Safariban, és válassza a Megosztás → Főképernyőhöz adás lehetőséget.', OpenWeb: 'Webes verzió megnyitása', NotPublished: 'A telepítő még nincs közzétéve.', Names: { light: 'Világos', dark: 'Sötét', blue: 'Kék', indigo: 'Indigó' } },
 	pl: { Sub: 'Transport publiczny na Słowacji', Pick: 'Wybierz ikonę', Install: 'Zainstaluj', Download: 'Pobierz na Androida', DownloadPc: 'Pobierz na Windows', Downloading: 'Pobieranie', Installing: 'Instalowanie…', Done: 'Gotowe', Open: 'Otwórz Spoje', Saved: 'Otwórz pobrany plik i potwierdź instalację. Jeśli Android zapyta, zezwól na instalację z tego źródła.', Failed: 'Instalacja nie powiodła się', Retry: 'Spróbuj ponownie', Ios: 'Na iPhonie aplikacji nie można jeszcze zainstalować poza App Store. Otwórz Spoje w Safari i wybierz Udostępnij → Do ekranu początkowego.', OpenWeb: 'Otwórz wersję webową', NotPublished: 'Instalator nie został jeszcze opublikowany.', Names: { light: 'Jasna', dark: 'Ciemna', blue: 'Niebieska', indigo: 'Fioletowa' } },
 	uk: { Sub: 'Громадський транспорт у Словаччині', Pick: 'Оберіть іконку', Install: 'Встановити', Download: 'Завантажити для Android', DownloadPc: 'Завантажити для Windows', Downloading: 'Завантаження', Installing: 'Встановлення…', Done: 'Готово', Open: 'Відкрити Spoje', Saved: 'Відкрийте завантажений файл і підтвердьте встановлення. Якщо Android запитає, дозвольте встановлення з цього джерела.', Failed: 'Не вдалося встановити', Retry: 'Спробувати ще', Ios: 'На iPhone застосунок поки не можна встановити поза App Store. Відкрийте Spoje у Safari і виберіть Поділитися → На початковий екран.', OpenWeb: 'Відкрити вебверсію', NotPublished: 'Інсталятор ще не опубліковано.', Names: { light: 'Світла', dark: 'Темна', blue: 'Синя', indigo: 'Фіолетова' } },
+	ru: { Sub: 'Общественный транспорт в Словакии', Pick: 'Выберите значок', Install: 'Установить', Download: 'Скачать для Android', DownloadPc: 'Скачать для Windows', Downloading: 'Загрузка', Installing: 'Установка…', Done: 'Готово', Open: 'Открыть Spoje', Saved: 'Откройте скачанный файл и подтвердите установку. Если Android спросит, разрешите установку из этого источника.', Failed: 'Не удалось установить', Retry: 'Попробовать снова', Ios: 'На iPhone приложение пока нельзя установить вне App Store. Откройте Spoje в Safari и выберите Поделиться → На экран «Домой».', OpenWeb: 'Открыть веб-версию', NotPublished: 'Установщик ещё не опубликован.', Names: { light: 'Светлый', dark: 'Тёмный', blue: 'Синий', indigo: 'Фиолетовый' } },
 };
 
 const lang = (navigator.languages ?? [navigator.language]).map((l) => String(l).slice(0, 2).toLowerCase()).find((l) => T[l]) ?? 'en';
@@ -14,7 +15,7 @@ document.documentElement.lang = lang;
 
 const tauri = window.__TAURI__?.core;
 const ua = navigator.userAgent;
-const platform = tauri ? 'setup' : /Android/i.test(ua) ? 'android' : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : 'desktop';
+const platform = tauri ? 'setup' : /Android/i.test(ua) ? 'android' : /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'ios' : /Windows/i.test(ua) ? 'desktop' : 'other';
 const ICONS = ['light', 'dark', 'blue', 'indigo'];
 const dark = matchMedia('(prefers-color-scheme: dark)');
 let chosen = null;
@@ -156,9 +157,10 @@ for (const name of ICONS) {
 dark.addEventListener('change', drawIcon);
 drawIcon();
 
-if (platform === 'ios') {
+if (platform === 'ios' || platform === 'other') {
 	$('choose').style.display = 'none';
-	$('hint').textContent = L.Ios;
+	if (platform === 'ios') $('hint').textContent = L.Ios;
+	else $('hint').style.display = 'none';
 	go.textContent = L.OpenWeb;
 	go.onclick = () => (location.href = '/');
 } else {

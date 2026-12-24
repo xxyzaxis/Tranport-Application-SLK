@@ -47,11 +47,24 @@ export function setPref(path, value) {
 		let d = DEFAULTS;
 		for (const p of parts.slice(0, -1)) {
 			d = d?.[p];
-			if (typeof o[p] !== 'object' || o[p] === null) o[p] = d && typeof d === 'object' ? structuredClone(d) : {};
+			if (typeof o[p] !== 'object' || o[p] === null) o[p] = d && typeof d === 'object' ? (p === 'Planner' ? {} : structuredClone(d)) : {};
 			o = o[p];
 		}
 		o[parts.at(-1)] = value;
 		x.Preset = matchPreset(x);
+	});
+}
+
+// Up to 4.18 changing one planner setting stored all of them, the old limits included. Those were nobody's
+// choice, so they become the present ones, once on every device.
+export function renewPlanner() {
+	if (localStorage.getItem('sp.planner2')) return;
+	localStorage.setItem('sp.planner2', '1');
+	const p = store.Get('settings').Planner;
+	if (p?.MaxWalk !== 1500 && p?.Change !== 60) return;
+	store.Update('settings', (x) => {
+		if (x.Planner.MaxWalk === 1500) x.Planner.MaxWalk = DEFAULTS.Planner.MaxWalk;
+		if (x.Planner.Change === 60) x.Planner.Change = DEFAULTS.Planner.Change;
 	});
 }
 

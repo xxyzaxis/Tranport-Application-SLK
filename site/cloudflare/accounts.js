@@ -77,15 +77,25 @@ export class Account extends DurableObject {
 		return !!x && x.Until > Date.now() && same(await this.proof(kind, String(secret)), x.Hash);
 	}
 
-	async fail() {
-		const l = (await this.store.get('lock')) ?? { N: 0, Until: 0 };
-		l.N++;
-		if (l.N >= 5) l.Until = Date.now() + Math.min(900000, 30000 * 2 ** (l.N - 5));
-		await this.store.put('lock', l);
+	// Wrong tries are counted for the place they come from, so nobody can lock the owner out from elsewhere.
+	// Wrong codes after the right password count for everyone: only somebody who knows the password gets there.
+	async fail(from) {
+		const now = Date.now();
+		const all = Object.entries((await this.store.get('locks')) ?? {}).filter(([k, x]) => k !== from && now - x.At < 3600000).slice(-199);
+		const old = ((await this.store.get('locks')) ?? {})[from];
+		const N = (old && now - old.At < 3600000 ? old.N : 0) + 1;
+		await this.store.put('locks', Object.fromEntries([...all, [from, { N, At: now, Until: N >= 5 ? now + Math.min(900000, 30000 * 2 ** (N - 5)) : 0 }]]));
 	}
 
-	async locked() {
-		return ((await this.store.get('lock'))?.Until ?? 0) > Date.now();
+	async locked(from) {
+		return (((await this.store.get('locks')) ?? {})[from]?.Until ?? 0) > Date.now();
+	}
+
+	async unlock(from) {
+		const all = (await this.store.get('locks')) ?? {};
+		delete all[from];
+		delete all.code;
+		await this.store.put('locks', all);
 	}
 
 	async secondFactor(a, code) {
@@ -104,18 +114,19 @@ export class Account extends DurableObject {
 		return false;
 	}
 
-	async check(a, pass, code) {
-		if (await this.locked()) return 'slow-down';
+	async check(a, pass, code, from) {
+		if (await this.locked(from)) return 'slow-down';
 		if (!a.Pass || !isPass(pass) || !same(await this.proof(a.Salt, pass), a.Pass)) {
-			await this.fail();
+			await this.fail(from);
 			return 'bad-login';
 		}
 		if (a.Totp && !code) return 'code';
+		if (await this.locked('code')) return 'slow-down';
 		if (!await this.secondFactor(a, code)) {
-			await this.fail();
+			await this.fail('code');
 			return 'bad-code';
 		}
-		await this.store.delete('lock');
+		await this.unlock(from);
 		return '';
 	}
 
@@ -270,7 +281,7 @@ export class Account extends DurableObject {
 		}
 		if (op === 'login') {
 			if (!a) return [401, { Error: 'bad-login' }];
-			const bad = await this.check(a, b.Pass, b.Code);
+			const bad = await this.check(a, b.Pass, b.Code, b.From);
 			if (bad) return [bad === 'slow-down' ? 429 : 401, { Error: bad }];
 			await this.remember(a, b);
 			const Token = await this.session(b.Device);
@@ -284,17 +295,18 @@ export class Account extends DurableObject {
 			return [200, { Ok: true }];
 		}
 		if (op === 'reset') {
-			if (!a || await this.locked()) return [a ? 429 : 401, { Error: a ? 'slow-down' : 'bad-recovery' }];
+			if (!a || await this.locked(b.From)) return [a ? 429 : 401, { Error: a ? 'slow-down' : 'bad-recovery' }];
 			const byCode = !!b.Recovery;
 			const good = byCode ? !!a.Recovery && same(await this.proof('recovery', cleanRecovery(b.Recovery)), a.Recovery) : await this.redeem('reset', b.Secret);
 			if (!good) {
-				await this.fail();
+				await this.fail(b.From);
 				return [401, { Error: byCode ? 'bad-recovery' : 'bad-link' }];
 			}
 			if (!byCode && a.Totp) {
 				if (!b.Code) return [401, { Error: 'code' }];
+				if (await this.locked('code')) return [429, { Error: 'slow-down' }];
 				if (!await this.secondFactor(a, b.Code)) {
-					await this.fail();
+					await this.fail('code');
 					return [401, { Error: 'bad-code' }];
 				}
 			}
@@ -304,7 +316,7 @@ export class Account extends DurableObject {
 			await this.setPass(a, b.Pass);
 			const Recovery = byCode || first ? await this.newRecovery(a) : '';
 			await this.store.put('account', a);
-			await this.store.delete(['ticket:reset', 'lock']);
+			await this.store.delete(['ticket:reset', 'lock', 'locks']);
 			await this.endOthers('');
 			if (!first) this.ctx.waitUntil(this.mail(a, 'changed', `${SITE}/#sync`));
 			return [200, { Token: await this.session(b.Device), Email: a.Email, Recovery }];
@@ -323,6 +335,7 @@ export class Account extends DurableObject {
 		if (op === 'me') return [200, this.info(a, s, await sessions())];
 		if (op === 'logout') {
 			await this.store.put('sessions', (await sessions()).filter((x) => x.Id !== s.Id));
+			for (const ws of this.ctx.getWebSockets()) if (ws.deserializeAttachment()?.S === s.Id) ws.close(4001, 'signed out');
 			return [200, { Ok: true }];
 		}
 		if (op === 'revoke') {
@@ -350,7 +363,7 @@ export class Account extends DurableObject {
 			this.ctx.waitUntil(this.mail(a, 'changed', `${SITE}/#sync`));
 			return [200, this.info(a, s, await sessions())];
 		}
-		const bad = await this.check(a, b.Old, b.Code);
+		const bad = await this.check(a, b.Old, b.Code, `s:${s.Id}`);
 		if (bad) return [bad === 'slow-down' ? 429 : 401, { Error: bad }];
 		if (op === 'totp-off') delete a.Totp;
 		else if (op === 'password') {
@@ -487,6 +500,7 @@ export async function accountRoute(req, u, env, roleOf, mayJoin) {
 		b = text.length <= 4096 ? JSON.parse(text || '{}') : null;
 	} catch {}
 	if (!b || typeof b !== 'object') return json({ Error: 'bad-body' }, 400);
+	b.From = (await mac(env.AUTH_SECRET, `from:${req.headers.get('cf-connecting-ip') ?? ''}`)).slice(0, 16);
 	b.Told = /^[a-z]{2}$/.test(b.Lang ?? '');
 	b.Lang = b.Told ? b.Lang : 'en';
 	b.Look = /^[a-z]{2,12} [a-z]{2,12}$/.test(b.Look ?? '') ? b.Look : '';

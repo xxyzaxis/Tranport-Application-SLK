@@ -30,7 +30,11 @@ export function startTracker(go) {
 			let leg = null, trip = null, legIdx = 0;
 			for (let i = 0; i < tr.Legs.length; i++) {
 				const l = tr.Legs[i];
-				const d = await api(`/api/trips/${encodeURIComponent(l.Provider)}/${encodeURIComponent(l.Trip)}`, { signal });
+				const d = await api(`/api/trips/${encodeURIComponent(l.Provider)}/${encodeURIComponent(l.Trip)}`, { signal }).catch((e) => {
+					// The timetable no longer has this trip.
+					if (['trip', 'provider'].includes(e?.message)) store.Set('tracked', null);
+					throw e;
+				});
 				const toStop = l.ToSeq !== null && l.ToSeq !== undefined ? d.Stops.find((s) => s.Seq === l.ToSeq) : d.Stops[d.Stops.length - 1];
 				if ((toStop.PredArr ?? toStop.Arr) >= t0 - 60 || i === tr.Legs.length - 1) {
 					leg = l; trip = d; legIdx = i;
@@ -68,7 +72,7 @@ export function startTracker(go) {
 			const line1 = boarding
 				? `${stops[fromIdx].Name} · ${hm(stops[fromIdx].PredDep ?? stops[fromIdx].Dep)}`
 				: `${t('NextStop')}: ${stops[next].Name} · ${hm(stops[next].PredArr ?? stops[next].Arr)}`;
-			const line2 = [`${target.Name} ${hm(arr)}`, `${remaining} ${t('Stops')}`, delay ? delayText(delay) : null, trip.Cancelled ? t('Cancelled') : null, tr.Legs.length > 1 ? `${legIdx + 1}/${tr.Legs.length}` : null].filter(Boolean).join(' · ');
+			const line2 = [`${target.Name} ${hm(arr)}`, `${t('StopsTitle')}: ${remaining}`, delay ? delayText(delay) : null, trip.Cancelled ? t('Cancelled') : null, tr.Legs.length > 1 ? `${legIdx + 1}/${tr.Legs.length}` : null].filter(Boolean).join(' · ');
 			patch(el, h('button', { class: 'main', style: { textAlign: 'left' }, onclick: () => go(`trip/${leg.Provider}/${encodeURIComponent(leg.Trip)}${leg.FromSeq !== null && leg.FromSeq !== undefined ? '/' + leg.FromSeq : ''}`) },
 				h('span', { class: 't1', style: { display: 'flex', gap: '8px', alignItems: 'center' } }, badge(trip.Line), line1),
 				h('span', { class: 't2' }, line2),
