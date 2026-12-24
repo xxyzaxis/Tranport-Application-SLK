@@ -890,3 +890,43 @@ html.reduce-motion .fx i,html.reduce-motion .fx u{animation:none}
 .dep .end.risk .min,.dep .end.risk .tm{color:var(--bad)}
 .risk-time{display:inline-flex;align-items:center;gap:4px}
 .risk-sign{width:16px;height:16px;flex:none}
+
+.gobox{display:flex;gap:2px;margin:2px 0 10px;max-width:640px}
+.gobox button{min-height:60px;color:var(--acc-ink);background:var(--acc);transition:filter var(--t-fast)}
+.gobox button:hover{filter:brightness(1.07)}
+.plango{flex:1;min-width:0;display:flex;align-items:center;gap:12px;padding:8px 14px;text-align:left;border-radius:12px}
+.plango:not(:last-child){border-radius:12px 0 0 12px}
+.plango svg.i,.gosay svg.i{flex:none;width:24px;height:24px}
+.plango b{display:block;font-size:19px;line-height:1.2}
+.plango small{display:block;font-size:13px;opacity:.9}
+.gosay{flex:none;width:64px;display:grid;place-items:center;border-radius:0 12px 12px 0}
+.plsum,.pldone{display:none}
+.pllater{margin:14px 0 4px}
+@media(max-width:899px){
+.view:not(.plfold)>.pldone:not([hidden]){display:flex;margin-top:12px}
+.view:has(.sug>li)>.pldone:not([hidden]){display:none}
+.plfold>.pl,.plfold>.pltime,.plfold>.plways,.plfold>.topbar,.plfold>.top,.view:not(.plfold)>.pldone:not([hidden])~.plres{display:none!important}
+.plfold>.plsum{display:flex;align-items:center;gap:6px;position:sticky;top:0;z-index:3;background:var(--bg);padding-bottom:8px}
+.plsum-b{flex:1;min-width:0;min-height:52px;display:flex;align-items:center;gap:10px;padding:6px 12px;text-align:left;border:1px solid var(--line2);border-radius:10px}
+.plsum-b .main{flex:1;min-width:0}
+.plsum-b b{display:flex;gap:6px;font-size:16px;white-space:nowrap}
+.plsum-b b span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.plsum-b small{display:block;font-size:13px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jr{scroll-margin-top:64px}
+.jr .meta{flex-wrap:nowrap;white-space:nowrap}
+.jr .meta .chg{flex:0 1 auto;min-width:0;overflow:hidden}
+.jr .meta .chg b{font-weight:inherit;overflow:hidden;text-overflow:ellipsis}
+.jr .meta:has(.tag){flex-wrap:wrap}
+}
+.sos{color:var(--ink);text-decoration:none}
+.sos svg.i:first-child{color:var(--bad)}
+.row .t2.nd{display:grid;gap:4px;white-space:normal}
+.ndep{display:flex;gap:6px;align-items:center;min-width:0}
+.ndep .hs{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wraptext .t1{white-space:normal}
+.jr .meta>span:not(.chg){flex:none}
+@media(max-width:899px){
+.pl .sw,.view>.top .ib,.plsum .ib{width:44px;height:44px}
+.pltime .chip,.plways .chip,.pltime .dd>button,.plways .dd>button{min-height:44px}
+.large .jr .meta{flex-wrap:wrap;white-space:normal}
+}

@@ -43,6 +43,13 @@ export function cityToOffer(place) {
 	return null;
 }
 
+// A city whose own buses publish no timetable, so they are missing from every trip there.
+export function cityWithoutBuses(place) {
+	if (!Number.isFinite(place?.Lat) || !Number.isFinite(place?.Lon)) return null;
+	const cat = getCatalog();
+	return (cat?.Cities ?? []).find((c) => km(place, c) < 6 && !(cat.Providers ?? []).some((p) => p.Category === 'city' && p.Cities?.includes(c.Id) && p.Capabilities?.Schedule)) ?? null;
+}
+
 // Who can take someone from this city: the operators they use and the ones that serve it.
 export function allWays() {
 	const ids = [...new Set([...usableIds(null), ...(city()?.Suggested ?? []), ...sessionWays()])];

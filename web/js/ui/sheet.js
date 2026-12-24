@@ -10,7 +10,7 @@ let snap = 'half';
 
 function heights() {
 	const H = sheet.offsetHeight;
-	return { peek: H - 168, half: H * .45, full: 0 };
+	return { peek: H - 168, half: H * .42, list: H * .27, full: 0 };
 }
 
 const dock = document.getElementById('dock');
@@ -149,11 +149,11 @@ export function initSheet() {
 		const v = dy / Math.max(1, performance.now() - startT);
 		const y = base + dy;
 		const hs = heights();
-		const order = ['full', 'half', 'peek'];
+		const order = ['full', 'list', 'half', 'peek'];
 		let target = order.reduce((a, b) => (Math.abs(hs[a] - y) < Math.abs(hs[b] - y) ? a : b));
 		if (Math.abs(v) > .5) {
 			const i = order.indexOf(snap);
-			target = order[Math.max(0, Math.min(2, i + (v > 0 ? 1 : -1)))];
+			target = order[Math.max(0, Math.min(3, i + (v > 0 ? 1 : -1)))];
 		}
 		setSnap(target);
 	};

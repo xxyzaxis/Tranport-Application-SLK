@@ -294,6 +294,8 @@ async function boot() {
 		});
 	}
 	pruneHistory();
+	// The first screen gets its own address, so the phone's back button returns to it.
+	if (location.hash.length < 2) history.replaceState({ I: 0 }, '', `#${currentTab}`);
 	const c = city() ?? catalog.Cities[0];
 	const pos = pref('UseLocation') ? store.Get('position') : null;
 	const start = pref('Map.Start');

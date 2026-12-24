@@ -1,4 +1,4 @@
-import { t, locale } from './i18n.js';
+import { t, lang, locale } from './i18n.js';
 import { store } from './store.js';
 import { nowSec } from './clock.js';
 import { remainingSec } from './arrival.js';
@@ -43,8 +43,9 @@ export function duration(sec) {
 }
 
 export function dist(m) {
-	if (m < 950) return `${Math.round(m / 10) * 10} m`;
-	return `${(m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
+	const [M, KM] = ['uk', 'ru'].includes(lang()) ? ['м', 'км'] : ['m', 'km'];
+	if (m < 950) return `${Math.round(m / 10) * 10} ${M}`;
+	return `${(m / 1000).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${KM}`;
 }
 
 export function ago(sec) {

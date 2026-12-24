@@ -7,6 +7,7 @@ import { store } from '../core/store.js';
 import { keepHistory } from '../core/prefs.js';
 import { favKey } from '../core/favorites.js';
 import { provider, usableIds } from '../core/catalog.js';
+import { lastPosition } from '../core/location.js';
 import { LiveTask } from '../core/live.js';
 import { track, motion } from '../core/motion.js';
 import { setVehicles, setStops, setMajor, on, bounds, zoom, vehicleColor } from '../ui/map.js';
@@ -55,6 +56,15 @@ export function favoriteTripRows(list, go) {
 		btn.disabled = false;
 		if (!ok) toast(t('NotToday'));
 	} }, badge(f.Line, 'big'), h('div', { class: 'main' }, h('span', { class: 't1' }, `${f.From} → ${f.Headsign}`), h('span', { class: 't2' }, h('span', null, f.Number ? `${t('TrainNo')} ${f.Number}` : f.Time))), icon('chev', 's')));
+}
+
+// Opens the planner with a trip that was said or typed. Without a start it begins where the person is.
+export async function openTrip({ From = null, To, Time = null }, go) {
+	await import('./planner.js');
+	const pos = From ? null : lastPosition();
+	const start = From ?? (pos ? { Label: t('CurrentLocation'), Spec: `${pos.Lat.toFixed(5)},${pos.Lon.toFixed(5)}`, Lat: pos.Lat, Lon: pos.Lon } : null);
+	dispatchEvent(new CustomEvent('mirror-plan', { detail: { From: start, To, Time, Own: true } }));
+	go('planner');
 }
 
 export function addRecentPlace(place) {

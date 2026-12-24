@@ -13,7 +13,7 @@ export const DEFAULTS = {
 	Map: { Style: 'auto', Buildings: true, Colors: 'line', Labels: true, LateMin: 5, Rotate: false, Start: 'auto', StopSize: 'normal', FavStars: true, Platforms: true, Routes: true, Follow: true, Predict: false, Traffic: true },
 	Notify: { Enabled: false, Delays: true, Disruptions: true, Threshold: 5, Lead: 5, Sound: true, Quiet: false, QuietFrom: '22:00', QuietTo: '07:00', Priority: 'normal' },
 	Dep: { Sort: 'time', ShowPlatform: true, ShowVia: true, ShowDelay: true, ShowCancelled: true, HighlightFav: true },
-	Planner: { From: 'location', To: '', MaxTransfers: 4, MaxWalk: 1500, Pace: 'normal', Change: 60, Modes: [], Providers: [], Sort: 'time', Direct: false },
+	Planner: { From: 'location', To: '', MaxTransfers: 4, MaxWalk: 800, Pace: 'normal', Change: 120, Modes: [], Providers: [], Sort: 'time', Direct: false },
 	Widget: { Style: 'standard', Theme: 'app', Opacity: 100, Time: 'both', MaxRows: 0, Refresh: 'auto', ShowInfo: true, ShowDelay: true },
 	History: { Keep: true, Days: 0 },
 	Layout: { Home: [], HomeOff: [], Tabs: [], TabsOff: [], FavSort: 'own' },

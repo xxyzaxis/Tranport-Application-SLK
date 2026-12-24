@@ -4,6 +4,7 @@ import { ACCOUNT_TEXT } from './i18n-account.js';
 import { HUB_TEXT } from './i18n-hub.js';
 import { SYNC_TEXT } from './i18n-sync.js';
 import { HELP_TEXT } from './i18n-help.js';
+import { VOICE_TEXT } from './i18n-voice.js';
 
 const dict = {
 	sk: {
@@ -304,7 +305,7 @@ const dict = {
 	},
 };
 
-for (const text of [SETTINGS_TEXT, ACCOUNT_TEXT, HUB_TEXT, SYNC_TEXT, HELP_TEXT]) for (const [l, add] of Object.entries(text)) Object.assign(dict[l] ??= {}, add);
+for (const text of [SETTINGS_TEXT, ACCOUNT_TEXT, HUB_TEXT, SYNC_TEXT, HELP_TEXT, VOICE_TEXT]) for (const [l, add] of Object.entries(text)) Object.assign(dict[l] ??= {}, add);
 
 export const LANGUAGES = [
 	['sk', 'Slovenčina', 'sk-SK'],

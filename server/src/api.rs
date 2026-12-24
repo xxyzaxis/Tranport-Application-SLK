@@ -263,10 +263,14 @@ async fn search(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	};
 	let mut places = group_places(stops, at);
 	let nq = normalize(&text);
+	// The name of a town means its stations first, not the closest stop that happens to start with it.
+	let rank = |p: &Place| {
+		let Some(rest) = p.key.strip_prefix(nq.as_str()) else { return 3 };
+		let station = p.modes.contains(&"train") || rest.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "as" | "aut" | "autobusova" | "zel" | "zeleznicna"));
+		if rest.is_empty() { 0 } else if station { 1 } else { 2 }
+	};
 	places.sort_by(|a, b| {
-		let pa = if a.key.starts_with(&nq) { 0 } else { 1 };
-		let pb = if b.key.starts_with(&nq) { 0 } else { 1 };
-		pa.cmp(&pb).then_with(|| if at.is_some() { a.dist.cmp(&b.dist) } else { natural_cmp(&a.name, &b.name) })
+		rank(a).cmp(&rank(b)).then_with(|| if at.is_some() { a.dist.cmp(&b.dist) } else { natural_cmp(&a.name, &b.name) })
 	});
 	places.truncate(20);
 	cached(&json!({ "Places": places, "Errors": errors }), "public, max-age=300")
@@ -409,7 +413,7 @@ async fn line(reg: &Registry, provider: &str, route: &str) -> Result<Reply, ApiE
 
 async fn plan_route(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let (Some(from), Some(to)) = (q.get("from"), q.get("to")) else { return Err(fail(400, "bad-places")) };
-	let limit = num(q, "limit").map(|v| v as usize).filter(|v| *v > 0).unwrap_or(5).min(8);
+	let limit = num(q, "limit").map(|v| v as usize).filter(|v| *v > 0).unwrap_or(5).min(12);
 	let d = crate::planner::plan::PlanOptions::default();
 	let ways = |k: &str| -> Vec<(String, f64)> { ids(q, k).iter().take(600).filter_map(|x| x.rsplit_once('~').and_then(|(id, m)| Some((id.to_string(), m.parse::<f64>().ok().filter(|m| (0.0..=10000.0).contains(m))?)))).collect() };
 	let o = crate::planner::plan::PlanOptions {

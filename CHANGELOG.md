@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.19.0
+
+- On a phone, "Where to?" is the first thing on the city screen. After a search the form folds into one line, so the trips are on the screen at once. Trips show where to change, and Later trips adds more.
+- Say it: tap the microphone and say where you are and where you want to go, in your own language. The app shows what it understood before it searches. Cloudflare turns the recording into text; it is not stored.
+- Planner: several different ways to go, not only the quickest lines, and much less walking. The longest walk is 800 m unless you choose otherwise; a longer one is offered only when nothing else goes soon.
+- Planner: at least 2 minutes for every change, your own setting for it now works, and the walk between a bus and a train station is known.
+- Search understands words such as train station, hospital, Bahnhof or вокзал, typing mistakes, Cyrillic, and other names of towns. The stations of a town come first.
+- Smart search handles hurried, misspelled and mixed-language questions, and simple ones work without internet.
+- When nothing goes soon, the planner says when the first trip leaves and what to do until then. In cities whose buses publish no timetable, it says so.
+- Stops nearby show where each bus goes.
+- Fixed: some trips showed an earlier arrival than the real one or left out a short walk, and the back button on a phone did not leave the planner.
+
 ## v4.18.3
 
 - Fixed: the website stayed blank without internet when it had been opened only once before. Everything it needs to start is now saved on the first visit.

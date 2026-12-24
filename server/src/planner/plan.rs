@@ -84,7 +84,7 @@ fn on_foot(place: Option<Place>, ways: &[(String, f64)], net: &Network, o: &Plan
 fn parse_place(spec: &str, net: &Network, o: &PlanOptions) -> Option<Place> {
 	let walk = |d: f64| (walk_sec(d) as f64 * o.walk_factor).round() as i32;
 	if let Some((la, lo)) = is_coord(spec) {
-		let near = net.near(la, lo, o.max_walk);
+		let near = net.near(la, lo, o.max_walk / 1.2);
 		let points = near.into_iter().take(80).map(|(g, d)| (g, walk(d), d)).collect();
 		return Some(Place { lat: la, lon: lo, name: None, points });
 	}
@@ -99,10 +99,10 @@ fn parse_place(spec: &str, net: &Network, o: &PlanOptions) -> Option<Place> {
 		let g = net.offsets[fi] + s;
 		if !pts.iter().any(|p| p.0 == g) {
 			let d = crate::util::geo::distance(la, lo, f.stop_lat[s as usize], f.stop_lon[s as usize]);
-			pts.push(if d > 150.0 { (g, walk(d), d) } else { (g, 0, 0.0) });
+			pts.push(if d > 60.0 { (g, walk(d), d) } else { (g, 0, 0.0) });
 		}
 	}
-	for (g, d) in net.near(la, lo, o.max_walk).into_iter().take(60) {
+	for (g, d) in net.near(la, lo, o.max_walk / 1.2).into_iter().take(60) {
 		if !pts.iter().any(|p| p.0 == g) {
 			pts.push((g, walk(d) + 60, d));
 		}
@@ -110,7 +110,7 @@ fn parse_place(spec: &str, net: &Network, o: &PlanOptions) -> Option<Place> {
 	Some(Place { lat: la, lon: lo, name: Some(f.stop_names[r.si as usize].clone()), points: pts })
 }
 
-fn tighten(net: &Network, j: &mut Journey) {
+fn tighten(net: &Network, j: &mut Journey, min_transfer: i32) {
 	let mut deadline: Option<i32> = None;
 	let n = j.legs.len();
 	for i in (0..n).rev() {
@@ -131,7 +131,7 @@ fn tighten(net: &Network, j: &mut Journey) {
 						}
 					}
 				}
-				deadline = Some(p.trips[*trip].times[*from * 2 + 1] - if prev_is_ride { 60 } else { 0 });
+				deadline = Some(p.trips[*trip].times[*from * 2 + 1] - if prev_is_ride { min_transfer.max(60) } else { (min_transfer - 60).max(0) });
 			}
 		}
 	}
@@ -278,45 +278,72 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 		let depart0 = (t - net.t0) as i32;
 		crate::rt::blocking(move || {
 			let mut found: Vec<(String, Journey)> = vec![];
-			// The second search starts and ends only at stops close by: a slightly later arrival is often
-			// worth it when it saves a long walk, and the first search would never show it.
-			let close = |list: &[(u32, i32)]| -> Vec<(u32, i32)> { list.iter().copied().filter(|x| x.1 <= (walk_sec(450.0) as f64 * ropt.walk_factor) as i32).collect() };
-			let (near_a, near_b) = (close(&access), close(&egress));
-			let mut searches = vec![(access.clone(), egress.clone())];
-			if near_a.len() < access.len() || near_b.len() < egress.len() {
-				searches.push((if near_a.is_empty() { access.clone() } else { near_a }, if near_b.is_empty() { egress.clone() } else { near_b }));
-			}
-			for (access, egress) in &searches {
-			let before = found.len();
-			let mut depart = depart0;
-			for _ in 0..4 {
-				if found.len() >= before + limit + 2 {
-					break;
-				}
-				let js = raptor_with(&net, access, egress, depart, &ropt);
-				if js.is_empty() {
-					break;
-				}
-				let mut earliest = i32::MAX;
-				for mut j in js {
-					if j.legs.is_empty() {
-						continue;
+			// Later searches start and end only at stops close by: a slightly later arrival is often worth it
+			// when it saves a long walk, and the first search would never show it.
+			let close = |list: &[(u32, i32)], meters: f64| -> Vec<(u32, i32)> {
+				let near: Vec<(u32, i32)> = list.iter().copied().filter(|x| x.1 <= (walk_sec(meters) as f64 * ropt.walk_factor) as i32).collect();
+				if near.is_empty() { list.to_vec() } else { near }
+			};
+			let wide = (close(&access, 700.0), close(&egress, 700.0));
+			let near = (close(&access, 450.0), close(&egress, 450.0));
+			let door = (close(&access, 200.0), close(&egress, 200.0));
+			let explore = |found: &mut Vec<(String, Journey)>, (access, egress): (&[(u32, i32)], &[(u32, i32)]), o: &Options, passes: usize| {
+				let before = found.len();
+				let mut depart = depart0;
+				for _ in 0..passes {
+					if found.len() >= before + limit + 2 {
+						break;
 					}
-					tighten(&net, &mut j);
-					refine(&net, &mut j, access, egress, depart, &ropt);
-					let Some(Leg::Ride { pattern, trip, from, .. }) = j.legs.iter().find(|l| matches!(l, Leg::Ride { .. })).cloned() else { continue };
-					let dep = net.patterns[pattern].trips[trip].times[from * 2 + 1];
-					earliest = earliest.min(dep - j.access.1);
-					let key = j.legs.iter().filter_map(|l| if let Leg::Ride { pattern, trip, .. } = l { Some(format!("{pattern}.{trip}")) } else { None }).collect::<Vec<_>>().join("|");
-					if !found.iter().any(|(k, _)| *k == key) {
-						found.push((key, j));
+					let mut earliest = i32::MAX;
+					for mut j in raptor_with(&net, access, egress, depart, o) {
+						if j.legs.is_empty() {
+							continue;
+						}
+						tighten(&net, &mut j, o.min_transfer);
+						refine(&net, &mut j, access, egress, depart, o);
+						let Some(Leg::Ride { pattern, trip, from, .. }) = j.legs.iter().find(|l| matches!(l, Leg::Ride { .. })).cloned() else { continue };
+						let dep = net.patterns[pattern].trips[trip].times[from * 2 + 1];
+						earliest = earliest.min(dep - j.access.1);
+						let key = j.legs.iter().filter_map(|l| if let Leg::Ride { pattern, trip, from, to } = l { Some(format!("{pattern}.{trip}.{from}.{to}")) } else { None }).collect::<Vec<_>>().join("|");
+						if !found.iter().any(|(k, _)| *k == key) {
+							found.push((key, j));
+						}
+					}
+					if earliest == i32::MAX {
+						break;
+					}
+					depart = earliest + 60;
+				}
+			};
+			explore(&mut found, (&access, &egress), &ropt, 6);
+			if wide.0.len() < access.len() || wide.1.len() < egress.len() {
+				explore(&mut found, (&wide.0, &wide.1), &ropt, 6);
+			}
+			if near.0.len() < wide.0.len() || near.1.len() < wide.1.len() {
+				explore(&mut found, (&near.0, &near.1), &ropt, 6);
+			}
+			if door.0.len() < near.0.len() || door.1.len() < near.1.len() {
+				explore(&mut found, (&door.0, &door.1), &ropt, 6);
+			}
+			// Other ways to go: the search again without each line of the soonest trips in turn. Without this,
+			// only the quickest combination of lines would ever be offered.
+			let route = |pattern: usize| net.patterns[pattern].trips.first().map(|r| (r.feed, net.feeds[r.feed].trip_route[r.ti as usize]));
+			let mut soonest: Vec<&Journey> = found.iter().map(|(_, j)| j).collect();
+			soonest.sort_by_key(|j| j.arrival);
+			let mut lines = vec![];
+			for j in soonest {
+				for l in &j.legs {
+					if let Leg::Ride { pattern, .. } = l {
+						let r = route(*pattern);
+						if !lines.contains(&r) {
+							lines.push(r);
+						}
 					}
 				}
-				if earliest == i32::MAX {
-					break;
-				}
-				depart = earliest + 60;
 			}
+			for line in lines.into_iter().take(5) {
+				let allowed = (0..net.patterns.len()).map(|p| route(p) != line && ropt.allowed.as_ref().is_none_or(|a| a[p])).collect();
+				explore(&mut found, (&wide.0, &wide.1), &Options { allowed: Some(allowed), ..ropt.clone() }, 3);
 			}
 			found
 		})
@@ -332,25 +359,48 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 	}
 	let num = |v: &Value, k: &str| v[k].as_i64().unwrap_or(0);
 	out.sort_by(|x, y| num(x, "Departure").cmp(&num(y, "Departure")).then(num(x, "Arrival").cmp(&num(y, "Arrival"))));
-	let pareto: Vec<Value> = out
-		.iter()
-		.enumerate()
-		.filter(|(i, j)| {
-			!out.iter().enumerate().any(|(k, o)| {
-				k != *i
-					&& num(o, "Departure") >= num(j, "Departure")
-					&& num(o, "Arrival") <= num(j, "Arrival")
-					&& num(o, "Transfers") <= num(j, "Transfers")
-					&& num(o, "Walk") <= num(j, "Walk") + 100
-					&& (num(o, "Departure") > num(j, "Departure") || num(o, "Arrival") < num(j, "Arrival") || num(o, "Transfers") < num(j, "Transfers") || *i > k)
-			}) && !out.iter().any(|o| {
-				// Half a kilometer more on foot to save a few minutes is not a choice worth showing.
-				num(o, "Walk") + 500 <= num(j, "Walk") && num(o, "Arrival") <= num(j, "Arrival") + 240 && num(o, "Departure") + 240 >= num(j, "Departure") && num(o, "Transfers") <= num(j, "Transfers")
-			})
-		})
-		.map(|(_, j)| j.clone())
-		.take(limit)
-		.collect();
+	// Somebody who walks most of the way anyway does not need a bus for the rest.
+	let some: Vec<Value> = out.iter().filter(|j| num(j, "Walk") <= 600 || (num(j, "Walk") as f64) < direct * 1.3 * 0.7).cloned().collect();
+	if !some.is_empty() {
+		out = some;
+	}
+	let ways: Vec<String> = out.iter().map(line_key).collect();
+	let trips: Vec<String> = out.iter().map(|j| j["Legs"].as_array().into_iter().flatten().filter_map(|l| l["Trip"].as_str()).collect::<Vec<_>>().join(" ")).collect();
+	let worse = |x: usize, y: usize| {
+		let (j, o) = (&out[x], &out[y]);
+		// The same rides with other stops to get on or change: the one with the least effort stays.
+		if trips[x] == trips[y] {
+			let effort = |v: &Value| num(v, "Duration") + 2 * num(v, "Walk");
+			return (effort(j), x) > (effort(o), y);
+		}
+		let (dep, arr) = (num(o, "Departure") - num(j, "Departure"), num(j, "Arrival") - num(o, "Arrival"));
+		let (walk, changes) = (num(j, "Walk") - num(o, "Walk"), num(j, "Transfers") - num(o, "Transfers"));
+		let safe = o["TransferAtRisk"] != true && o["Cancelled"] != true;
+		// Much less on foot for little more time. Other lines or fewer changes are worth a short walk.
+		if safe && walk >= 300 && arr >= -1200 && dep >= -1200 && !((changes < 0 || ways[x] != ways[y]) && num(j, "Walk") <= 600) {
+			return true;
+		}
+		// Hours of detours or a night at a strange station are no choice when a normal trip is near.
+		if safe && arr >= -3600 && num(j, "Duration") > 5400 && num(j, "Duration") > 3 * num(o, "Duration") {
+			return true;
+		}
+		if dep < 0 || arr < 0 || changes < 0 || walk < -100 || !(safe || j["TransferAtRisk"] == true) {
+			return false;
+		}
+		// Other lines are another choice, worth showing even when they take a little longer.
+		if ways[x] != ways[y] {
+			return dep + arr > 900 || (dep + arr > 480 && changes > 0);
+		}
+		dep > 0 || arr > 0 || changes > 0 || walk > 0 || x > y
+	};
+	let good: Vec<usize> = (0..out.len()).filter(|&x| !(0..out.len()).any(|y| x != y && worse(x, y))).collect();
+	let good = if good.is_empty() { (0..out.len()).collect() } else { good };
+	// Every way to go gets its place before later departures of the same lines do.
+	let mut rank: Vec<(usize, usize)> = good.iter().enumerate().map(|(i, &x)| (good[..i].iter().filter(|&&y| ways[y] == ways[x]).count(), x)).collect();
+	rank.sort_by_key(|&(nth, x)| (nth.saturating_sub(1), x));
+	rank.truncate(limit);
+	rank.sort_by_key(|r| r.1);
+	let pareto: Vec<Value> = rank.into_iter().map(|(_, x)| out[x].clone()).collect();
 	json!({
 		"From": { "Name": a.name, "Lat": a.lat, "Lon": a.lon },
 		"To": { "Name": b.name, "Lat": b.lat, "Lon": b.lon },
@@ -358,6 +408,10 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 		"Journeys": pareto,
 		"Providers": providers.iter().map(|p| p.id().to_string()).collect::<Vec<_>>(),
 	})
+}
+
+fn line_key(j: &Value) -> String {
+	j["Legs"].as_array().into_iter().flatten().filter(|l| l["Kind"] == "ride").map(|l| format!("{}|{}", l["Provider"].as_str().unwrap_or(""), l["Line"]["Name"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(" ")
 }
 
 async fn describe(net: &Network, j: &Journey, a: &Place, b: &Place, rt_cache: &mut HashMap<String, Option<Arc<crate::core::provider::TuIndex>>>) -> Option<Value> {
@@ -377,7 +431,7 @@ async fn describe(net: &Network, j: &Journey, a: &Place, b: &Place, rt_cache: &m
 			Leg::Transfer { from, to, dur } => {
 				let d = net.stop_distance(from, to);
 				if d > 30.0 {
-					legs.push(json!({ "Kind": "walk", "Distance": (d * 1.3).round() as i64, "Duration": dur, "From": net.stop_name(from), "To": net.stop_name(to) }));
+					legs.push(json!({ "Kind": "walk", "Distance": (d * 1.3).round() as i64, "Duration": dur, "Start": rides.last().map(|r| r.1), "End": rides.last().map(|r| r.1 + dur as i64), "From": net.stop_name(from), "To": net.stop_name(to) }));
 					walk += d * 1.3;
 				}
 			}

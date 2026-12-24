@@ -98,6 +98,13 @@ async fn provider_realtime_and_planner() {
 	assert_eq!(j["Transfers"], 1);
 	assert_eq!(j["Arrival"].as_i64().unwrap(), base + 8 * 3600 + 50 * 60);
 
+	for j in journeys {
+		let legs = j["Legs"].as_array().unwrap();
+		assert_eq!(j["Arrival"], legs.last().unwrap()["End"], "the last walk counts: {j}");
+		let walked: i64 = legs.iter().filter(|l| l["Kind"] == "walk").map(|l| l["Distance"].as_i64().unwrap()).sum();
+		assert_eq!(j["Walk"].as_i64().unwrap(), walked);
+	}
+
 	use transit::planner::plan::{plan_with, PlanOptions};
 	let at = Some(base + 7 * 3600 + 50 * 60);
 	let ids = ["plain".to_string()];

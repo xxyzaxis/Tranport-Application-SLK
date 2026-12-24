@@ -177,8 +177,12 @@ fn build(providers: Vec<Arc<Provider>>, feeds: Vec<Arc<GtfsFeed>>, day: u32) -> 
 			continue;
 		}
 		for (fi, f) in feeds.iter().enumerate() {
-			for (o, d) in f.grid.within(&f.stop_lat, &f.stop_lon, lat[s], lon[s], 350.0, usize::MAX) {
+			for (o, d) in f.grid.within(&f.stop_lat, &f.stop_lon, lat[s], lon[s], 650.0, usize::MAX) {
 				let g = offsets[fi] + o;
+				// Bus and railway stations are often some streets apart, and everybody walks between them.
+				if d > 350.0 && (providers[fi].def.category == "rail") == (providers[fs].def.category == "rail") {
+					continue;
+				}
 				if g as usize == s || !served[g as usize] || f.guessed(o as usize) {
 					continue;
 				}

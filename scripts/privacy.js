@@ -8,7 +8,7 @@ const DP = 'https://dataprotection.gov.sk';
 
 const T = {
 	sk: {
-		Name: 'Slovenčina', Title: 'Ochrana osobných údajov', Date: 'Platí od 17. decembra 2026', Lead: 'Spoje môžete používať bez účtu. Nemáme reklamy, údaje nepredávame a nesledujeme, aké spoje si hľadáte.',
+		Name: 'Slovenčina', Title: 'Ochrana osobných údajov', Date: 'Platí od 24. decembra 2026', Lead: 'Spoje môžete používať bez účtu. Nemáme reklamy, údaje nepredávame a nesledujeme, aké spoje si hľadáte.',
 		Who: ['Kto za údaje zodpovedá', 'Prevádzkovateľ stránky slovaktransit.xyz a aplikácií Spoje', 'prevádzkovateľ projektu Spoje', 'Kontakt', 'projekt na GitHube', 'je verejný, nepíšte tam osobné údaje'],
 		What: 'Čo ukladáme a prečo', Head: ['Údaje', 'Prečo a na akom základe', 'Ako dlho'],
 		Rows: [
@@ -16,6 +16,7 @@ const T = {
 			['Prihlasovací kód', 'kód, ktorým prihlásite ďalšie zariadenie, a typ toho zariadenia', 'Aby sa dalo prihlásiť bez hesla (zmluva)', 'Niekoľko minút'],
 			['Synchronizačný kód', 'obľúbené, nastavenia, posledné hľadania a aktuálny plán cesty pod kódom, bez mena a e-mailu', 'Aby fungovala synchronizácia (zmluva)', '2 roky od posledného použitia'],
 			['Inteligentné hľadanie', 'text, ktorý napíšete ako otázku alebo na ktorý sa nič nenájde, a vybrané mesto. Spracuje ho AI v Cloudflare, bez mena, účtu a polohy', 'Aby hľadanie rozumelo otázkam (oprávnený záujem). Vypnete v Nastaveniach → Všeobecné.', 'Odpoveď na rovnaký text si pamätáme najviac 7 dní, bez toho, kto sa pýtal'],
+			['Hlas', 'nahrávka toho, čo poviete po ťuknutí na mikrofón (najviac 12 sekúnd), a vybrané mesto. AI v Cloudflare (Workers AI) ju zmení na text, bez mena, účtu a polohy. S textom sa potom zaobchádza ako pri inteligentnom hľadaní. Ak naša služba neodpovedá, aplikácia vám to povie a ďalší pokus môže použiť rozpoznávanie reči vášho prehliadača alebo telefónu podľa podmienok jeho výrobcu', 'Aby ste mohli cestu povedať namiesto písania (oprávnený záujem). Bez ťuknutia na mikrofón sa nič nenahráva.', 'Nahrávku neukladáme, po zmene na text zanikne'],
 			['Počítanie návštev', 'denné súčty podľa typu zariadenia, verzie a krajiny. Z IP adresy a typu prehliadača vypočítame odtlačok s náhodným kľúčom, aby sme vás za deň nezarátali dvakrát', 'Aby sme vedeli, koľko ľudí Spoje používa (oprávnený záujem, písm. f). Vypnete to v Nastaveniach → Údaje a súkromie.', 'Odtlačok aj kľúč sa vymažú nasledujúci deň pri prvej návšteve. Zostanú len súčty, z ktorých sa nedá zistiť, kto ste.'],
 			['Správcovia stránky', 'e-mail a záznam o tom, čo v správe zmenili', 'Bezpečnosť a možnosť vrátiť zmeny (oprávnený záujem)', '180 dní, alebo kým si nezmažú účet'],
 			['Ochrana pred zneužitím', 'IP adresa pri obmedzení počtu pokusov', 'Bezpečnosť (oprávnený záujem)', 'Asi minútu'],
@@ -30,7 +31,7 @@ const T = {
 		Complain: ['Sťažnosť', 'Úrad na ochranu osobných údajov SR', 'alebo úrad vo vašej krajine'], End: 'O nikom automaticky nerozhodujeme ani ho neprofilujeme. Ak máte menej ako 16 rokov, vytvorte si účet so súhlasom rodiča.',
 	},
 	en: {
-		Name: 'English', Title: 'Privacy policy', Date: 'In effect from December 17, 2026', Lead: 'You can use Spoje without an account. There are no ads, we do not sell data, and we do not track which connections you look up.',
+		Name: 'English', Title: 'Privacy policy', Date: 'In effect from December 24, 2026', Lead: 'You can use Spoje without an account. There are no ads, we do not sell data, and we do not track which connections you look up.',
 		Who: ['Who is responsible', 'The operator of slovaktransit.xyz and the Spoje apps', 'the operator of the Spoje project', 'Contact', 'the project on GitHub', 'it is public, so do not post personal data there'],
 		What: 'What we store and why', Head: ['Data', 'Why, and the legal basis', 'How long'],
 		Rows: [
@@ -38,6 +39,7 @@ const T = {
 			['Sign-in code', 'the code that signs in another device, and the type of that device', 'To let you sign in without the password (contract)', 'A few minutes'],
 			['Sync code', 'favorites, settings, recent searches and the current trip plan under the code, without a name or email', 'To provide sync (contract)', '2 years after the last use'],
 			['Smart search', 'the text you type as a question or that finds nothing, and the chosen city. AI at Cloudflare processes it, without your name, account or location', 'So that search understands questions (legitimate interest). Turn it off in Settings → General.', 'The answer to the same text is kept for up to 7 days, without who asked'],
+			['Voice', 'a recording of what you say after you tap the microphone (at most 12 seconds) and the chosen city. AI at Cloudflare (Workers AI) turns it into text, without your name, account or location. The text is then handled like in smart search. If our service does not answer, the app tells you, and the next try may use the speech recognition of your browser or phone under the terms of its maker', 'So that you can say a trip instead of typing it (legitimate interest). Nothing is recorded unless you tap the microphone.', 'The recording is not stored; it is gone once it has been turned into text'],
 			['Visit counting', 'daily totals by device type, version and country. We turn the IP address and browser type into a fingerprint with a random key, so that you are not counted twice in a day', 'To know how many people use Spoje (legitimate interest, point (f)). Turn it off in Settings → Data & privacy.', 'The fingerprint and the key are deleted at the first visit of the next day. Only totals remain, and they cannot show who you are.'],
 			['Site admins', 'email and a log of what they changed in the admin panel', 'Security and being able to undo changes (legitimate interest)', '180 days, or until they delete their account'],
 			['Abuse protection', 'IP address while limiting the number of attempts', 'Security (legitimate interest)', 'About a minute'],
@@ -52,7 +54,7 @@ const T = {
 		Complain: ['Complaint', 'the Slovak data protection authority', 'or the one in your country'], End: 'We make no automated decisions about you and do not profile you. If you are under 16, create an account with a parent’s consent.',
 	},
 	cs: {
-		Name: 'Čeština', Title: 'Ochrana osobních údajů', Date: 'Platí od 17. prosince 2026', Lead: 'Spoje můžete používat bez účtu. Nemáme reklamy, údaje neprodáváme a nesledujeme, jaká spojení hledáte.',
+		Name: 'Čeština', Title: 'Ochrana osobních údajů', Date: 'Platí od 24. prosince 2026', Lead: 'Spoje můžete používat bez účtu. Nemáme reklamy, údaje neprodáváme a nesledujeme, jaká spojení hledáte.',
 		Who: ['Kdo za údaje odpovídá', 'Provozovatel stránky slovaktransit.xyz a aplikací Spoje', 'provozovatel projektu Spoje', 'Kontakt', 'projekt na GitHubu', 'je veřejný, nepište tam osobní údaje'],
 		What: 'Co ukládáme a proč', Head: ['Údaje', 'Proč a na jakém základě', 'Jak dlouho'],
 		Rows: [
@@ -60,6 +62,7 @@ const T = {
 			['Přihlašovací kód', 'kód, kterým přihlásíte další zařízení, a typ toho zařízení', 'Aby se dalo přihlásit bez hesla (smlouva)', 'Několik minut'],
 			['Synchronizační kód', 'oblíbené, nastavení, poslední hledání a aktuální plán cesty pod kódem, beze jména a e-mailu', 'Aby fungovala synchronizace (smlouva)', '2 roky od posledního použití'],
 			['Chytré hledání', 'text, který napíšete jako otázku nebo na který se nic nenajde, a vybrané město. Zpracuje ho AI v Cloudflare, bez jména, účtu a polohy', 'Aby hledání rozumělo otázkám (oprávněný zájem). Vypnete v Nastavení → Obecné.', 'Odpověď na stejný text si pamatujeme nejvýše 7 dní, bez toho, kdo se ptal'],
+			['Hlas', 'nahrávka toho, co řeknete po klepnutí na mikrofon (nejvýše 12 sekund), a vybrané město. AI v Cloudflare (Workers AI) ji převede na text, bez jména, účtu a polohy. S textem se pak zachází jako u chytrého hledání. Pokud naše služba neodpovídá, aplikace vám to řekne a další pokus může použít rozpoznávání řeči vašeho prohlížeče nebo telefonu podle podmínek jeho výrobce', 'Abyste mohli cestu říct místo psaní (oprávněný zájem). Bez klepnutí na mikrofon se nic nenahrává.', 'Nahrávku neukládáme, po převodu na text zanikne'],
 			['Počítání návštěv', 'denní součty podle typu zařízení, verze a země. Z IP adresy a typu prohlížeče vypočítáme otisk s náhodným klíčem, abychom vás za den nezapočítali dvakrát', 'Abychom věděli, kolik lidí Spoje používá (oprávněný zájem, písm. f). Vypnete to v Nastavení → Údaje a soukromí.', 'Otisk i klíč se smažou následující den při první návštěvě. Zůstanou jen součty, ze kterých nelze zjistit, kdo jste.'],
 			['Správci stránky', 'e-mail a záznam o tom, co ve správě změnili', 'Bezpečnost a možnost vrátit změny (oprávněný zájem)', '180 dní, nebo dokud si nesmažou účet'],
 			['Ochrana před zneužitím', 'IP adresa při omezení počtu pokusů', 'Bezpečnost (oprávněný zájem)', 'Asi minutu'],
@@ -74,7 +77,7 @@ const T = {
 		Complain: ['Stížnost', 'slovenský úřad na ochranu osobních údajů', 'nebo úřad ve vaší zemi (v Česku ÚOOÚ)'], End: 'O nikom automaticky nerozhodujeme ani ho neprofilujeme. Pokud je vám méně než 16 let, vytvořte si účet se souhlasem rodiče.',
 	},
 	de: {
-		Name: 'Deutsch', Title: 'Datenschutzerklärung', Date: 'Gültig ab 17. Dezember 2026', Lead: 'Sie können Spoje ohne Konto nutzen. Es gibt keine Werbung, wir verkaufen keine Daten und verfolgen nicht, welche Verbindungen Sie suchen.',
+		Name: 'Deutsch', Title: 'Datenschutzerklärung', Date: 'Gültig ab 24. Dezember 2026', Lead: 'Sie können Spoje ohne Konto nutzen. Es gibt keine Werbung, wir verkaufen keine Daten und verfolgen nicht, welche Verbindungen Sie suchen.',
 		Who: ['Wer verantwortlich ist', 'Der Betreiber von slovaktransit.xyz und der Spoje-Apps', 'der Betreiber des Projekts Spoje', 'Kontakt', 'das Projekt auf GitHub', 'es ist öffentlich, schreiben Sie dort keine personenbezogenen Daten'],
 		What: 'Was wir speichern und warum', Head: ['Daten', 'Warum und auf welcher Grundlage', 'Wie lange'],
 		Rows: [
@@ -82,6 +85,7 @@ const T = {
 			['Anmeldecode', 'der Code, mit dem Sie ein weiteres Gerät anmelden, und die Art dieses Geräts', 'Damit Sie sich ohne Passwort anmelden können (Vertrag)', 'Einige Minuten'],
 			['Sync-Code', 'Favoriten, Einstellungen, letzte Suchen und der aktuelle Reiseplan unter dem Code, ohne Namen und E-Mail', 'Für die Synchronisierung (Vertrag)', '2 Jahre nach der letzten Nutzung'],
 			['Intelligente Suche', 'der Text, den Sie als Frage eingeben oder zu dem nichts gefunden wird, und die gewählte Stadt. KI bei Cloudflare verarbeitet ihn, ohne Namen, Konto und Standort', 'Damit die Suche Fragen versteht (berechtigtes Interesse). Abschalten unter Einstellungen → Allgemein.', 'Die Antwort auf denselben Text wird höchstens 7 Tage aufbewahrt, ohne wer gefragt hat'],
+			['Sprache', 'eine Aufnahme dessen, was Sie nach dem Tippen auf das Mikrofon sagen (höchstens 12 Sekunden), und die gewählte Stadt. KI bei Cloudflare (Workers AI) wandelt sie in Text um, ohne Namen, Konto und Standort. Der Text wird dann wie bei der intelligenten Suche behandelt. Antwortet unser Dienst nicht, sagt es Ihnen die App, und der nächste Versuch kann die Spracherkennung Ihres Browsers oder Telefons nach den Bedingungen des Herstellers nutzen', 'Damit Sie eine Fahrt sagen können, statt sie zu tippen (berechtigtes Interesse). Ohne Tippen auf das Mikrofon wird nichts aufgenommen.', 'Die Aufnahme wird nicht gespeichert und ist nach der Umwandlung in Text weg'],
 			['Besuchszählung', 'Tagessummen nach Gerätetyp, Version und Land. Aus IP-Adresse und Browsertyp berechnen wir mit einem zufälligen Schlüssel einen Fingerabdruck, damit Sie an einem Tag nicht doppelt gezählt werden', 'Um zu wissen, wie viele Menschen Spoje nutzen (berechtigtes Interesse, lit. f). Abschalten unter Einstellungen → Daten & Datenschutz.', 'Fingerabdruck und Schlüssel werden beim ersten Besuch des nächsten Tages gelöscht. Es bleiben nur Summen, die nicht zeigen, wer Sie sind.'],
 			['Administratoren', 'E-Mail und ein Protokoll ihrer Änderungen in der Verwaltung', 'Sicherheit und Rückgängigmachen von Änderungen (berechtigtes Interesse)', '180 Tage oder bis zur Löschung ihres Kontos'],
 			['Schutz vor Missbrauch', 'IP-Adresse bei der Begrenzung von Versuchen', 'Sicherheit (berechtigtes Interesse)', 'Etwa eine Minute'],
@@ -96,7 +100,7 @@ const T = {
 		Complain: ['Beschwerde', 'die slowakische Datenschutzbehörde', 'oder die Behörde in Ihrem Land'], End: 'Wir treffen keine automatisierten Entscheidungen über Sie und erstellen keine Profile. Wenn Sie unter 16 sind, erstellen Sie ein Konto mit Zustimmung eines Elternteils.',
 	},
 	hu: {
-		Name: 'Magyar', Title: 'Adatvédelmi tájékoztató', Date: 'Hatályos 2026. december 17-től', Lead: 'A Spoje fiók nélkül is használható. Nincsenek hirdetések, nem adunk el adatokat, és nem követjük, milyen járatokat keres.',
+		Name: 'Magyar', Title: 'Adatvédelmi tájékoztató', Date: 'Hatályos 2026. december 24-től', Lead: 'A Spoje fiók nélkül is használható. Nincsenek hirdetések, nem adunk el adatokat, és nem követjük, milyen járatokat keres.',
 		Who: ['Ki felel az adatokért', 'A slovaktransit.xyz oldal és a Spoje alkalmazások üzemeltetője', 'a Spoje projekt üzemeltetője', 'Kapcsolat', 'a projekt a GitHubon', 'nyilvános, ne írjon oda személyes adatot'],
 		What: 'Mit tárolunk és miért', Head: ['Adatok', 'Miért, és milyen jogalapon', 'Meddig'],
 		Rows: [
@@ -104,6 +108,7 @@ const T = {
 			['Bejelentkezési kód', 'a kód, amellyel egy másik eszközt bejelentkeztet, és annak típusa', 'Hogy jelszó nélkül is bejelentkezhessen (szerződés)', 'Néhány perc'],
 			['Szinkronkód', 'kedvencek, beállítások, legutóbbi keresések és az aktuális útiterv a kód alatt, név és e-mail nélkül', 'A szinkronizáláshoz (szerződés)', '2 év az utolsó használattól'],
 			['Okos keresés', 'a kérdésként beírt vagy találat nélküli szöveg és a kiválasztott város. A Cloudflare MI-je dolgozza fel, név, fiók és helyzet nélkül', 'Hogy a keresés értse a kérdéseket (jogos érdek). Kikapcsolható: Beállítások → Általános.', 'Az azonos szövegre adott választ legfeljebb 7 napig őrizzük, a kérdező nélkül'],
+			['Hang', 'annak felvétele, amit a mikrofonra koppintás után mond (legfeljebb 12 másodperc), és a kiválasztott város. A Cloudflare MI-je (Workers AI) alakítja szöveggé, név, fiók és helyzet nélkül. A szöveget ezután az okos kereséshez hasonlóan kezeljük. Ha a szolgáltatásunk nem válaszol, az alkalmazás szól, és a következő próbálkozás a böngésző vagy a telefon beszédfelismerését használhatja, annak gyártói feltételei szerint', 'Hogy gépelés helyett elmondhassa, hová utazik (jogos érdek). A mikrofonra koppintás nélkül semmi sem rögzül.', 'A felvételt nem tároljuk, a szöveggé alakítás után megszűnik'],
 			['Látogatásszámlálás', 'napi összesítések eszköztípus, verzió és ország szerint. Az IP-címből és a böngésző típusából véletlen kulccsal ujjlenyomatot számítunk, hogy egy nap ne számoljuk kétszer', 'Hogy tudjuk, hányan használják a Spojét (jogos érdek, f) pont). Kikapcsolható: Beállítások → Adatok és adatvédelem.', 'Az ujjlenyomat és a kulcs a következő nap első látogatásakor törlődik. Csak összesítések maradnak, amelyekből nem derül ki, ki Ön.'],
 			['Az oldal kezelői', 'e-mail-cím és napló arról, mit módosítottak', 'Biztonság és a módosítások visszavonása (jogos érdek)', '180 nap, vagy amíg nem törlik a fiókjukat'],
 			['Visszaélés elleni védelem', 'IP-cím a próbálkozások korlátozásakor', 'Biztonság (jogos érdek)', 'Körülbelül egy perc'],
@@ -118,7 +123,7 @@ const T = {
 		Complain: ['Panasz', 'a szlovák adatvédelmi hatóság', 'vagy az Ön országának hatósága (Magyarországon a NAIH)'], End: 'Senkiről nem hozunk automatikus döntést, és nem készítünk profilt. Ha 16 évesnél fiatalabb, szülői hozzájárulással hozzon létre fiókot.',
 	},
 	pl: {
-		Name: 'Polski', Title: 'Polityka prywatności', Date: 'Obowiązuje od 17 grudnia 2026', Lead: 'Ze Spoje można korzystać bez konta. Nie ma reklam, nie sprzedajemy danych i nie śledzimy, jakich połączeń szukasz.',
+		Name: 'Polski', Title: 'Polityka prywatności', Date: 'Obowiązuje od 24 grudnia 2026', Lead: 'Ze Spoje można korzystać bez konta. Nie ma reklam, nie sprzedajemy danych i nie śledzimy, jakich połączeń szukasz.',
 		Who: ['Kto odpowiada za dane', 'Operator strony slovaktransit.xyz i aplikacji Spoje', 'operator projektu Spoje', 'Kontakt', 'projekt na GitHubie', 'jest publiczny, nie podawaj tam danych osobowych'],
 		What: 'Co przechowujemy i dlaczego', Head: ['Dane', 'Dlaczego i na jakiej podstawie', 'Jak długo'],
 		Rows: [
@@ -126,6 +131,7 @@ const T = {
 			['Kod logowania', 'kod, którym logujesz kolejne urządzenie, i rodzaj tego urządzenia', 'Aby można było zalogować się bez hasła (umowa)', 'Kilka minut'],
 			['Kod synchronizacji', 'ulubione, ustawienia, ostatnie wyszukiwania i bieżący plan podróży pod kodem, bez imienia i e-maila', 'Aby działała synchronizacja (umowa)', '2 lata od ostatniego użycia'],
 			['Inteligentne wyszukiwanie', 'tekst wpisany jako pytanie lub bez wyników oraz wybrane miasto. Przetwarza go AI w Cloudflare, bez imienia, konta i lokalizacji', 'Aby wyszukiwanie rozumiało pytania (uzasadniony interes). Wyłączysz w Ustawienia → Ogólne.', 'Odpowiedź na ten sam tekst przechowujemy do 7 dni, bez informacji, kto pytał'],
+			['Głos', 'nagranie tego, co powiesz po dotknięciu mikrofonu (najwyżej 12 sekund), oraz wybrane miasto. AI w Cloudflare (Workers AI) zamienia je na tekst, bez imienia, konta i lokalizacji. Z tekstem postępujemy potem jak przy inteligentnym wyszukiwaniu. Jeśli nasza usługa nie odpowiada, aplikacja o tym powie, a kolejna próba może użyć rozpoznawania mowy przeglądarki lub telefonu na warunkach ich producenta', 'Aby można było powiedzieć trasę zamiast ją wpisywać (uzasadniony interes). Bez dotknięcia mikrofonu nic się nie nagrywa.', 'Nagrania nie przechowujemy, znika po zamianie na tekst'],
 			['Liczenie wizyt', 'dzienne sumy według rodzaju urządzenia, wersji i kraju. Z adresu IP i rodzaju przeglądarki obliczamy odcisk z losowym kluczem, aby w ciągu dnia nie policzyć cię dwa razy', 'Aby wiedzieć, ile osób korzysta ze Spoje (prawnie uzasadniony interes, lit. f). Wyłączysz to w Ustawienia → Dane i prywatność.', 'Odcisk i klucz są usuwane przy pierwszej wizycie następnego dnia. Zostają tylko sumy, z których nie wynika, kim jesteś.'],
 			['Administratorzy strony', 'e-mail i dziennik zmian wprowadzonych w panelu', 'Bezpieczeństwo i możliwość cofnięcia zmian (prawnie uzasadniony interes)', '180 dni lub do usunięcia konta'],
 			['Ochrona przed nadużyciami', 'adres IP przy ograniczaniu liczby prób', 'Bezpieczeństwo (prawnie uzasadniony interes)', 'Około minuty'],
@@ -140,7 +146,7 @@ const T = {
 		Complain: ['Skarga', 'słowacki urząd ochrony danych', 'lub urząd w twoim kraju (w Polsce UODO)'], End: 'Nie podejmujemy automatycznych decyzji ani nie tworzymy profili. Jeśli masz mniej niż 16 lat, załóż konto za zgodą rodzica.',
 	},
 	uk: {
-		Name: 'Українська', Title: 'Політика приватності', Date: 'Діє з 17 грудня 2026 року', Lead: 'Spoje можна користуватися без облікового запису. Немає реклами, ми не продаємо даних і не відстежуємо, які рейси ви шукаєте.',
+		Name: 'Українська', Title: 'Політика приватності', Date: 'Діє з 24 грудня 2026 року', Lead: 'Spoje можна користуватися без облікового запису. Немає реклами, ми не продаємо даних і не відстежуємо, які рейси ви шукаєте.',
 		Who: ['Хто відповідає за дані', 'Оператор сайту slovaktransit.xyz і застосунків Spoje', 'оператор проєкту Spoje', 'Контакт', 'проєкт на GitHub', 'він публічний, не пишіть там персональних даних'],
 		What: 'Що ми зберігаємо і навіщо', Head: ['Дані', 'Навіщо і на якій підставі', 'Як довго'],
 		Rows: [
@@ -148,6 +154,7 @@ const T = {
 			['Код входу', 'код, яким ви входите на іншому пристрої, і тип цього пристрою', 'Щоб можна було увійти без пароля (договір)', 'Кілька хвилин'],
 			['Код синхронізації', 'обране, налаштування, останні пошуки й поточний план поїздки під кодом, без імені та пошти', 'Щоб працювала синхронізація (договір)', '2 роки після останнього використання'],
 			['Розумний пошук', 'текст, який ви пишете як запитання або за яким нічого не знайдено, і вибране місто. Його обробляє ШІ в Cloudflare, без імені, облікового запису та місцезнаходження', 'Щоб пошук розумів запитання (законний інтерес). Вимкнути можна в Налаштування → Загальні.', 'Відповідь на той самий текст зберігається до 7 днів, без того, хто питав'],
+			['Голос', 'запис того, що ви скажете після натискання на мікрофон (щонайбільше 12 секунд), і вибране місто. ШІ в Cloudflare (Workers AI) перетворює його на текст, без імені, облікового запису й місцеположення. Далі з текстом поводимося так само, як у розумному пошуку. Якщо наша служба не відповідає, застосунок повідомить про це, а наступна спроба може використати розпізнавання мовлення вашого браузера чи телефона за умовами його виробника', 'Щоб маршрут можна було сказати, а не писати (законний інтерес). Без натискання на мікрофон нічого не записується.', 'Запис не зберігаємо, після перетворення на текст він зникає'],
 			['Підрахунок відвідувань', 'денні суми за типом пристрою, версією та країною. З IP-адреси й типу браузера ми обчислюємо відбиток із випадковим ключем, щоб не порахувати вас двічі за день', 'Щоб знати, скільки людей користується Spoje (законний інтерес, п. f). Вимикається в Налаштування → Дані та приватність.', 'Відбиток і ключ видаляються під час першого відвідування наступного дня. Залишаються лише суми, з яких не видно, хто ви.'],
 			['Адміністратори сайту', 'ел. пошта й журнал змін, які вони внесли', 'Безпека та можливість скасувати зміни (законний інтерес)', '180 днів або доки вони не видалять обліковий запис'],
 			['Захист від зловживань', 'IP-адреса під час обмеження кількості спроб', 'Безпека (законний інтерес)', 'Приблизно хвилину'],
@@ -162,7 +169,7 @@ const T = {
 		Complain: ['Скарга', 'словацький орган із захисту даних', 'або орган у вашій країні'], End: 'Ми не ухвалюємо автоматичних рішень і не створюємо профілів. Якщо вам менше 16 років, створіть обліковий запис за згодою батьків.',
 	},
 	ru: {
-		Name: 'Русский', Title: 'Политика конфиденциальности', Date: 'Действует с 17 декабря 2026 года', Lead: 'Spoje можно пользоваться без учётной записи. Нет рекламы, мы не продаём данные и не отслеживаем, какие рейсы вы ищете.',
+		Name: 'Русский', Title: 'Политика конфиденциальности', Date: 'Действует с 24 декабря 2026 года', Lead: 'Spoje можно пользоваться без учётной записи. Нет рекламы, мы не продаём данные и не отслеживаем, какие рейсы вы ищете.',
 		Who: ['Кто отвечает за данные', 'Оператор сайта slovaktransit.xyz и приложений Spoje', 'оператор проекта Spoje', 'Контакт', 'проект на GitHub', 'он публичный, не пишите там личных данных'],
 		What: 'Что мы храним и зачем', Head: ['Данные', 'Зачем и на каком основании', 'Как долго'],
 		Rows: [
@@ -170,6 +177,7 @@ const T = {
 			['Код входа', 'код, которым вы входите на другом устройстве, и тип этого устройства', 'Чтобы можно было войти без пароля (договор)', 'Несколько минут'],
 			['Код синхронизации', 'избранное, настройки, последние поиски и текущий план поездки под кодом, без имени и почты', 'Чтобы работала синхронизация (договор)', '2 года после последнего использования'],
 			['Умный поиск', 'текст, который вы пишете как вопрос или по которому ничего не найдено, и выбранный город. Его обрабатывает ИИ в Cloudflare, без имени, учётной записи и местоположения', 'Чтобы поиск понимал вопросы (законный интерес). Отключить можно в Настройки → Общие.', 'Ответ на тот же текст хранится до 7 дней, без того, кто спрашивал'],
+			['Голос', 'запись того, что вы скажете после нажатия на микрофон (не более 12 секунд), и выбранный город. ИИ в Cloudflare (Workers AI) превращает её в текст, без имени, учётной записи и местоположения. Дальше с текстом обращаемся так же, как в умном поиске. Если наша служба не отвечает, приложение сообщит об этом, а следующая попытка может использовать распознавание речи вашего браузера или телефона на условиях его производителя', 'Чтобы маршрут можно было сказать, а не писать (законный интерес). Без нажатия на микрофон ничего не записывается.', 'Запись не хранится, после превращения в текст она исчезает'],
 			['Подсчёт посещений', 'дневные суммы по типу устройства, версии и стране. Из IP-адреса и типа браузера мы вычисляем отпечаток со случайным ключом, чтобы не посчитать вас дважды за день', 'Чтобы знать, сколько людей пользуется Spoje (законный интерес, п. f). Отключается в Настройки → Данные и конфиденциальность.', 'Отпечаток и ключ удаляются при первом посещении на следующий день. Остаются только суммы, по которым нельзя узнать, кто вы.'],
 			['Администраторы сайта', 'эл. почта и журнал внесённых ими изменений', 'Безопасность и возможность отменить изменения (законный интерес)', '180 дней или пока они не удалят учётную запись'],
 			['Защита от злоупотреблений', 'IP-адрес при ограничении числа попыток', 'Безопасность (законный интерес)', 'Около минуты'],

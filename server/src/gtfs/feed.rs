@@ -236,7 +236,7 @@ impl GtfsFeed {
 		read_table(b, |c, r| {
 			let k = *cols.get_or_insert_with(|| [c.col("stop_id"), c.col("stop_name"), c.col("stop_lat"), c.col("stop_lon"), c.col("parent_station"), c.col("platform_code"), c.col("location_type")]);
 			self.stop_ids.push(r.get(k[0]).to_string());
-			self.stop_names.push(r.get(k[1]).to_string());
+			self.stop_names.push(r.get(k[1]).replace(",,", ", "));
 			self.stop_lat.push(r.get(k[2]).trim().parse().unwrap_or(0.0));
 			self.stop_lon.push(r.get(k[3]).trim().parse().unwrap_or(0.0));
 			parents.push(r.get(k[4]).to_string());

@@ -159,11 +159,25 @@ export function lineColor(line) {
 	return colorOfLine(line.Mode, generic ? null : line.Color, null, line.Name);
 }
 
+function light(hex) {
+	const m = /^#?([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(hex);
+	if (!m) return null;
+	const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16) / 255).map((x) => (x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4));
+	return .2126 * r + .7152 * g + .0722 * b;
+}
+
+// How well two colors can be told apart, 1 to 21. A color that is not plain hex counts as fine.
+function contrast(a, b) {
+	const [x, y] = [light(a), light(b)];
+	return x === null || y === null ? 21 : (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+}
+
 export function badge(line, cls = '') {
 	if (!line) return null;
 	const generic = (getCatalog()?.Providers ?? []).some((p) => p.Color && p.Color.toLowerCase() === String(line.Color ?? '').toLowerCase());
 	const color = lineColor(line);
-	return h('span', { class: `badge ${cls}`.trim(), 'data-tip': lineTip(line), style: { '--c': color, '--tc': generic || !line.TextColor ? '#fff' : line.TextColor } }, line.Name);
+	const own = generic || !line.TextColor ? '#ffffff' : line.TextColor;
+	return h('span', { class: `badge ${cls}`.trim(), 'data-tip': lineTip(line), style: { '--c': color, '--tc': contrast(color, own) < 3.2 ? (contrast(color, '#ffffff') > contrast(color, '#14161b') ? '#ffffff' : '#14161b') : own } }, line.Name);
 }
 
 export function modeIcons(modes, cls = 's') {
@@ -297,7 +311,7 @@ export function placeRow(p, onClick, { departures = true, query = '', fav = fals
 				p.Dist !== undefined && p.Dist !== null ? dist(p.Dist) : null,
 				departures && p.Departures?.length ? null : h('span', { class: 'lines' }, (p.Lines ?? []).slice(0, 8).map((l) => badge(l))),
 			),
-			departures && p.Departures?.length ? h('span', { class: 't2' }, p.Departures.slice(0, cfg('NearbyDepartures')).map((d) => h('span', { style: { display: 'inline-flex', gap: '4px', alignItems: 'center', marginRight: '6px' }, 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + cfg('GraceScheduled') }, badge(d.Line), d.Status === 'cancelled' ? h('span', { class: 'dl bad' }, '×') : countdownEl(d, resolve(d).Live ? 'dl ok' : '')))) : null,
+			departures && p.Departures?.length ? h('span', { class: 't2 nd' }, p.Departures.slice(0, cfg('NearbyDepartures')).map((d) => h('span', { class: 'ndep', 'data-gone': goneAt(d), 'data-gone-sched': d.Scheduled + cfg('GraceScheduled') }, badge(d.Line), d.Headsign ? h('span', { class: 'hs' }, d.Headsign) : null, d.Status === 'cancelled' ? h('span', { class: 'dl bad' }, '×') : countdownEl(d, resolve(d).Live ? 'dl ok' : '')))) : null,
 		),
 		icon('chev', 's'),
 	);

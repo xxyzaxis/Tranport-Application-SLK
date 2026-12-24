@@ -3,6 +3,7 @@ import { modern } from '../core/design.js';
 import { cfg } from '../core/remote.js';
 import { t } from '../core/i18n.js';
 import { api, isAbort } from '../core/api.js';
+import { findPlaces } from '../core/find.js';
 import { store } from '../core/store.js';
 import { city, enabled, usable, usableIds, provider, getCatalog } from '../core/catalog.js';
 import { LiveTask } from '../core/live.js';
@@ -14,10 +15,11 @@ import { flyTo, setMe, on, whenMap } from '../ui/map.js';
 import { homeParts } from '../core/layout.js';
 import { pref } from '../core/prefs.js';
 import { currentPlan } from '../core/plans.js';
-import { allWays, setWays } from '../core/ways.js';
+import { allWays, cityWithoutBuses, setWays } from '../core/ways.js';
 import { favOnly, favoriteDepartures } from '../core/favorites.js';
 import { smartBox } from './smart.js';
-import { stopHash, mapStopHash, mapFeed, addRecentPlace, favoriteTripRows } from './shared.js';
+import { stopHash, mapStopHash, mapFeed, addRecentPlace, favoriteTripRows, openTrip } from './shared.js';
+import { openVoice, voiceSupported } from '../ui/voice.js';
 
 export function statusNotes(providers) {
 	const out = [];
@@ -58,12 +60,18 @@ export function mount(el, args, ctx) {
 	const ways = category === 'city' && cfg('TabPlanner') ? allWays() : [];
 	const plan = category === 'city' && cfg('TabPlanner') ? currentPlan() : null;
 	const myPlan = plan ? h('button', { class: 'row planrow', type: 'button', onclick: () => ctx.go('planner') }, h('span', { class: 'ico' }, icon('flag')), h('div', { class: 'main' }, h('span', { class: 't1' }, `${plan.From.Label} → ${plan.To.Label}`), h('span', { class: 't2' }, [t('PN_Mine'), plan.Trip ? `${hm(plan.Trip.Departure)} – ${hm(plan.Trip.Arrival)}` : ''].filter(Boolean).join(' · '))), icon('chev', 's')) : null;
-	const planBtn = ways.length ? h('button', { class: 'row planrow', type: 'button', onclick: () => {
+	const planBtn = ways.length ? h('div', { class: 'gobox' }, h('button', { class: 'plango', type: 'button', onclick: () => {
 		setWays(ways);
 		sessionStorage.setItem('sp.newplan', '1');
 		ctx.go('planner');
-	} }, h('span', { class: 'ico' }, icon('route')), h('div', { class: 'main' }, h('span', { class: 't1' }, t('PlanTrip')), h('span', { class: 't2' }, ways.map((id) => provider(id).Short).join(' · '))), icon('chev', 's')) : null;
-	patch(el, header, searchBar, smart.el, results, body);
+	} }, icon('route'), h('span', null, h('b', null, t('PL_Where')), h('small', null, t('PL_WhereSub')))),
+		voiceSupported() ? h('button', { class: 'gosay', type: 'button', 'aria-label': t('PL_Say'), title: t('PL_Say'), onclick: () => openVoice({ onRoute: (r) => openTrip(r, ctx.go), onText: (text) => {
+			search.value = text;
+			search.dispatchEvent(new Event('input'));
+			search.focus();
+		} }) }, icon('mic')) : null) : null;
+	const planOn = homeParts().some((x) => x.Id === 'plan' && x.On);
+	patch(el, header, planOn ? planBtn : null, searchBar, smart.el, results, body);
 
 	function showRecent() {
 		const recent = store.Get('recent').Places.filter((p) => !p.Category || p.Category === category).slice(0, 5);
@@ -85,6 +93,7 @@ export function mount(el, args, ctx) {
 	}
 
 	const notes = [];
+	if (category === 'city' && cityWithoutBuses(c) && !cityProviders.length) notes.push(note(t('PL_NoCity', { city: c.Name }), null, 'warn'));
 	if (noCityData && cityProviders.length) notes.push(note(t('NoCityData', { name: cityProviders[0].Short }), fallbackIds.length ? t('NoCityDataSub') : null));
 	if (!scope().length) notes.push(empty(t('NoData')));
 	notes.push(...statusNotes(usable(category)));
@@ -93,7 +102,7 @@ export function mount(el, args, ctx) {
 	const parts = homeParts().filter((x) => x.On).map((x) => x.Id);
 	const shown = (id) => parts.includes(id);
 	const part = {
-		plan: [myPlan, planBtn],
+		plan: myPlan,
 		news: live.disruptions,
 		favorites: live.favs,
 		tickets: ticketButtons(usable(category)),
@@ -122,7 +131,7 @@ export function mount(el, args, ctx) {
 				const digits = /\d/.test(q);
 				const tripScope = [...new Set([...(category === 'regional' ? scope() : []), ...usableIds('rail')])];
 				const [r, tr, ln] = await Promise.all([
-					api('/api/stops/search', { signal: searchCtl.signal, params: { q, providers: scope(), lat: pos?.Lat?.toFixed(4), lon: pos?.Lon?.toFixed(4) } }),
+					findPlaces(q, { signal: searchCtl.signal, providers: scope(), pos }),
 					tripScope.length && (digits || q.length >= 4) ? api('/api/trips/search', { signal: searchCtl.signal, params: { q, providers: tripScope } }).catch(() => ({ Trips: [] })) : { Trips: [] },
 					scope().length ? api('/api/lines', { ttl: 600000, params: { providers: scope() } }).catch(() => ({ Lines: [] })) : { Lines: [] },
 				]);

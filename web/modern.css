@@ -391,3 +391,7 @@ html.wide-settings .setx-nav{top:70px;max-height:calc(100dvh - 84px);min-height:
 .depbar{min-height:35px}
 .depbar .search,.depbar .dd{height:31px;min-height:0}
 .xfer.warn{width:100%;border-top:0}
+.tk{color:var(--ink);background:var(--bg2)}
+.tk svg.i{color:var(--acc)}
+.tk-stub{border-left-color:var(--line2)}
+@media(max-width:380px){.tabs button,:lang(uk) .tabs button,:lang(ru) .tabs button{font-size:9.5px;letter-spacing:-.04em}}

@@ -31,6 +31,7 @@ struct WalkParent {
 	dur: i32,
 }
 
+#[derive(Clone)]
 pub struct Options {
 	pub max_rounds: usize,
 	pub min_transfer: i32,
@@ -145,7 +146,7 @@ pub fn raptor_with(net: &Network, access: &[(u32, i32)], egress: &[(u32, i32)], 
 						continue;
 					}
 					let walked = k > 1 && prev_walk.get(s).map(|x| x.is_some()).unwrap_or(false);
-					let need = ready.saturating_add(if k > 1 && !walked { min_transfer } else { 0 });
+					let need = ready.saturating_add(if k == 1 { 0 } else if walked { (min_transfer - 60).max(0) } else { min_transfer });
 					let limit = trip.unwrap_or(p.trips.len());
 					if let Some(t) = trip {
 						if p.trips[t].times[i * 2 + 1] < need {

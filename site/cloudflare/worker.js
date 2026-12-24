@@ -5,6 +5,7 @@ import { Live } from './live.js';
 import { TRAFFIC, fetchKey, pick } from './feeds.js';
 import { cleanMark } from './marks.js';
 import { cleanAsk, understand } from './ask.js';
+import { takeSound, transcribe } from './hear.js';
 import { Account, accountRoute, accountByEmail, identify, normEmail } from './accounts.js';
 
 export { Account, Live, Room };
@@ -551,6 +552,18 @@ async function askRoute(req, env, ctx) {
 	return out ? json(out) : json({ Error: 'unavailable' }, 503);
 }
 
+// Speech to text for people who say where they are and where they want to go.
+async function hearRoute(req, u, env) {
+	if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+	if (req.method !== 'POST') return json({ Error: 'method' }, 405);
+	if (await limited(env, 'HEAR_LIMIT', req, 'hear')) return json({ Error: 'slow-down' }, 429);
+	if (!await allowed(env, 'SmartSearch')) return json({ Error: 'closed' }, 403);
+	const sound = await takeSound(req).catch(() => ({ Error: 'bad-body' }));
+	if (sound.Error) return json({ Error: sound.Error }, sound.Error === 'too-large' ? 413 : 400);
+	const out = await transcribe(env, sound.Bytes, u.searchParams.get('city') ?? '').catch(() => null);
+	return out ? json(out) : json({ Error: 'unavailable' }, 503);
+}
+
 export default {
 	async fetch(req, env, ctx) {
 		const u = new URL(req.url);
@@ -558,6 +571,7 @@ export default {
 		if (u.pathname.startsWith('/account/')) return accountRoute(req, u, env, async (uid) => (await ask(env, `admins/role?uid=${uid}`))?.role ?? '', () => allowed(env, 'SignupOpen'));
 		if (u.pathname.startsWith('/sync/')) return sync(req, u, env);
 		if (u.pathname === '/ask') return askRoute(req, env, ctx);
+		if (u.pathname === '/hear') return hearRoute(req, u, env);
 		if (u.pathname.startsWith('/download/')) return download(req, u.pathname.slice(10), env, ctx);
 		if (u.pathname.startsWith('/hub/')) return hubRoute(req, u, env);
 		if (u.pathname === '/up/time') return new Response(JSON.stringify({ Now: Date.now() }), { headers: { ...cors, 'content-type': 'application/json' } });

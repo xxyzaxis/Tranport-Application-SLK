@@ -52,7 +52,7 @@ export const SCHEMA = [
 		num('FavDepartures', 'Departures under each favorite', 3, 1, 8, 1),
 	] },
 	{ id: 'search', page: 'lists', label: 'Search', items: [
-		flag('SmartSearch', 'Smart search (AI)', true, 'Helps when someone types a question or nothing is found. If it fails or the free daily limit is used up, the normal search works as before.'),
+		flag('SmartSearch', 'Smart search and voice (AI)', true, 'Helps when someone types a question or nothing is found, and turns speech into text. If it fails or the free daily limit is used up, the normal search works as before.'),
 	] },
 	{ id: 'nearby', page: 'lists', label: 'Stops nearby', items: [
 		num('NearbyCity', 'How far to look in a city', 900, 200, 3000, 100, 'm'),
@@ -69,7 +69,7 @@ export const SCHEMA = [
 		flag('StopTimetable', 'Full timetable button', true),
 	] },
 	{ id: 'planner', page: 'lists', label: 'Planner', items: [
-		num('PlanCount', 'Journeys to offer', 6, 2, 8, 1),
+		num('PlanCount', 'Journeys to offer', 8, 2, 12, 1),
 	] },
 	{ id: 'sync', page: 'sync', label: 'Syncing', items: [
 		flag('SyncOpen', 'People can create new sync codes', true, 'Codes that already exist keep working.'),
