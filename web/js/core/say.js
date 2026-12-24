@@ -45,15 +45,15 @@ const VAGUE = /^(?:bus|buses|tram|train|trains|busy|autobus[^ ]*|vlak[^ ]*|zug|b
 
 // Hours as people say them: "eight", "o ôsmej", "na ôsmu", "po dziewiątej", "половина девятого".
 const HOURS = {
-	1: 'one|jednej|jedne|jednu|jedna|prvej|prvu|pierwszej|pierwsza|eins|ein|egy|першіи|першои|першу|час|первого|jeden', 2: 'two|druhej|druhe|druhu|dve|drugiej|druga|zwei|ket|ketto|другіи|другу|два|второго', 3: 'three|tretej|treti|tretiu|tri|trzeciej|trzecia|drei|harom|третіи|третю|три|третьего',
-	4: 'four|stvrtej|stvrtu|styri|ctvrte|ctvrtou|ctyri|czwartej|czwarta|vier|negy|четвертіи|четверту|четыре|четвертого', 5: 'five|piatej|piatu|pat|pate|patou|pet|piata|funf|ot|пятіи|пяту|пять|пятого', 6: 'six|siestej|siestu|sest|seste|sestou|szostej|szosta|sechs|hat|шостіи|шосту|шесть|шестого',
-	7: 'seven|siedmej|siedmu|sedem|sedme|sedm|sedmou|siodmej|siodma|sieben|het|сьоміи|сьому|семь|седьмого', 8: 'eight|osmej|osmu|osem|osme|osm|osmou|osma|acht|nyolc|восьміи|восьму|восемь|восьмого', 9: 'nine|deviatej|deviatu|devat|devate|devet|devatou|dziewiatej|dziewiata|neun|kilenc|девятіи|девяту|девять|девятого',
-	10: 'ten|desiatej|desiatu|desat|desate|deset|desatou|dziesiatej|dziesiata|zehn|tiz|десятіи|десяту|десять|десятого', 11: 'eleven|jedenastej|jedenastu|jedenast|jedenacte|jedenact|jedenactou|jedenasta|elf|tizenegy|одинадцятіи|одинадцяту|одиннадцать|одиннадцатого', 12: 'twelve|dvanastej|dvanastu|dvanast|dvanacte|dvanact|dvanactou|dwunastej|dwunasta|zwolf|tizenketto|tizenket|дванадцятіи|дванадцяту|двенадцать|двенадцатого',
-	13: 'thirteen|trinastej|trinact|trinacte|trzynastej|dreizehn|tizenharom|тринадцятіи|тринадцать', 14: 'fourteen|strnastej|ctrnact|ctrnacte|czternastej|vierzehn|tizennegy|чотирнадцятіи|четырнадцать', 15: 'patnastej|patnacte|pietnastej|tizenot|пятнадцятіи', 16: 'sixteen|sestnastej|sestnact|sestnacte|szesnastej|sechzehn|tizenhat|шістнадцятіи|шестнадцать',
-	17: 'seventeen|sedemnastej|sedmnact|sedmnacte|siedemnastej|siebzehn|tizenhet|сімнадцятіи|семнадцать', 18: 'eighteen|osemnastej|osmnact|osmnacte|osiemnastej|achtzehn|tizennyolc|вісімнадцятіи|восемнадцать', 19: 'nineteen|devatnastej|devatenact|devatenacte|dziewietnastej|neunzehn|tizenkilenc|девятнадцятіи|девятнадцать',
-	20: 'dvadsiatej|dvacate|dwudziestej|двадцятіи', 21: 'dvadsiatej prvej|dvadsatjeden|dvacate prvni|dwudziestej pierwszej|einundzwanzig|huszonegy|двадцять першіи|двадцать один', 22: 'dvadsiatej druhej|dvadsatdva|dvacate druhe|dwudziestej drugiej|zweiundzwanzig|huszonket|двадцять другіи|двадцать два', 23: 'dvadsiatej tretej|dvadsattri|dvacate treti|dwudziestej trzeciej|dreiundzwanzig|huszonharom|двадцять третіи|двадцать три',
+	1: 'перша|one|jednej|jedne|jednu|jedna|prvej|prvu|pierwszej|pierwsza|eins|ein|egy|першіи|першои|першу|час|первого|jeden', 2: 'друга|two|druhej|druhe|druhu|dve|drugiej|druga|zwei|ket|ketto|другіи|другу|два|второго', 3: 'третя|three|tretej|treti|tretiu|tri|trzeciej|trzecia|drei|harom|третіи|третю|три|третьего',
+	4: 'четверта|four|stvrtej|stvrtu|styri|ctvrte|ctvrtou|ctyri|czwartej|czwarta|vier|negy|четвертіи|четверту|четыре|четвертого', 5: 'пята|five|piatej|piatu|pat|pate|patou|pet|piata|funf|ot|пятіи|пяту|пять|пятого', 6: 'шоста|six|siestej|siestu|sest|seste|sestou|szostej|szosta|sechs|hat|шостіи|шосту|шесть|шестого',
+	7: 'сьома|seven|siedmej|siedmu|sedem|sedme|sedm|sedmou|siodmej|siodma|sieben|het|сьоміи|сьому|семь|седьмого', 8: 'восьма|eight|osmej|osmu|osem|osme|osm|osmou|osma|acht|nyolc|восьміи|восьму|восемь|восьмого', 9: 'девята|nine|deviatej|deviatu|devat|devate|devet|devatou|dziewiatej|dziewiata|neun|kilenc|девятіи|девяту|девять|девятого',
+	10: 'десята|ten|desiatej|desiatu|desat|desate|deset|desatou|dziesiatej|dziesiata|zehn|tiz|десятіи|десяту|десять|десятого', 11: 'одинадцята|eleven|jedenastej|jedenastu|jedenast|jedenacte|jedenact|jedenactou|jedenasta|elf|tizenegy|одинадцятіи|одинадцяту|одиннадцать|одиннадцатого', 12: 'дванадцята|дванадцяту|twelve|dvanastej|dvanastu|dvanast|dvanacte|dvanact|dvanactou|dwunastej|dwunasta|zwolf|tizenketto|tizenket|дванадцятіи|дванадцяту|двенадцать|двенадцатого',
+	13: 'trinast|trinastu|thirteen|trinastej|trinact|trinacte|trzynastej|dreizehn|tizenharom|тринадцятіи|тринадцать', 14: 'чотирнадцята|czternasta|strnast|strnastu|fourteen|strnastej|ctrnact|ctrnacte|czternastej|vierzehn|tizennegy|чотирнадцятіи|четырнадцать', 15: 'patnast|пятнадцята|pietnasta|patnastu|patnastej|patnacte|pietnastej|tizenot|пятнадцятіи', 16: 'шістнадцята|szesnasta|sestnast|sestnastu|sixteen|sestnastej|sestnact|sestnacte|szesnastej|sechzehn|tizenhat|шістнадцятіи|шестнадцать',
+	17: 'сімнадцята|siedemnasta|sedemnast|sedemnastu|seventeen|sedemnastej|sedmnact|sedmnacte|siedemnastej|siebzehn|tizenhet|сімнадцятіи|семнадцать', 18: 'вісімнадцята|osiemnasta|osemnast|osemnastu|eighteen|osemnastej|osmnact|osmnacte|osiemnastej|achtzehn|tizennyolc|вісімнадцятіи|восемнадцать', 19: 'девятнадцята|dziewietnasta|devatnast|devatnastu|nineteen|devatnastej|devatenact|devatenacte|dziewietnastej|neunzehn|tizenkilenc|девятнадцятіи|девятнадцать',
+	20: 'двадцята|dwudziesta|dvadsiatu|dvadsiatej|dvacate|dwudziestej|двадцятіи', 21: 'dvadsat jedna|dvadsiatej prvej|dvadsatjeden|dvacate prvni|dwudziestej pierwszej|einundzwanzig|huszonegy|двадцять першіи|двадцать один', 22: 'dvadsat dva|dvadsiatej druhej|dvadsatdva|dvacate druhe|dwudziestej drugiej|zweiundzwanzig|huszonket|двадцять другіи|двадцать два', 23: 'dvadsat tri|dvadsiatej tretej|dvadsattri|dvacate treti|dwudziestej trzeciej|dreiundzwanzig|huszonharom|двадцять третіи|двадцать три',
 };
-const MINUTES = { 0: 'oclock', 5: 'five', 10: 'ten|desat|deset|zehn|tiz|dziesiec|десять', 15: 'fifteen|patnast|patnact|funfzehn|tizenot|pietnascie|пятнадцять|пятнадцать', 20: 'twenty|dvadsat|dvacet|zwanzig|husz|dwadziescia|двадцять|двадцать', 25: 'twenty five|dvadsatpat|dvadsat pat|funfundzwanzig', 30: 'thirty|tridsat|tricet|dreissig|harminc|trzydziesci|тридцять|тридцать', 35: 'thirty five|tridsatpat|tridsat pat', 40: 'forty|styridsat|ctyricet|vierzig|negyven|czterdziesci|сорок', 45: 'forty five|styridsatpat|styridsat pat|ctyricet pet|funfundvierzig|negyvenot|czterdziesci piec|сорок пять|сорок пять', 50: 'fifty|patdesiat|padesat|funfzig|otven|piecdziesiat|пятдесят|пятьдесят', 55: 'fifty five|patdesiatpat' };
+const MINUTES = { 0: 'oclock', 5: 'five|pat|piec', 10: 'ten|desat|deset|zehn|tiz|dziesiec|десять', 15: 'fifteen|patnast|patnact|funfzehn|tizenot|pietnascie|пятнадцять|пятнадцать', 20: 'twenty|dvadsat|dvacet|zwanzig|husz|dwadziescia|двадцять|двадцать', 25: 'twenty five|dvadsatpat|dvadsat pat|funfundzwanzig', 30: 'thirty|tridsat|tricet|dreissig|harminc|trzydziesci|тридцять|тридцать', 35: 'thirty five|tridsatpat|tridsat pat', 40: 'forty|styridsat|ctyricet|vierzig|negyven|czterdziesci|сорок', 45: 'forty five|styridsatpat|styridsat pat|ctyricet pet|funfundvierzig|negyvenot|czterdziesci piec|сорок пять|сорок пять', 50: 'fifty|patdesiat|patdesat|padesat|funfzig|otven|piecdziesiat|пятдесят|пятьдесят', 55: 'fifty five|patdesiatpat' };
 const COUNTS = { 1: 'an|one|einer|eine|einem|jednu|hodinu|egy|одну|a', 2: 'two|dve|dva|zwei|ket|dwie|dwa|дві|два|две', 3: 'three|tri|drei|harom|trzy|три', 4: 'four|styri|ctyri|vier|negy|cztery|чотири|четыре', 5: 'five|pat|pet|funf|ot|piec|пять', 6: 'six|sest|sechs|hat|szesc|шість|шесть', 10: 'ten|desat|deset|zehn|tiz|dziesiec|десять', 15: 'fifteen|patnast|patnact|funfzehn|tizenot|pietnascie|пятнадцять|пятнадцать', 20: 'twenty|dvadsat|dvacet|zwanzig|husz|dwadziescia|двадцять|двадцать', 30: 'thirty|tridsat|tricet|dreissig|harminc|trzydziesci|тридцять|тридцать', 45: 'forty five|styridsatpat|styridsat pat|funfundvierzig|negyvenot|сорок пять', .5: 'half an|half a|einer halben|einer halbe|pol|pul|fel|пів|полчаса|półgodziny|polgodziny|pivhodyny|півгодини|a half' };
 const lookup = (table) => new Map(Object.entries(table).flatMap(([n, list]) => list.split('|').map((w) => [w, Number(n)])));
 const either = (map) => [...map.keys()].sort((a, b) => b.length - a.length).join('|');
@@ -74,14 +74,18 @@ const BEFORE = 'no later than|not later than|before|until|till|by|najneskor o|na
 const PREP = 'at about|at around|leaving at|at|around|about|after|o|okolo|kolem|po|um|gegen|ab|v|ve|kolo|о|об|в|около|после|після|близько';
 const UNIT = 'uhr|hodine|hodin[ayeu]?|hod|h|oclock|orakor|ora|godzin[aeiy]|годині|годин[иа]?|часов|часа|час';
 const OFFSETS = [
-	['half past|пол после', (h) => [h, 30]], ['halb|pol|pul|wpol do|w pol do|fel|пів на|половине|половина|половину', (h) => [h - 1, 30]],
+	['half past|half|пол после', (h) => [h, 30]], ['halb|pol|pul|wpol do|w pol do|fel|пів на|половине|половина|половину', (h) => [h - 1, 30]],
 	['(?:a )?quarter past|viertel nach|kwadrans po|чверть на(?= минула)|negyed ora mulva', (h) => [h, 15]], ['(?:a )?quarter to|viertel vor|za kwadrans|за чверть|без четверти|трі чверті на|dreiviertel|tri stvrte na|tristvrte na|trictvrte na|tri ctvrte na|haromnegyed', (h) => [h - 1, 45]],
 	['stvrt na|ctvrt na|negyed|чверть на|четверть', (h) => [h - 1, 15]],
 ];
 const HOURWORD = `\\d{1,2}|${either(HOUR)}`;
 const T1 = new RegExp(` (?:(${BEFORE}|${PREP}) )?(?:the )?(?:(${OFFSETS.map(([x]) => x).join('|')}) )?(?:(\\d{1,2}|${either(MINUTE)}) (past|to|nach|vor|minut po) )?(${HOURWORD})(?::(\\d\\d))?(?: ?(${UNIT}))?(?: ([0-5]\\d|${either(MINUTE)})(?: (?:minut[^ ]*|min))?)?(?: (${UNIT}))?(?= )${MONTH}`);
 const FOUR = new RegExp(` (${BEFORE}|${PREP}) ([01]\\d|2[0-3])([0-5]\\d)(?: (?:hours|uhr|hod|h))?(?= )`);
-const NA = new RegExp(' na (prvu|druhu|tretiu|stvrtu|piatu|siestu|siedmu|osmu|deviatu|desiatu|jedenastu|dvanastu)(?= )');
+const NA = new RegExp(' na (prvu|druhu|tretiu|stvrtu|piatu|siestu|siedmu|osmu|deviatu|desiatu|jedenastu|dvanastu|trinastu|strnastu|patnastu|sestnastu|sedemnastu|osemnastu|devatnastu|dvadsiatu)(?= )');
+const NAUK = /(?<! пів| половину| чверть| четверть| чверті) на (першу|другу|третю|четверту|пяту|шосту|сьому|восьму|девяту|десяту|одинадцяту|дванадцяту)(?= )(?! (?:вул|зуп))/;
+// "Fünf vor halb zehn" and "za piętnaście ósma".
+const HALB = new RegExp(` (?:(?:um|gegen) )?(funf|zehn|5|10) (vor|nach) halb (${either(HOUR)}|\\d{1,2})(?= )`);
+const ZA = new RegExp(` (?:за|za) (\\d{1,2}|${either(new Map([...MINUTE, ...COUNT].filter(([, n]) => n >= 5)))}) (${either(HOUR)})(?= )`);
 const HUT = new RegExp(` (?:(fel|haromnegyed|negyed) )?(${HOURWORD})(?::(\\d\\d))?(kor|ra|re|ig|tol| orakor| orara| oraig)(?= )`);
 const DAYS = [
 	[2, / (?:the )?day after tomorrow(?= )| (?:pozajtra|pozitri|ubermorgen|holnaputan|pojutrze|послезавтра|післязавтра)(?= )/],
@@ -106,7 +110,7 @@ const TIMEISH = new RegExp(` (?:\\d{1,2}:\\d\\d|\\d{1,2} (?:${UNIT})|(?:or|alebo
 
 // Takes everything about time out of the text and notes it in out.
 function clock(text, out) {
-	let s = text.replace(GREET, '');
+	let s = text.replace(GREET, '').replace(/ sestre(?= )/g, ' rodina').replace(/ dvaca[tc]/g, ' dvadsat').replace(/ (?:styrica[tc]|styricat)/g, ' styridsat').replace(/ trica[tc]/g, ' tridsat').replace(/ (?:nula|nul|zero|null|zero) (pat|five|funf|piec|pet)(?= )/g, ' $1').replace(/ (\S+) minut pred (\S+)(?= )/g, (all, few, h) => ((/^\d+$/.test(few) || MINUTE.has(few) || COUNT.has(few)) && hour(h) ? ` za ${few} ${h}` : all));
 	const cut = (re) => {
 		const m = re.exec(s);
 		if (m) s = s.slice(0, m.index) + s.slice(m.index + m[0].length);
@@ -186,7 +190,11 @@ function clock(text, out) {
 			cut(HUT);
 		}
 	}
-	const na = has() ? null : cut(NA);
+	const halb = has() ? null : cut(HALB);
+	if (halb) put(hour(halb[3]) - 1, 30 + (halb[2] === 'vor' ? -1 : 1) * (/^\d/.test(halb[1]) ? Number(halb[1]) : COUNT.get(halb[1])));
+	const za = has() ? null : cut(ZA);
+	if (za) put(hour(za[2]) - 1 || 12, 60 - (/^\d/.test(za[1]) ? Number(za[1]) : MINUTE.get(za[1]) ?? COUNT.get(za[1])));
+	const na = has() ? null : cut(NA) ?? cut(NAUK);
 	if (na) {
 		put(hour(na[1]), 0);
 		out.By = true;
@@ -199,7 +207,7 @@ function clock(text, out) {
 			const [all, prep, off, few, way, h, mm, unit, more, unit2] = m;
 			const n = hour(h);
 			const min = mm ?? (more === undefined ? undefined : /^\d/.test(more) ? more : MINUTE.get(more));
-			const good = n !== undefined && n <= 24 && (off || few || mm || unit || unit2 || prep || (part && /^\d/.test(h)) || (out.Day || out.Week !== null) && /^\d/.test(h));
+			const good = n !== undefined && n <= 24 && (off || few || mm || unit || unit2 || prep || (MINUTE.get(more) >= 10 && !/^\d/.test(h)) || (/^(?:pat|piec)$/.test(more) && prep) || (part && /^\d/.test(h)) || (out.Day || out.Week !== null) && /^\d/.test(h));
 			if (good) {
 				let [a, b] = [n, Number(min ?? 0)];
 				if (off) [a, b] = OFFSETS.find(([x]) => rx(`^(?:${x})$`).test(off))[1](n);
@@ -351,7 +359,7 @@ function once(words, plain) {
 		let k = i + n;
 		while (q[k] === '|') k++;
 		const part = q.slice(i, i + n);
-		if (part.at(-1) === '|' || !part.every((x, j) => q[k + j] === x) || /^\d+$/.test(part.join(''))) continue;
+		if (part.at(-1) === '|' || !part.every((x, j) => q[k + j] === x) || /^\d+$/.test(part.join('')) || (n === 1 && k === i + 1 && MINUTE.has(part[0]) && HOUR.has(part[0]))) continue;
 		w.splice(i + n, k - i);
 		q.splice(i + n, k - i);
 		i--;
@@ -377,6 +385,26 @@ function pieces(text) {
 		while (q.at(-1) === '|') w.pop(), q.pop();
 		return w.join(' ').replaceAll(' | ', ', ');
 	}).filter(Boolean);
+}
+
+// The last time that was said: "at six, no, at seven". A part of the day said before still holds.
+const HALVES = / (?:rano|rana|vecer|poobede|dopoludnia|odpoledne|dopoledne|morning|evening|afternoon|morgens|abends|nachmittags|reggel|este|delutan|wieczorem|po poludniu|ранку|вечора|утра|вечера)(?= )/;
+export function lastWhen(text) {
+	const all = pieces(text).flatMap((x) => {
+		const bits = x.split(/[,.;!?]?\s+(?:ale|nie|stačí|staci|but|not|aber|nicht|hanem|lecz|але|но)\s+(?=o |na |v |ve |at |um |az |až |stačí |staci |o |до |о )/i);
+		return bits.length > 1 && bits.filter(whenIn).length > 1 ? bits : [x];
+	}).filter(whenIn);
+	const last = all.at(-1);
+	if (!last) return whenIn(text);
+	const words = (x) => ` ${prepare(x).split(' ').map((w) => fold(w) || w).join(' ')} `;
+	const half = HALVES.test(words(last)) ? null : all.slice(0, -1).map((x) => HALVES.exec(words(x))?.[0]).filter(Boolean).at(-1);
+	const now = whenIn(last);
+	return (half && now.Time && now.Either && whenIn(`${last}${half}`)) || now;
+}
+
+// The words for spot.js: without times, "|" for a pause, and "<<" where something was taken back.
+export function spoken(text) {
+	return pieces(text).map((x) => prepared(x).s.trim()).filter(Boolean).join(' << ');
 }
 
 export function readings(text, lang = 'en') {

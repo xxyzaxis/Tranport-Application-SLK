@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.21.0
+
+- Voice understands far more: it now listens for the real stops of your town anywhere in the sentence, also when speech recognition splits or misspells them ("z brod no", "Schilina", "Coal Iba"). It works in all eight languages.
+- Voice tells the start from the destination in natural sentences ("I work at X, now I'm at Y"), follows corrections, and asks when it is not sure: either-or, or a name that belongs to two villages such as Horný and Dolný Kalník.
+- Say only where you are, and the app asks where you want to go.
+- Voice knows every stop in Bratislava. Before, more than half of them were missing there.
+- More ways to say a time: "sedem štyridsať", "fünf vor halb zehn", "za piętnaście ósma".
+
 ## v4.20.2
 
 - Voice follows you when you change your mind while talking: after "I want to go to Vranie, or no, to Brodno" the trip goes to Brodno. Repeated words and "wait" no longer matter. Works in all eight languages, for places and times.

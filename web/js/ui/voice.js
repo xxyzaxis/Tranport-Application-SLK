@@ -209,6 +209,7 @@ const GONE = ['hashchange', 'popstate', 'pagehide'];
 export function openVoice({ onRoute, onText }) {
 	if (open) return;
 	let ctl = null;
+	let said = null;
 	const opener = document.activeElement;
 	const live = h('div', { class: 'vo-body' });
 	const title = h('h2', { id: 'vo-t', tabindex: '-1' }, t('V_Title'));
@@ -301,7 +302,18 @@ export function openVoice({ onRoute, onText }) {
 		const r = await trip(text, { signal });
 		if (signal.aborted) return;
 		haptic('select');
-		if (r?.To) return result(text, r);
+		if (r?.To) {
+			// "I'm at Limbová" was said first, and now where to.
+			if (!r.From && !r.Missing && said) Object.assign(r, { From: said });
+			said = null;
+			return result(text, r);
+		}
+		if (r?.From) said = r.From;
+		if (r?.From && !r.Lost) {
+			show('none', quote(text), h('p', { class: 'vo-s big', role: 'alert' }, t('V_Start', { name: r.From.Label })),
+				h('div', { class: 'vo-do' }, main(t('V_Speak'), 'mic', listen), alt(t('V_Type'), 'list', () => write(''))));
+			return focus();
+		}
 		show('none', quote(text), h('p', { class: 'vo-s big', role: 'alert' }, r ? t('V_NoTo', { name: r.Lost }) : t('V_NotTrip')),
 			h('div', { class: 'vo-do' }, main(t('V_Again'), 'mic', listen), alt(t('V_Edit'), 'list', () => write(text)), r ? null : alt(t('V_Search'), 'search', () => {
 				close();

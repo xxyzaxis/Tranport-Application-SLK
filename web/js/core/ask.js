@@ -8,7 +8,8 @@ import { lastPosition } from './location.js';
 import { nowSec } from './clock.js';
 import { lang } from './i18n.js';
 import { fits, SURE, findStops, hintNames, km, landmarkIn, latin, settle, soundsLike, tidy } from './names.js';
-import { moment, readings, whenIn } from './say.js';
+import { indexStops, spot as hearStops } from './spot.js';
+import { moment, readings, whenIn, lastWhen, spoken } from './say.js';
 
 // Offered as "Is this right?", never as certain.
 const MAYBE = .55;
@@ -61,9 +62,19 @@ export function realStops(name, { signal, providers = usableIds(null) } = {}) {
 async function around() {
 	const home = city();
 	if (!home) return [];
+	const providers = usableIds(null);
+	// One answer holds at most 500 stops of an operator: Bratislava has more, so full boxes are read in quarters.
+	const read = async (a, b, c, d, deep) => {
+		const r = await api('/api/stops/box', { ttl: 3600000, quiet: true, params: { bbox: [a, b, c, d].map((x) => x.toFixed(3)), providers } }).catch(() => null);
+		const list = r?.Stops ?? [], many = {};
+		for (const x of list) many[x.Id.split(':')[0]] = (many[x.Id.split(':')[0]] ?? 0) + 1;
+		if (!deep || Math.max(0, ...Object.values(many)) < 250) return list;
+		const [m, n] = [(a + c) / 2, (b + d) / 2];
+		return (await Promise.all([read(a, b, m, n, deep - 1), read(a, n, m, d, deep - 1), read(m, b, c, n, deep - 1), read(m, n, c, d, deep - 1)])).flat();
+	};
 	const [la, lo] = [home.Lat, home.Lon];
-	const r = await api('/api/stops/box', { ttl: 3600000, quiet: true, params: { bbox: [la - .11, lo - .13, la + .11, lo + .13].map((x) => x.toFixed(3)), providers: usableIds(null) } }).catch(() => null);
-	return (r?.Stops ?? []).map((x) => ({ Name: x.Name, Stops: [x.Id], Lat: x.Lat, Lon: x.Lon, Modes: x.Modes, Providers: [x.Id.split(':')[0]] }));
+	const stops = await read(la - .11, lo - .13, la + .11, lo + .13, 3);
+	return [...new Map(stops.map((x) => [x.Id, x])).values()].map((x) => ({ Name: x.Name, Stops: [x.Id], Lat: x.Lat, Lon: x.Lon, Modes: x.Modes, Providers: [x.Id.split(':')[0]] }));
 }
 
 export const spokenHints = async () => hintNames(await around(), city()?.Name).join(', ');
@@ -112,6 +123,69 @@ async function route(r, opts) {
 	return { From: from.length ? spot(from[0]) : null, To: spot(end), ...moment(r, nowSec()), Missing: r.From && !from.length ? r.From : '', Fit: Math.min(end.Fit, from[0]?.Fit ?? 1), Kind: r.Kind ?? 'route', Ends: to, Others: { From: others(from, from[0]), To: others(to, end) } };
 }
 
+let ears = { Key: '', Index: null };
+async function localIndex() {
+	const key = `${city()?.Id}|${usableIds(null)}`;
+	if (ears.Key !== key || !ears.Index) {
+		const stops = await around();
+		if (!stops.length) return null;
+		ears = { Key: key, Index: indexStops(stops, city()?.Name) };
+	}
+	return ears.Index;
+}
+
+const KIND_NAME = { station: 'train station', bus: 'bus station', center: 'city center', university: 'university', hospital: 'hospital', airport: 'airport', police: 'police', post: 'post office', pool: 'swimming pool', castle: 'castle', cemetery: 'cemetery', stadium: 'stadium' };
+
+// Listens for the names themselves, wherever they are in the sentence. The best way for real speech.
+async function listen(text, opts) {
+	const index = await localIndex();
+	if (!index) return null;
+	const got = hearStops(spoken(text), index, { hu: lang() === 'hu', east: /[\u0400-\u04ff]/.test(text) });
+	if (!got || (!got.To && !got.From)) return null;
+	const near = lastPosition() ?? city();
+	const close = (list) => [...list].sort((a, b) => (tidy(a.Name).split(', ').length - tidy(b.Name).split(', ').length) || (provider(b.Providers?.[0])?.Category === 'city') - (provider(a.Providers?.[0])?.Category === 'city') || (near ? km(a, near) - km(b, near) : 0));
+	const real = async (x) => {
+		if (!x) return [];
+		if (x.Mark) return realStops(x.Town ? `${x.Town.Far ?? tidy(x.Town.Stops[0].Name).split(', ')[0]} ${KIND_NAME[x.Mark]}` : KIND_NAME[x.Mark], opts);
+		if (x.Far) return realStops(x.Far, opts);
+		if (x.Home) return realStops('train station', opts);
+		const exact = x.Stops.filter((p) => latin(tidy(p.Name)).replace(/[^a-z0-9]+/g, ' ').trim() === x.Plain);
+		return close(exact.length ? exact : x.Stops).map((p) => ({ ...p, Fit: 1 }));
+	};
+	const end = async (x) => {
+		let all = await real(x);
+		// A castle in a village without a stop at the castle: the village.
+		if (!all.length && x.Town) all = await real(x.Town);
+		const [top] = all;
+		if (!top) return null;
+		const more = (await Promise.all((x.Others ?? []).slice(0, 3).map(real))).map((l) => l[0]).filter((p) => p && idOf(p) !== idOf(top));
+		// "Slavkov" is two villages, "the gate" is gate 1 and gate 4: ask which.
+		const plain = (p) => p.Name.replace(/\d+/g, '#');
+		const first = (p) => latin(tidy(p.Name).split(', ')[0]);
+		const two = !x.Mark && !x.Far && !x.Home && !x.Whole ? all.filter((p) => (first(p) === first(top) ? p.Name !== top.Name && plain(p) === plain(top) : km(p, top) > 1.5)) : [];
+		more.push(...new Map(two.map((p) => [p.Name, p])).values());
+		// "Kalník" alone is Horný or Dolný, even when only one of them is close.
+		const twin = x.Part && /^(?:horn|doln|nizn|vysn|velk|mal)[yaei]\b/.test(first(top)) && !/^(?:horn|doln|nizn|vysn|velk|mal)/.test(x.Plain);
+		const Fit = x.Doubt || two.length || twin ? .7 : x.Score >= (more.length ? .88 : .82) ? Math.min(x.Score, top.Fit ?? 1) : .7;
+		return { Top: { ...top, Fit }, More: [...new Map(more.map((p) => [idOf(p), p])).values()].map(spot) };
+	};
+	// Places too far away to be in the index are looked up by the words after "from" and "to".
+	const far = async (name) => {
+		for (const q of name ? [...new Set([name, name.split(' ')[0]])] : []) {
+			const list = await heardStops(q, opts);
+			if (list[0]?.Fit >= SURE) return { Top: list[0], More: others(list, list[0]).map((p) => p) };
+		}
+		return null;
+	};
+	const [from, to] = await Promise.all([got.From ? end(got.From) : far(got.Missing.From), got.To ? end(got.To) : far(got.Missing.To)]);
+	// Only where the person is, or a place no stop is called after.
+	if (!to) return { To: null, Lost: got.Missing.To, From: from && spot(from.Top) };
+	const nowhere = /(?:neviem|nevim|nie wiem|dont know|no idea|weiss nicht|nem tudom|ne znau|ne znaiu) (?:\S+ )?(?:kde|gdzie|where|wo|hol|de|gde)/.test(latin(text).replace(/'/g, ''));
+	const missing = !got.From && from ? '' : (!got.From || got.From.Part) && nowhere ? '?' : got.From ? (from ? '' : got.From.Said) : got.Missing.From;
+	if (from && idOf(from.Top) === idOf(to.Top)) return null;
+	return { From: from ? spot(from.Top) : null, To: spot(to.Top), Missing: missing, Fit: Math.min(to.Top.Fit, from?.Top.Fit ?? 1), Kind: 'route', Ends: [to.Top], Others: { From: from?.More ?? [], To: to.More } };
+}
+
 const words1 = (text) => text.split(/\s+/).length <= 3;
 
 // Reads the text on the device first and asks the AI only when that is not certain.
@@ -119,6 +193,21 @@ async function makeOut(q, { signal, settings = [], loose = false }) {
 	const opts = { signal, providers: usableIds(null), heard: loose };
 	const text = q.trim();
 	const said = readings(text, lang());
+	if (loose) {
+		const heard = await listen(text, opts).catch(() => null);
+		if (heard?.To) {
+			const when = lastWhen(text);
+			return { Route: { ...heard, ...moment(when ?? {}, nowSec()) } };
+		}
+		if (heard) {
+			// No destination was heard. The AI may know what was meant, but its answer is always asked about.
+			const a = online() ? await understand(text, settings, signal).catch(() => null) : null;
+			if (signal?.aborted) return null;
+			const x = a?.Kind === 'route' && a.To ? await route({ From: a.From || '', To: a.To, ...(lastWhen(text) ?? {}) }, opts) : null;
+			return x ? { Route: { ...x, Fit: Math.min(x.Fit, MAYBE) } } : { Route: null, Lost: heard.Lost, From: heard.From };
+		}
+		if (signal?.aborted) return null;
+	}
 	const firm = said.filter((x) => !x.Weak);
 	const start = firm[0]?.From ?? '';
 	let maybe = await settle(said, (r) => route(r, opts));
@@ -175,11 +264,12 @@ export async function ask(q, { signal, settings = [] }) {
 
 // For spoken or typed trips: { From, To, Time, By, Vague, Missing, Fit, Others }, or null when it was no trip. Vague: a time was
 // said that is not certain. From null is
-// here, To null with Lost is a trip to a place that no stop is called after.
+// here, To null with only From means that no destination was said, To null with Lost is a trip to a place that no stop is called after.
 export async function trip(text, { signal } = {}) {
 	try {
-		const got = (await makeOut(text, { signal, loose: true }))?.Route;
-		if (got) return got;
+		const made = await makeOut(text, { signal, loose: true });
+		if (made?.Route) return made.Route;
+		if (made && 'Lost' in made) return made.Lost || made.From ? { To: null, Lost: made.Lost, From: made.From } : null;
 		const said = readings(text, lang()).find((r) => !r.Weak || (!r.From && (r.Kind === 'route' || landmarkIn(r.To))));
 		return said ? { To: null, Lost: said.To } : null;
 	} catch {
