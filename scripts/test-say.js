@@ -245,6 +245,20 @@ Bratislava|sk|do Kežmarku|here > Kežmarok
 Žilina|en|I don't want to go to Brodno|-
 Žilina|sk|nejdem na Brodno ale na Poštovú|here > Poštová
 Žilina|sk|nie som na Limbovej, som na Poštovej a potrebujem na Brodno|Poštová > Brodno
+Žilina|sk|som, počkaj, som, som na limbovej a chcel by som ísť do vrania, alebo nie do brodna do brodna|Limbová > Brodno
+Žilina|sk|som na Limbovej a chcem ísť do Univerzity, vlastne do Brodna|Limbová > Brodno
+Žilina|sk|z Limbovej na stanicu, nie, do Brodna|Limbová > Brodno
+Žilina|sk|z Limbovej na stanicu alebo nie Brodno|Limbová > Brodno
+Žilina|sk|som na Limbovej počkaj a chcem do Brodna|Limbová > Brodno
+Žilina|en|from Limbova to the hospital, no wait, to Brodno|Limbová > Brodno
+Žilina|en|I'm at Aupark, sorry, I mean I'm at Limbova and need to get to Brodno|Limbová > Brodno
+Žilina|de|von Limbova nach Aupark, nein, nach Brodno|Limbová > Brodno
+Žilina|cs|z Limbové na nádraží, nebo ne, do Brodna|Limbová > Brodno
+Žilina|pl|z Limbovej na dworzec, albo nie, do Brodna|Limbová > Brodno
+Žilina|uk|з Лімбової до вокзалу, ні, до Бродна|Limbová > Brodno
+Žilina|ru|с Лимбовой до больницы, или нет, до Бродно|Limbová > Brodno
+Žilina|hu|Limbovától az állomásra, vagy nem, Brodnóba|Limbová > Brodno
+Žilina|sk|z Limbovej do Brodna, pardon, na stanicu|Limbová > Železničná stanica
 Žilina|cs|nechci na Brodno, chci na Limbovou|here > Limbová
 Žilina|de|ich will nicht nach Brodno, ich will nach Limbova|here > Limbová
 Žilina|hu|nem Brodnóra akarok menni, hanem Limbovára szeretnék menni|here > Limbová

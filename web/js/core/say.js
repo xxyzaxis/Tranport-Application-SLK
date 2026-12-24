@@ -311,7 +311,7 @@ export function whenIn(text) {
 
 // Every reading of the text, the most certain first: { Kind: 'route' | 'place', From, To, Here, Weak } and what moment()
 // needs to work out the time.
-export function readings(text, lang = 'en') {
+function read(text, lang) {
 	const { words, plain, when, s: all } = prepared(text);
 	if (words.length < 2 && !(words.length === 1 && lang === 'hu')) return [];
 	const s = meant(all, lang);
@@ -325,6 +325,86 @@ export function readings(text, lang = 'en') {
 	// What was picked out after a "no, not there" is meant, however short it is.
 	const sure = s !== all && list[0] && list[0].Rank === 3;
 	return list.map(({ Sort, Rank, ...x }, i) => ({ ...when, ...x, From: x.From && back(x.From), To: back(x.To), Weak: Rank >= 3 && !(sure && !i) }));
+}
+
+// What people say when they take something back in the middle of a sentence: "to Vranie, or no, to Brodno".
+const REDO = [
+	'alebo nie', 'alebo vlastne', 'alebo radsej', 'alebo teda', 'nie nie', 'teda nie', 'vlastne nie', 'nie pockaj', 'pockaj nie', 'pockaj', 'pockajte', 'moment', 'vlastne', 'teda', 'radsej', 'oprava', 'pardon', 'prepac', 'prepacte', 'chcem povedat', 'chcel som povedat', 'chcela som povedat', 'myslim teda', 'pomylil som sa', 'pomylila som sa',
+	'nebo ne', 'nebo radsi', 'ne pockej', 'pockej ne', 'pockej', 'pockejte', 'vlastne ne', 'teda ne', 'radsi', 'spis', 'chci rict', 'chtel jsem rict', 'chtela jsem rict',
+	'or no', 'or not', 'or actually', 'or rather', 'no no', 'no wait', 'wait no', 'wait', 'no sorry', 'sorry no', 'no actually', 'actually no', 'actually', 'i mean', 'i meant', 'scratch that', 'make that', 'correction', 'hold on',
+	'oder nein', 'oder doch', 'oder lieber', 'nein nein', 'nein warte', 'warte nein', 'warte', 'warten sie', 'nein doch', 'doch lieber', 'ich meine', 'ich meinte', 'quatsch', 'entschuldigung', 'beziehungsweise',
+	'albo nie', 'albo raczej', 'nie czekaj', 'czekaj nie', 'czekaj', 'znaczy', 'to znaczy', 'przepraszam', 'wlasciwie', 'raczej', 'mialem na mysli', 'chcialem powiedziec',
+	'vagy nem', 'vagy inkabb', 'nem nem', 'nem varj', 'varj nem', 'varj', 'varjon', 'vagyis', 'inkabb', 'megsem', 'bocsanat', 'azaz', 'illetve',
+	'або ні', 'або краще', 'ні ні', 'ні чекаи', 'чекаи ні', 'чекаи', 'зачекаи', 'точніше', 'вірніше', 'тобто', 'вибачте', 'вибач', 'краще',
+	'или нет', 'или лучше', 'нет нет', 'нет подожди', 'подожди нет', 'подожди', 'подождите', 'погоди', 'точнее', 'вернее', 'то есть', 'извините', 'извини', 'лучше',
+].map((x) => x.split(' ')).sort((x, y) => y.length - x.length);
+// A lone "no" counts only between two pauses.
+const LONE = new Set(['nie', 'ne', 'no', 'nein', 'nem', 'ні', 'нет']);
+const DUMMY = 'zzqxz';
+const ONWARD = { en: `to ${DUMMY}`, de: `nach ${DUMMY}`, west: `do ${DUMMY}`, east: `до ${DUMMY}` };
+
+// "som, som na", "do Brodna, do Brodna": said twice counts once.
+function once(words, plain) {
+	const w = [...words], q = [...plain];
+	for (let n = 4; n > 0; n--) for (let i = 0; i + n < w.length; i++) {
+		if (q[i] === '|') continue;
+		let k = i + n;
+		while (q[k] === '|') k++;
+		const part = q.slice(i, i + n);
+		if (part.at(-1) === '|' || !part.every((x, j) => q[k + j] === x) || /^\d+$/.test(part.join(''))) continue;
+		w.splice(i + n, k - i);
+		q.splice(i + n, k - i);
+		i--;
+	}
+	return [w, q];
+}
+
+function pieces(text) {
+	const words = prepare(text).split(' ').filter(Boolean);
+	const plain = words.map((w) => fold(w) || w);
+	const out = [[]];
+	for (let i = 0; i < words.length; i++) {
+		const hit = REDO.find((r) => r.every((w, k) => plain[i + k] === w));
+		const lone = !hit && LONE.has(plain[i]) && plain[i - 1] === '|' && plain[i + 1] === '|';
+		if (hit || lone) {
+			i += (hit?.length ?? 1) - 1;
+			if (out.at(-1).length) out.push([]);
+		} else out.at(-1).push(i);
+	}
+	return out.map((list) => {
+		const [w, q] = once(list.map((i) => words[i]), list.map((i) => plain[i]));
+		while (q[0] === '|') w.shift(), q.shift();
+		while (q.at(-1) === '|') w.pop(), q.pop();
+		return w.join(' ').replaceAll(' | ', ', ');
+	}).filter(Boolean);
+}
+
+export function readings(text, lang = 'en') {
+	const parts = pieces(text);
+	const whole = () => read(parts.join(', ') || text, lang);
+	if (parts.length < 2) return whole();
+	// Each part is read by itself. What a later one says replaces it, the rest stays as it was said before.
+	let now = null, when = null;
+	for (const [i, part] of parts.entries()) {
+		const own = read(part, lang);
+		const firm = own.find((r) => !r.Weak);
+		const start = firm ? '' : Object.values(ONWARD).map((x) => read(`${part} ${x}`, lang).find((r) => !r.Weak && r.From && fold(r.To) === DUMMY)?.From).find(Boolean);
+		const got = firm ?? (start ? null : own.find((r) => !r.From && r.Kind === 'route'));
+		const time = whenIn(part);
+		if (time) when = time;
+		if (got) now = { ...now, ...got, From: got.From || now?.From || '' };
+		else if (start) now = { Kind: 'route', To: '', ...now, From: start };
+		// Only a name after taking back a place: "to Vranie, no, Brodno".
+		else if (now?.To && i && !time && part.split(' ').length <= 3) {
+			// In Hungarian the ending says "to", which is not a part of the name.
+			const bare = lang === 'hu' ? read(`${DUMMY}tól ${part}`, 'hu').find((r) => !r.Weak)?.To : '';
+			now = { ...now, To: bare || part.replace(/,/g, '') };
+		}
+	}
+	if (!now?.To) return whole();
+	const { Kind, From, To } = now;
+	const blank = { Time: '', Day: 0, Week: null, In: 0, By: false, Either: false, Late: false, Today: false, Vague: false };
+	return [{ ...blank, ...when, Kind: Kind ?? 'route', From, To, Here: !From, Weak: false }];
 }
 
 function parse(s, lang) {

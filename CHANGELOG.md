@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.20.2
+
+- Voice follows you when you change your mind while talking: after "I want to go to Vranie, or no, to Brodno" the trip goes to Brodno. Repeated words and "wait" no longer matter. Works in all eight languages, for places and times.
+
 ## v4.20.1
 
 - Voice knows the stops of your own town, so a small place like Vranie is not written down as Vranov nad Topľou. When a faraway place sounds like one near you, the app asks which one you mean.
