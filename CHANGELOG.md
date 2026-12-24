@@ -10,6 +10,7 @@
 - Smart search handles hurried, misspelled and mixed-language questions, and simple ones work without internet.
 - When nothing goes soon, the planner says when the first trip leaves and what to do until then. In cities whose buses publish no timetable, it says so.
 - Stops nearby show where each bus goes.
+- Fixed: the planner could wait forever when places were changed while it searched, and a found trip is kept without internet.
 - Fixed: some trips showed an earlier arrival than the real one or left out a short walk, and the back button on a phone did not leave the planner.
 
 ## v4.18.3

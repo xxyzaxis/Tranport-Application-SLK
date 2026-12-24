@@ -265,9 +265,17 @@ async fn search(reg: &Registry, q: &Query) -> Result<Reply, ApiError> {
 	let nq = normalize(&text);
 	// The name of a town means its stations first, not the closest stop that happens to start with it.
 	let rank = |p: &Place| {
-		let Some(rest) = p.key.strip_prefix(nq.as_str()) else { return 3 };
-		let station = p.modes.contains(&"train") || rest.split(|c: char| !c.is_alphanumeric()).any(|w| matches!(w, "as" | "aut" | "autobusova" | "zel" | "zeleznicna"));
-		if rest.is_empty() { 0 } else if station { 1 } else { 2 }
+		let Some(rest) = p.key.strip_prefix(nq.as_str()) else { return 4 };
+		let has = |list: &[&str]| rest.split(|c: char| !c.is_alphanumeric()).any(|w| list.contains(&w));
+		if rest.is_empty() {
+			0
+		} else if has(&["hl", "hbf", "keleti"]) {
+			1
+		} else if p.modes.contains(&"train") || has(&["as", "aut", "autobusova", "zel", "zeleznicna"]) {
+			2
+		} else {
+			3
+		}
 	};
 	places.sort_by(|a, b| {
 		rank(a).cmp(&rank(b)).then_with(|| if at.is_some() { a.dist.cmp(&b.dist) } else { natural_cmp(&a.name, &b.name) })

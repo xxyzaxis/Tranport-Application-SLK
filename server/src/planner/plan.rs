@@ -394,7 +394,11 @@ pub async fn plan_with(registry: &Registry, from: &str, to: &str, time: Option<i
 		dep > 0 || arr > 0 || changes > 0 || walk > 0 || x > y
 	};
 	let good: Vec<usize> = (0..out.len()).filter(|&x| !(0..out.len()).any(|y| x != y && worse(x, y))).collect();
-	let good = if good.is_empty() { (0..out.len()).collect() } else { good };
+	let mut good = if good.is_empty() { (0..out.len()).collect() } else { good };
+	// A night line hours after the others would hide everything that goes in between.
+	if let Some(cut) = (5..good.len()).find(|&i| num(&out[good[i]], "Departure") > num(&out[good[i - 1]], "Departure") + 14400) {
+		good.truncate(cut);
+	}
 	// Every way to go gets its place before later departures of the same lines do.
 	let mut rank: Vec<(usize, usize)> = good.iter().enumerate().map(|(i, &x)| (good[..i].iter().filter(|&&y| ways[y] == ways[x]).count(), x)).collect();
 	rank.sort_by_key(|&(nth, x)| (nth.saturating_sub(1), x));

@@ -262,8 +262,10 @@ export function mount(el, args, ctx) {
 	const sum = h('div', { class: 'plsum' });
 	const done = h('button', { class: 'btn w pldone', type: 'button', onclick: () => {
 		if (state.From && state.To) {
+			stopTyping();
 			fold(true);
 			ctx.setSnap?.('list');
+			if (!state.Result) run();
 		} else (state.From ? toIn : fromIn).focus();
 	} }, icon('search'), t('Find'));
 	// Two stops of one town: the town is not worth the little space.
@@ -285,7 +287,8 @@ export function mount(el, args, ctx) {
 	}
 	patch(el, topBar({ title: t('Planner'), actions: [say, clear] }), sum, twoBar, box, h('div', { class: 'pltime', style: { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '8px' } }, nowChip, timeIn), h('div', { class: 'plways' }, wayDd ? h('span', { class: 'lab' }, t('WaysTitle')) : null, wayDd, directChip), sug, done, results);
 
-	let active = null, ctl = null, timer = 0, pickMode = null;
+	// Suggestions while typing and the search for trips each have their own way to be stopped.
+	let active = null, ctl = null, typed = null, picked = 0, timer = 0, pickMode = null;
 
 	function options(q) {
 		const out = [];
@@ -312,7 +315,13 @@ export function mount(el, args, ctx) {
 		}
 	}
 
+	function stopTyping() {
+		clearTimeout(timer);
+		typed?.abort();
+	}
+
 	function setPlace(key, place, fromMap = false) {
+		stopTyping();
 		state[key] = { Label: place.Label, Spec: place.Spec, Lat: place.Lat, Lon: place.Lon };
 		(key === 'From' ? fromIn : toIn).value = place.Label;
 		patch(sug);
@@ -342,6 +351,10 @@ export function mount(el, args, ctx) {
 	}
 
 	async function choose(o) {
+		// A second tap of the same finger would pick something from the list that just appeared.
+		if (performance.now() - picked < 350) return;
+		picked = performance.now();
+		stopTyping();
 		if (o.Home) return showSug(options(''));
 		if (o.Abroad || o.Country) return chooseAbroad(o);
 		let place = o;
@@ -376,6 +389,11 @@ export function mount(el, args, ctx) {
 			input.select();
 			showSug(options(''));
 		});
+		input.addEventListener('keydown', (e) => {
+			if (e.key !== 'Enter') return;
+			e.preventDefault();
+			(sug.querySelector('.row:not([data-pick])') ?? sug.querySelector('.row'))?.click();
+		});
 		input.addEventListener('blur', () => setTimeout(() => {
 			if (document.activeElement !== fromIn && document.activeElement !== toIn) {
 				patch(sug);
@@ -388,18 +406,20 @@ export function mount(el, args, ctx) {
 			const q = input.value.trim();
 			if (q.length < 2) return showSug(options(''));
 			timer = setTimeout(async () => {
-				ctl?.abort();
-				ctl = new AbortController();
+				typed?.abort();
+				typed = new AbortController();
+				const { signal } = typed;
 				const pos = lastPosition();
 				try {
-					const r = await findPlaces(q, { signal: ctl.signal, providers: [...new Set([...providers, ...allWays()])], pos, center: true });
+					const r = await findPlaces(q, { signal, providers: [...new Set([...providers, ...allWays()])], pos, center: true });
+					if (signal.aborted) return;
 					showSug(r.Places.slice(0, 8).map((p) => {
 						const land = countryOf(p.Lon, p.Lat);
 						const lines = p.Modes?.[0] === 'train' ? t('Rail') : p.Lines?.slice(0, 6).map((l) => l.Name).join(' · ');
 						return { Label: p.Name, Spec: p.Stops[0], Icon: p.Modes?.[0] ?? 'pin', Sub: land ? [countryName(land), lines].filter(Boolean).join(' · ') : lines, Lat: p.Lat, Lon: p.Lon };
 					}));
 					const lost = cityWithoutBuses(city());
-					if (!r.Places.length || r.NotHere) sug.prepend(h('li', null, note(t(r.Places.length ? 'PL_NotHere' : 'NoResults', { city: city()?.Name ?? '' }), lost ? t('PL_NoCity', { city: lost.Name }) : null, 'warn')), h('li', null, h('button', { class: 'row', type: 'button', onmousedown: (e) => e.preventDefault(), onclick: () => choose({ Pick: true }) }, icon('map'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('PickOnMap'))))));
+					if (!r.Places.length || r.NotHere) sug.prepend(h('li', null, note(t(r.Places.length ? 'PL_NotHere' : 'NoResults', { city: city()?.Name ?? '' }), lost ? t('PL_NoCity', { city: lost.Name }) : null, 'warn')), h('li', null, h('button', { class: 'row', type: 'button', 'data-pick': '', onmousedown: (e) => e.preventDefault(), onclick: () => choose({ Pick: true }) }, icon('map'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('PickOnMap'))))));
 				} catch (e) {
 					if (!isAbort(e)) showSug([]);
 				}
@@ -575,7 +595,7 @@ export function mount(el, args, ctx) {
 			r.Wider ? note(t('PS_Wider')) : null,
 			silent ? note(t('PL_NoCity', { city: silent.Name }), null, 'warn') : null,
 			r.Added ? note(t('PS_Added', { name: r.Added.map((id) => provider(id)?.Short ?? id).join(', ') || t('Way_all') }), null, 'warn') : null,
-			!silent && soonest - (state.Time ?? nowSec()) > 5400 ? note(t('PL_First', { when: `${lang() === 'de' ? dayLabel(soonest) : dayLabel(soonest).toLowerCase()} ${hm(soonest)}`.trim() }), null, 'warn') : null,
+			!silent && r.Journeys.length && soonest - (state.Time ?? nowSec()) > 5400 ? note(t('PL_First', { when: `${lang() === 'de' ? dayLabel(soonest) : dayLabel(soonest).toLowerCase()} ${hm(soonest)}`.trim() }), null, 'warn') : null,
 		];
 		// Late at night or far from everything: what to do when it is not safe to wait.
 		const stranded = !r.Journeys.length || soonest - (state.Time ?? nowSec()) > 5400 ? h('a', { class: 'row wraptext sos', href: 'tel:112' }, icon('alert'), h('div', { class: 'main' }, h('span', { class: 't1' }, t('PL_Stranded')), h('span', { class: 't2' }, t('PL_112'))), icon('chev', 's')) : null;
@@ -753,9 +773,16 @@ export function mount(el, args, ctx) {
 		finding = true;
 		try {
 			const known = new Set(r.Journeys.map(tripKey));
-			const more = await find(signal, r.Reach, Math.max(...r.Journeys.map((j) => j.Departure)) + 60);
-			if (signal.aborted || state.Result !== r) return;
-			const fresh = more.Journeys.filter((j) => !known.has(tripKey(j)));
+			// From where the list of the most frequent way ends, so nothing in between is skipped.
+			const ends = new Map();
+			for (const j of r.Journeys) ends.set(linesOf(j), { N: (ends.get(linesOf(j))?.N ?? 0) + 1, At: j.Departure });
+			const often = [...ends.values()].sort((a, b) => b.N - a.N || a.At - b.At)[0].At;
+			let fresh = [];
+			for (const from of new Set([often, Math.max(...r.Journeys.map((j) => j.Departure))])) {
+				fresh = (await find(signal, r.Reach, from + 60)).Journeys.filter((j) => !known.has(tripKey(j)));
+				if (signal.aborted || state.Result !== r) return;
+				if (fresh.length) break;
+			}
 			if (!fresh.length) return toast(t('PL_NoLater'));
 			const open = state.Open >= 0 ? tripKey(shownTrip()) : '';
 			r.Journeys = [...r.Journeys, ...fresh].sort((a, b) => a.Departure - b.Departure);
@@ -777,6 +804,12 @@ export function mount(el, args, ctx) {
 	async function offerCity() {
 		const offer = cityToOffer(state.To) ?? cityToOffer(state.From);
 		if (!offer) return;
+		// Somebody who picked one of its stops has already answered.
+		if ([state.From, state.To].some((p) => offer.Ids.includes(opOf(p)))) {
+			addWays(offer.Ids, true);
+			providers = [...new Set([...providers, ...offer.Ids])];
+			return;
+		}
 		const asked = JSON.parse(sessionStorage.getItem(ASKED) ?? '[]');
 		if (asked.includes(offer.City.Id)) return;
 		sessionStorage.setItem(ASKED, JSON.stringify([...asked, offer.City.Id]));
@@ -854,7 +887,10 @@ export function mount(el, args, ctx) {
 			}
 		} catch (e) {
 			if (signal.aborted || isAbort(e) || quiet) return;
-			state.Result = { Journeys: [], Error: 'failed' };
+			// Without a connection the trip that was found before is worth more than an error.
+			const kept = currentPlan();
+			const mine = kept?.Trip && sameJourney(kept, state) && kept.Trip.Arrival > nowSec();
+			state.Result = mine ? { Time: nowSec(), Journeys: [kept.Trip], Ways: usedWays(), Reach: pref('Planner.MaxWalk') } : { Journeys: [], Error: 'failed' };
 		} finally {
 			if (ctl.signal === signal) finding = false;
 		}
@@ -925,7 +961,7 @@ export function mount(el, args, ctx) {
 	fold(!!(state.From && state.To));
 
 	if (state.From && state.To && (!state.Result || nowSec() - (state.Result.Time ?? 0) > 120)) {
-		run(!state.Own);
+		run(!!state.Plan && !state.Own);
 		state.Own = false;
 	}
 	else {
@@ -970,6 +1006,7 @@ export function mount(el, args, ctx) {
 		setTrafficFocus([]);
 		mapTurn++;
 		clearTimeout(wayTimer);
+		stopTyping();
 		ctl?.abort();
 		buses.Stop();
 		keeper.Stop();
