@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Spoje: Privacy policy</title>
+<link rel="icon" href="/icons/icon.svg?v=4" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/vendor/geist/geist.css">
+<link rel="stylesheet" href="/modern.css">
+<style>
+html,body{height:auto;overflow:visible}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Geist,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+main{max-width:760px;margin:0 auto;padding:0 20px 64px}
+header{position:sticky;top:0;display:flex;align-items:center;gap:10px;padding:14px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+header a{display:flex;align-items:center;gap:10px;margin-right:auto;color:var(--ink);font-weight:600;text-decoration:none}
+header svg{width:30px;height:19px;fill:var(--acc)}
+select{height:36px;padding:0 10px;border:1px solid var(--line2);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px}
+section{display:none}
+html:not([data-l]) section{display:block}
+html[data-l=sk] #sk,html[data-l=en] #en,html[data-l=cs] #cs,html[data-l=de] #de,html[data-l=hu] #hu,html[data-l=pl] #pl,html[data-l=uk] #uk,html[data-l=ru] #ru{display:block}
+h1{font-size:28px;line-height:1.25;margin:28px 0 4px;font-weight:650}h2{font-size:18px;margin:32px 0 6px;font-weight:650}
+table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.5}
+td,th{text-align:left;vertical-align:top;padding:10px 14px 10px 0;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--ink2)}
+.scroll{overflow-x:auto}small{color:var(--ink2);font-size:14px}ul{padding-left:20px}li{margin:6px 0}
+@media (max-width:640px){tr,td{display:block}th{display:none}td{border:0;padding:4px 0}tr{padding:10px 0;border-bottom:1px solid var(--line)}td+td{color:var(--ink2);font-size:14px}}
+</style>
+<script>
+(() => {
+	const all = {"sk":"Ochrana osobných údajov","en":"Privacy policy","cs":"Ochrana osobních údajů","de":"Datenschutzerklärung","hu":"Adatvédelmi tájékoztató","pl":"Polityka prywatności","uk":"Політика приватності","ru":"Политика конфиденциальности"};
+	const q = new URLSearchParams(location.search);
+	let s = {};
+	try { s = JSON.parse(localStorage.getItem('sp.settings') || '{}'); } catch {}
+	const root = document.documentElement;
+	const wanted = [q.get('lang'), location.hash.slice(1), s.Lang, ...(navigator.languages || [])].map((x) => String(x || '').slice(0, 2).toLowerCase());
+	const show = (l) => { root.dataset.l = l; root.lang = l; document.title = 'Spoje: ' + all[l]; };
+	show(wanted.find((x) => all[x]) || 'en');
+	const [theme, accent] = (q.get('look') || (s.Theme || 'system') + ' ' + (s.Accent || 'blue')).split(' ');
+	if (/^[a-z]+$/.test(theme) && theme !== 'system') root.dataset.theme = theme;
+	if (/^[a-z]+$/.test(accent || '') && accent !== 'blue') root.dataset.accent = accent;
+	addEventListener('DOMContentLoaded', () => {
+		const pick = document.querySelector('select');
+		pick.value = root.dataset.l;
+		pick.hidden = false;
+		pick.onchange = () => { q.set('lang', pick.value); history.replaceState(null, '', '?' + q); show(pick.value); scrollTo(0, 0); };
+	});
+})();
+</script>
+</head>
+<body>
+<main>
+<header><a href="/"><svg viewBox="0 0 820 505" aria-hidden="true"><path d="M185 236 300 52Q322 5 375 5H503Q527 5 512 31L390 206Q374 236 335 236Z"/><path d="M8 500 152 286Q164 266 186 266H340Q360 266 348 286L218 474Q200 500 162 500Z"/><path d="M308 500 474 251 474 235 594 46Q618 5 668 5H808Q832 5 816 30L668 226 640 242 652 270 516 474Q498 500 462 500Z"/></svg>Spoje</a><select hidden aria-label="Language"><option value="sk">Slovenčina</option><option value="en">English</option><option value="cs">Čeština</option><option value="de">Deutsch</option><option value="hu">Magyar</option><option value="pl">Polski</option><option value="uk">Українська</option><option value="ru">Русский</option></select></header>
+<section id="sk" lang="sk">
+<h1>Ochrana osobných údajov</h1>
+<small>Platí od 24. decembra 2026</small>
+<p>Spoje môžete používať bez účtu. Nemáme reklamy, údaje nepredávame a nesledujeme, aké spoje si hľadáte.</p>
+<h2>Kto za údaje zodpovedá</h2>
+<p>Prevádzkovateľ stránky slovaktransit.xyz a aplikácií Spoje: <b data-name>prevádzkovateľ projektu Spoje</b>. Kontakt: <span data-contact><a href="https://github.com/xxyzaxis/Tranport-Application-SLK/issues">projekt na GitHube</a> (je verejný, nepíšte tam osobné údaje)</span>.</p>
+<h2>Čo ukladáme a prečo</h2>
+<div class="scroll"><table>
+<tr><th>Údaje</th><th>Prečo a na akom základe</th><th>Ako dlho</th></tr>
+<tr><td><b>E-mailový účet</b>: e-mail, overovacia hodnota hesla (samotné heslo nikdy nedostaneme), kľúč dvojfaktorového overenia (zašifrovaný), zoznam prihlásených zariadení s časom, synchronizované obľúbené, nastavenia, posledné hľadania a aktuálny plán cesty, a jazyk, motív a farba, v ktorých vám posielame e-maily</td><td>Aby fungovalo prihlásenie a synchronizácia, o ktoré ste požiadali (zmluva, čl. 6 ods. 1 písm. b GDPR)</td><td>Kým účet nezmažete. Po 2 rokoch bez použitia ho zmažeme sami. Zariadenie odhlásime po 180 dňoch bez použitia.</td></tr>
+<tr><td><b>Prihlasovací kód</b>: kód, ktorým prihlásite ďalšie zariadenie, a typ toho zariadenia</td><td>Aby sa dalo prihlásiť bez hesla (zmluva)</td><td>Niekoľko minút</td></tr>
+<tr><td><b>Synchronizačný kód</b>: obľúbené, nastavenia, posledné hľadania a aktuálny plán cesty pod kódom, bez mena a e-mailu</td><td>Aby fungovala synchronizácia (zmluva)</td><td>2 roky od posledného použitia</td></tr>
+<tr><td><b>Inteligentné hľadanie</b>: text, ktorý napíšete ako otázku alebo na ktorý sa nič nenájde, a vybrané mesto. Spracuje ho AI v Cloudflare, bez mena, účtu a polohy</td><td>Aby hľadanie rozumelo otázkam (oprávnený záujem). Vypnete v Nastaveniach → Všeobecné.</td><td>Odpoveď na rovnaký text si pamätáme najviac 7 dní, bez toho, kto sa pýtal</td></tr>
+<tr><td><b>Hlas</b>: nahrávka toho, čo poviete po ťuknutí na mikrofón (najviac 12 sekúnd), a vybrané mesto. AI v Cloudflare (Workers AI) ju zmení na text, bez mena, účtu a polohy. S textom sa potom zaobchádza ako pri inteligentnom hľadaní. Ak naša služba neodpovedá, aplikácia vám to povie a ďalší pokus môže použiť rozpoznávanie reči vášho prehliadača alebo telefónu podľa podmienok jeho výrobcu</td><td>Aby ste mohli cestu povedať namiesto písania (oprávnený záujem). Bez ťuknutia na mikrofón sa nič nenahráva.</td><td>Nahrávku neukladáme, po zmene na text zanikne</td></tr>
+<tr><td><b>Počítanie návštev</b>: denné súčty podľa typu zariadenia, verzie a krajiny. Z IP adresy a typu prehliadača vypočítame odtlačok s náhodným kľúčom, aby sme vás za deň nezarátali dvakrát</td><td>Aby sme vedeli, koľko ľudí Spoje používa (oprávnený záujem, písm. f). Vypnete to v Nastaveniach → Údaje a súkromie.</td><td>Odtlačok aj kľúč sa vymažú nasledujúci deň pri prvej návšteve. Zostanú len súčty, z ktorých sa nedá zistiť, kto ste.</td></tr>
+<tr><td><b>Správcovia stránky</b>: e-mail a záznam o tom, čo v správe zmenili</td><td>Bezpečnosť a možnosť vrátiť zmeny (oprávnený záujem)</td><td>180 dní, alebo kým si nezmažú účet</td></tr>
+<tr><td><b>Ochrana pred zneužitím</b>: IP adresa pri obmedzení počtu pokusov</td><td>Bezpečnosť (oprávnený záujem)</td><td>Asi minútu</td></tr>
+</table></div>
+<p>E-maily posielame iba kvôli účtu: potvrdenie adresy, nové heslo, upozornenie na prihlásenie alebo zmenu zabezpečenia.</p>
+<h2>Čo zostáva vo vašom zariadení</h2>
+<p>Obľúbené, nastavenia, história, uložené cestovné poriadky a prihlásenie sú v úložisku prehliadača alebo aplikácie. Sú potrebné na to, aby aplikácia fungovala, preto sa na ne nepýtame lištou s cookies. Na počítanie návštev v zariadení nič neukladáme. Všetko zmažete v Nastaveniach → Údaje a súkromie.</p>
+<p>Poloha sa používa iba v zariadení na zobrazenie blízkych zastávok a na náš server sa neukladá. Kamera slúži iba na naskenovanie QR kódu.</p>
+<h2>Kto ďalší údaje spracúva</h2>
+<p>Stránku, databázu a e-maily prevádzkuje Cloudflare ako náš sprostredkovateľ. Mapy, cestovné poriadky a súbory na stiahnutie načítava vaše zariadenie priamo od týchto služieb, ktoré pritom vidia vašu IP adresu a pri mapách aj zobrazenú oblasť: OpenFreeMap, CARTO a VersaTiles (mapy), GitHub (cestovné poriadky, aktualizácie), otvorené dáta miest a dopravcov. Cloudflare a GitHub môžu údaje spracúvať aj v USA na základe rámca ochrany údajov EÚ – USA a štandardných zmluvných doložiek.</p>
+<p>Správcovia stránky vidia iba anonymné súčty. Hlavný správca vidí aj e-maily účtov, ktorým dal prístup do správy. Obsah účtov správa nezobrazuje.</p>
+<h2>Vaše práva</h2>
+<ul>
+<li><b>Prístup a prenos:</b> Nastavenia → váš účet → Stiahnuť moje údaje.</li>
+<li><b>Výmaz:</b> na tom istom mieste Zmazať účet. Zo servera sa zmaže okamžite.</li>
+<li><b>Oprava:</b> obľúbené a nastavenia zmeníte priamo v aplikácii. Pri zmene e-mailu si vytvorte účet s novou adresou a starý zmažte, údaje v zariadení zostanú.</li>
+<li><b>Námietka:</b> počítanie návštev vypnete v Nastaveniach → Údaje a súkromie. Rešpektujeme aj signály prehliadača Do Not Track a Global Privacy Control.</li>
+<li><b>Obmedzenie a otázky:</b> napíšte nám, odpovieme do jedného mesiaca.</li>
+<li><b>Sťažnosť:</b> <a href="https://dataprotection.gov.sk">Úrad na ochranu osobných údajov SR</a> alebo úrad vo vašej krajine.</li>
+</ul>
+<p>O nikom automaticky nerozhodujeme ani ho neprofilujeme. Ak máte menej ako 16 rokov, vytvorte si účet so súhlasom rodiča.</p>
+</section>
+<section id="en" lang="en">
+<h1>Privacy policy</h1>
+<small>In effect from December 24, 2026</small>
+<p>You can use Spoje without an account. There are no ads, we do not sell data, and we do not track which connections you look up.</p>
+<h2>Who is responsible</h2>
+<p>The operator of slovaktransit.xyz and the Spoje apps: <b data-name>the operator of the Spoje project</b>. Contact: <span data-contact><a href="https://github.com/xxyzaxis/Tranport-Application-SLK/issues">the project on GitHub</a> (it is public, so do not post personal data there)</span>.</p>
+<h2>What we store and why</h2>
+<div class="scroll"><table>
+<tr><th>Data</th><th>Why, and the legal basis</th><th>How long</th></tr>
+<tr><td><b>Email account</b>: email, a value that verifies your password (we never receive the password itself), the two-factor key (encrypted), the list of signed-in devices with times, synced favorites, settings, recent searches and the current trip plan, and the language, theme and color your emails are sent in</td><td>To provide the sign-in and sync you asked for (contract, Art. 6(1)(b) GDPR)</td><td>Until you delete the account. We delete it after 2 years without use. Devices are signed out after 180 days without use.</td></tr>
+<tr><td><b>Sign-in code</b>: the code that signs in another device, and the type of that device</td><td>To let you sign in without the password (contract)</td><td>A few minutes</td></tr>
+<tr><td><b>Sync code</b>: favorites, settings, recent searches and the current trip plan under the code, without a name or email</td><td>To provide sync (contract)</td><td>2 years after the last use</td></tr>
+<tr><td><b>Smart search</b>: the text you type as a question or that finds nothing, and the chosen city. AI at Cloudflare processes it, without your name, account or location</td><td>So that search understands questions (legitimate interest). Turn it off in Settings → General.</td><td>The answer to the same text is kept for up to 7 days, without who asked</td></tr>
+<tr><td><b>Voice</b>: a recording of what you say after you tap the microphone (at most 12 seconds) and the chosen city. AI at Cloudflare (Workers AI) turns it into text, without your name, account or location. The text is then handled like in smart search. If our service does not answer, the app tells you, and the next try may use the speech recognition of your browser or phone under the terms of its maker</td><td>So that you can say a trip instead of typing it (legitimate interest). Nothing is recorded unless you tap the microphone.</td><td>The recording is not stored; it is gone once it has been turned into text</td></tr>
+<tr><td><b>Visit counting</b>: daily totals by device type, version and country. We turn the IP address and browser type into a fingerprint with a random key, so that you are not counted twice in a day</td><td>To know how many people use Spoje (legitimate interest, point (f)). Turn it off in Settings → Data &amp; privacy.</td><td>The fingerprint and the key are deleted at the first visit of the next day. Only totals remain, and they cannot show who you are.</td></tr>
+<tr><td><b>Site admins</b>: email and a log of what they changed in the admin panel</td><td>Security and being able to undo changes (legitimate interest)</td><td>180 days, or until they delete their account</td></tr>
+<tr><td><b>Abuse protection</b>: IP address while limiting the number of attempts</td><td>Security (legitimate interest)</td><td>About a minute</td></tr>
+</table></div>
+<p>We send email only about your account: confirming the address, a new password, and alerts about sign-ins or security changes.</p>
+<h2>What stays on your device</h2>
+<p>Favorites, settings, history, saved timetables and your sign-in are kept in the storage of your browser or app. The app needs them to work, so there is no cookie banner for them. We store nothing on your device for visit counting. Delete everything in Settings → Data &amp; privacy.</p>
+<p>Your location is used only on the device to show nearby stops and is not stored on our server. The camera is used only to scan a QR code.</p>
+<h2>Who else processes data</h2>
+<p>Cloudflare runs the site, database and email as our processor. Your device loads maps, timetables and downloads directly from these services, which see your IP address and, for maps, the area shown: OpenFreeMap, CARTO and VersaTiles (maps), GitHub (timetables, updates), and open data of cities and operators. Cloudflare and GitHub may also process data in the USA under the EU–US Data Privacy Framework and standard contractual clauses.</p>
+<p>Site admins see only anonymous totals. The owner also sees the emails of accounts that were given admin access. The admin panel does not show what is inside accounts.</p>
+<h2>Your rights</h2>
+<ul>
+<li><b>Access and portability:</b> Settings → your account → Download my data.</li>
+<li><b>Erasure:</b> Delete account in the same place. It is removed from the server immediately.</li>
+<li><b>Correction:</b> change favorites and settings in the app. To change your email, create an account with the new address and delete the old one. The data on your device stays.</li>
+<li><b>Objection:</b> turn visit counting off in Settings → Data &amp; privacy. We also respect the browser signals Do Not Track and Global Privacy Control.</li>
+<li><b>Restriction and questions:</b> write to us. We answer within one month.</li>
+<li><b>Complaint:</b> <a href="https://dataprotection.gov.sk">the Slovak data protection authority</a> or the one in your country.</li>
+</ul>
+<p>We make no automated decisions about you and do not profile you. If you are under 16, create an account with a parent’s consent.</p>
+</section>
+<section id="cs" lang="cs">
+<h1>Ochrana osobních údajů</h1>
+<small>Platí od 24. prosince 2026</small>
+<p>Spoje můžete používat bez účtu. Nemáme reklamy, údaje neprodáváme a nesledujeme, jaká spojení hledáte.</p>
+<h2>Kdo za údaje odpovídá</h2>
+<p>Provozovatel stránky slovaktransit.xyz a aplikací Spoje: <b data-name>provozovatel projektu Spoje</b>. Kontakt: <span data-contact><a href="https://github.com/xxyzaxis/Tranport-Application-SLK/issues">projekt na GitHubu</a> (je veřejný, nepište tam osobní údaje)</span>.</p>
+<h2>Co ukládáme a proč</h2>
+<div class="scroll"><table>
+<tr><th>Údaje</th><th>Proč a na jakém základě</th><th>Jak dlouho</th></tr>
+<tr><td><b>E-mailový účet</b>: e-mail, ověřovací hodnota hesla (samotné heslo nikdy nedostaneme), klíč dvoufázového ověření (zašifrovaný), seznam přihlášených zařízení s časem, synchronizované oblíbené, nastavení, poslední hledání a aktuální plán cesty, a jazyk, motiv a barva, ve kterých vám posíláme e-maily</td><td>Aby fungovalo přihlášení a synchronizace, o které jste požádali (smlouva, čl. 6 odst. 1 písm. b GDPR)</td><td>Dokud účet nesmažete. Po 2 letech bez použití ho smažeme sami. Zařízení odhlásíme po 180 dnech bez použití.</td></tr>
+<tr><td><b>Přihlašovací kód</b>: kód, kterým přihlásíte další zařízení, a typ toho zařízení</td><td>Aby se dalo přihlásit bez hesla (smlouva)</td><td>Několik minut</td></tr>
+<tr><td><b>Synchronizační kód</b>: oblíbené, nastavení, poslední hledání a aktuální plán cesty pod kódem, beze jména a e-mailu</td><td>Aby fungovala synchronizace (smlouva)</td><td>2 roky od posledního použití</td></tr>
+<tr><td><b>Chytré hledání</b>: text, který napíšete jako otázku nebo na který se nic nenajde, a vybrané město. Zpracuje ho AI v Cloudflare, bez jména, účtu a polohy</td><td>Aby hledání rozumělo otázkám (oprávněný zájem). Vypnete v Nastavení → Obecné.</td><td>Odpověď na stejný text si pamatujeme nejvýše 7 dní, bez toho, kdo se ptal</td></tr>
+<tr><td><b>Hlas</b>: nahrávka toho, co řeknete po klepnutí na mikrofon (nejvýše 12 sekund), a vybrané město. AI v Cloudflare (Workers AI) ji převede na text, bez jména, účtu a polohy. S textem se pak zachází jako u chytrého hledání. Pokud naše služba neodpovídá, aplikace vám to řekne a další pokus může použít rozpoznávání řeči vašeho prohlížeče nebo telefonu podle podmínek jeho výrobce</td><td>Abyste mohli cestu říct místo psaní (oprávněný zájem). Bez klepnutí na mikrofon se nic nenahrává.</td><td>Nahrávku neukládáme, po převodu na text zanikne</td></tr>
+<tr><td><b>Počítání návštěv</b>: denní součty podle typu zařízení, verze a země. Z IP adresy a typu prohlížeče vypočítáme otisk s náhodným klíčem, abychom vás za den nezapočítali dvakrát</td><td>Abychom věděli, kolik lidí Spoje používá (oprávněný zájem, písm. f). Vypnete to v Nastavení → Údaje a soukromí.</td><td>Otisk i klíč se smažou následující den při první návštěvě. Zůstanou jen součty, ze kterých nelze zjistit, kdo jste.</td></tr>
+<tr><td><b>Správci stránky</b>: e-mail a záznam o tom, co ve správě změnili</td><td>Bezpečnost a možnost vrátit změny (oprávněný zájem)</td><td>180 dní, nebo dokud si nesmažou účet</td></tr>
+<tr><td><b>Ochrana před zneužitím</b>: IP adresa při omezení počtu pokusů</td><td>Bezpečnost (oprávněný zájem)</td><td>Asi minutu</td></tr>
+</table></div>
+<p>E-maily posíláme jen kvůli účtu: potvrzení adresy, nové heslo, upozornění na přihlášení nebo změnu zabezpečení.</p>
+<h2>Co zůstává ve vašem zařízení</h2>
+<p>Oblíbené, nastavení, historie, uložené jízdní řády a přihlášení jsou v úložišti prohlížeče nebo aplikace. Aplikace je potřebuje k fungování, proto se na ně neptáme lištou s cookies. Pro počítání návštěv do zařízení nic neukládáme. Vše smažete v Nastavení → Údaje a soukromí.</p>
+<p>Poloha se používá jen v zařízení k zobrazení blízkých zastávek a na náš server se neukládá. Kamera slouží jen k naskenování QR kódu.</p>
+<h2>Kdo další údaje zpracovává</h2>
+<p>Stránku, databázi a e-maily provozuje Cloudflare jako náš zpracovatel. Mapy, jízdní řády a soubory ke stažení načítá vaše zařízení přímo od těchto služeb, které přitom vidí vaši IP adresu a u map i zobrazenou oblast: OpenFreeMap, CARTO a VersaTiles (mapy), GitHub (jízdní řády, aktualizace), otevřená data měst a dopravců. Cloudflare a GitHub mohou údaje zpracovávat i v USA na základě rámce ochrany údajů EU–USA a standardních smluvních doložek.</p>
+<p>Správci stránky vidí jen anonymní součty. Hlavní správce vidí i e-maily účtů, kterým dal přístup do správy. Obsah účtů správa nezobrazuje.</p>
+<h2>Vaše práva</h2>
+<ul>
+<li><b>Přístup a přenos:</b> Nastavení → váš účet → Stáhnout moje údaje.</li>
+<li><b>Výmaz:</b> na stejném místě Smazat účet. Ze serveru se smaže okamžitě.</li>
+<li><b>Oprava:</b> oblíbené a nastavení změníte přímo v aplikaci. Při změně e-mailu si vytvořte účet s novou adresou a starý smažte, údaje v zařízení zůstanou.</li>
+<li><b>Námitka:</b> počítání návštěv vypnete v Nastavení → Údaje a soukromí. Respektujeme i signály prohlížeče Do Not Track a Global Privacy Control.</li>
+<li><b>Omezení a dotazy:</b> napište nám, odpovíme do jednoho měsíce.</li>
+<li><b>Stížnost:</b> <a href="https://dataprotection.gov.sk">slovenský úřad na ochranu osobních údajů</a> nebo úřad ve vaší zemi (v Česku ÚOOÚ).</li>
+</ul>
+<p>O nikom automaticky nerozhodujeme ani ho neprofilujeme. Pokud je vám méně než 16 let, vytvořte si účet se souhlasem rodiče.</p>
+</section>
+<section id="de" lang="de">
+<h1>Datenschutzerklärung</h1>
+<small>Gültig ab 24. Dezember 2026</small>
+<p>Sie können Spoje ohne Konto nutzen. Es gibt keine Werbung, wir verkaufen keine Daten und verfolgen nicht, welche Verbindungen Sie suchen.</p>
+<h2>Wer verantwortlich ist</h2>
+<p>Der Betreiber von slovaktransit.xyz und der Spoje-Apps: <b data-name>der Betreiber des Projekts Spoje</b>. Kontakt: <span data-contact><a href="https://github.com/xxyzaxis/Tranport-Application-SLK/issues">das Projekt auf GitHub</a> (es ist öffentlich, schreiben Sie dort keine personenbezogenen Daten)</span>.</p>
+<h2>Was wir speichern und warum</h2>
+<div class="scroll"><table>
+<tr><th>Daten</th><th>Warum und auf welcher Grundlage</th><th>Wie lange</th></tr>
+<tr><td><b>E-Mail-Konto</b>: E-Mail, ein Wert zur Prüfung Ihres Passworts (das Passwort selbst erhalten wir nie), der Zwei-Faktor-Schlüssel (verschlüsselt), die Liste angemeldeter Geräte mit Zeiten, synchronisierte Favoriten, Einstellungen, letzte Suchen und der aktuelle Reiseplan sowie Sprache, Design und Farbe, in denen wir Ihnen E-Mails senden</td><td>Für die Anmeldung und Synchronisierung, um die Sie gebeten haben (Vertrag, Art. 6 Abs. 1 lit. b DSGVO)</td><td>Bis Sie das Konto löschen. Nach 2 Jahren ohne Nutzung löschen wir es. Geräte werden nach 180 Tagen ohne Nutzung abgemeldet.</td></tr>
+<tr><td><b>Anmeldecode</b>: der Code, mit dem Sie ein weiteres Gerät anmelden, und die Art dieses Geräts</td><td>Damit Sie sich ohne Passwort anmelden können (Vertrag)</td><td>Einige Minuten</td></tr>
+<tr><td><b>Sync-Code</b>: Favoriten, Einstellungen, letzte Suchen und der aktuelle Reiseplan unter dem Code, ohne Namen und E-Mail</td><td>Für die Synchronisierung (Vertrag)</td><td>2 Jahre nach der letzten Nutzung</td></tr>
+<tr><td><b>Intelligente Suche</b>: der Text, den Sie als Frage eingeben oder zu dem nichts gefunden wird, und die gewählte Stadt. KI bei Cloudflare verarbeitet ihn, ohne Namen, Konto und Standort</td><td>Damit die Suche Fragen versteht (berechtigtes Interesse). Abschalten unter Einstellungen → Allgemein.</td><td>Die Antwort auf denselben Text wird höchstens 7 Tage aufbewahrt, ohne wer gefragt hat</td></tr>
+<tr><td><b>Sprache</b>: eine Aufnahme dessen, was Sie nach dem Tippen auf das Mikrofon sagen (höchstens 12 Sekunden), und die gewählte Stadt. KI bei Cloudflare (Workers AI) wandelt sie in Text um, ohne Namen, Konto und Standort. Der Text wird dann wie bei der intelligenten Suche behandelt. Antwortet unser Dienst nicht, sagt es Ihnen die App, und der nächste Versuch kann die Spracherkennung Ihres Browsers oder Telefons nach den Bedingungen des Herstellers nutzen</td><td>Damit Sie eine Fahrt sagen können, statt sie zu tippen (berechtigtes Interesse). Ohne Tippen auf das Mikrofon wird nichts aufgenommen.</td><td>Die Aufnahme wird nicht gespeichert und ist nach der Umwandlung in Text weg</td></tr>
+<tr><td><b>Besuchszählung</b>: Tagessummen nach Gerätetyp, Version und Land. Aus IP-Adresse und Browsertyp berechnen wir mit einem zufälligen Schlüssel einen Fingerabdruck, damit Sie an einem Tag nicht doppelt gezählt werden</td><td>Um zu wissen, wie viele Menschen Spoje nutzen (berechtigtes Interesse, lit. f). Abschalten unter Einstellungen → Daten &amp; Datenschutz.</td><td>Fingerabdruck und Schlüssel werden beim ersten Besuch des nächsten Tages gelöscht. Es bleiben nur Summen, die nicht zeigen, wer Sie sind.</td></tr>
+<tr><td><b>Administratoren</b>: E-Mail und ein Protokoll ihrer Änderungen in der Verwaltung</td><td>Sicherheit und Rückgängigmachen von Änderungen (berechtigtes Interesse)</td><td>180 Tage oder bis zur Löschung ihres Kontos</td></tr>
+<tr><td><b>Schutz vor Missbrauch</b>: IP-Adresse bei der Begrenzung von Versuchen</td><td>Sicherheit (berechtigtes Interesse)</td><td>Etwa eine Minute</td></tr>
+</table></div>
+<p>E-Mails senden wir nur zu Ihrem Konto: Bestätigung der Adresse, neues Passwort sowie Hinweise auf Anmeldungen oder Sicherheitsänderungen.</p>
+<h2>Was auf Ihrem Gerät bleibt</h2>
+<p>Favoriten, Einstellungen, Verlauf, gespeicherte Fahrpläne und Ihre Anmeldung liegen im Speicher Ihres Browsers oder der App. Die App braucht sie, deshalb gibt es dafür kein Cookie-Banner. Für die Besuchszählung speichern wir nichts auf Ihrem Gerät. Alles löschen Sie unter Einstellungen → Daten &amp; Datenschutz.</p>
+<p>Ihr Standort wird nur auf dem Gerät verwendet, um nahe Haltestellen zu zeigen, und nicht auf unserem Server gespeichert. Die Kamera dient nur zum Scannen eines QR-Codes.</p>
+<h2>Wer noch Daten verarbeitet</h2>
+<p>Cloudflare betreibt Website, Datenbank und E-Mail als unser Auftragsverarbeiter. Karten, Fahrpläne und Downloads lädt Ihr Gerät direkt von diesen Diensten, die dabei Ihre IP-Adresse und bei Karten den gezeigten Bereich sehen: OpenFreeMap, CARTO und VersaTiles (Karten), GitHub (Fahrpläne, Updates) sowie offene Daten von Städten und Verkehrsunternehmen. Cloudflare und GitHub können Daten auch in den USA verarbeiten, auf Grundlage des EU-US-Datenschutzrahmens und von Standardvertragsklauseln.</p>
+<p>Administratoren sehen nur anonyme Summen. Der Inhaber sieht auch die E-Mails der Konten mit Verwaltungszugang. Die Verwaltung zeigt keine Inhalte von Konten.</p>
+<h2>Ihre Rechte</h2>
+<ul>
+<li><b>Auskunft und Übertragbarkeit:</b> Einstellungen → Ihr Konto → Meine Daten herunterladen.</li>
+<li><b>Löschung:</b> an derselben Stelle Konto löschen. Es wird sofort vom Server entfernt.</li>
+<li><b>Berichtigung:</b> Favoriten und Einstellungen ändern Sie in der App. Für eine neue E-Mail erstellen Sie ein Konto mit der neuen Adresse und löschen das alte. Die Daten auf Ihrem Gerät bleiben.</li>
+<li><b>Widerspruch:</b> die Besuchszählung schalten Sie unter Einstellungen → Daten &amp; Datenschutz ab. Wir beachten auch die Browsersignale Do Not Track und Global Privacy Control.</li>
+<li><b>Einschränkung und Fragen:</b> schreiben Sie uns. Wir antworten innerhalb eines Monats.</li>
+<li><b>Beschwerde:</b> <a href="https://dataprotection.gov.sk">die slowakische Datenschutzbehörde</a> oder die Behörde in Ihrem Land.</li>
+</ul>
+<p>Wir treffen keine automatisierten Entscheidungen über Sie und erstellen keine Profile. Wenn Sie unter 16 sind, erstellen Sie ein Konto mit Zustimmung eines Elternteils.</p>
+</section>
+<section id="hu" lang="hu">
+<h1>Adatvédelmi tájékoztató</h1>
+<small>Hatályos 2026. december 24-től</small>
+<p>A Spoje fiók nélkül is használható. Nincsenek hirdetések, nem adunk el adatokat, és nem követjük, milyen járatokat keres.</p>
+<h2>Ki felel az adatokért</h2>
+<p>A slovaktransit.xyz oldal és a Spoje alkalmazások üzemeltetője: <b data-name>a Spoje projekt üzemeltetője</b>. Kapcsolat: <span data-contact><a href="https://github.com/xxyzaxis/Tranport-Application-SLK/issues">a projekt a GitHubon</a> (nyilvános, ne írjon oda személyes adatot)</span>.</p>
+<h2>Mit tárolunk és miért</h2>
+<div class="scroll"><table>
+<tr><th>Adatok</th><th>Miért, és milyen jogalapon</th><th>Meddig</th></tr>
+<tr><td><b>E-mail-fiók</b>: e-mail-cím, a jelszót ellenőrző érték (magát a jelszót soha nem kapjuk meg), a kétlépcsős kulcs (titkosítva), a bejelentkezett eszközök listája időpontokkal, a szinkronizált kedvencek, beállítások, legutóbbi keresések és az aktuális útiterv, valamint a nyelv, téma és szín, amelyben az e-maileket küldjük</td><td>Az Ön által kért bejelentkezéshez és szinkronizáláshoz (szerződés, GDPR 6. cikk (1) b))</td><td>Amíg nem törli a fiókot. 2 év használaton kívül mi töröljük. Az eszközök 180 nap használaton kívül kijelentkeznek.</td></tr>
+<tr><td><b>Bejelentkezési kód</b>: a kód, amellyel egy másik eszközt bejelentkeztet, és annak típusa</td><td>Hogy jelszó nélkül is bejelentkezhessen (szerződés)</td><td>Néhány perc</td></tr>
+<tr><td><b>Szinkronkód</b>: kedvencek, beállítások, legutóbbi keresések és az aktuális útiterv a kód alatt, név és e-mail nélkül</td><td>A szinkronizáláshoz (szerződés)</td><td>2 év az utolsó használattól</td></tr>
+<tr><td><b>Okos keresés</b>: a kérdésként beírt vagy találat nélküli szöveg és a kiválasztott város. A Cloudflare MI-je dolgozza fel, név, fiók és helyzet nélkül</td><td>Hogy a keresés értse a kérdéseket (jogos érdek). Kikapcsolható: Beállítások → Általános.</td><td>Az azonos szövegre adott választ legfeljebb 7 napig őrizzük, a kérdező nélkül</td></tr>
+<tr><td><b>Hang</b>: annak felvétele, amit a mikrofonra koppintás után mond (legfeljebb 12 másodperc), és a kiválasztott város. A Cloudflare MI-je (Workers AI) alakítja szöveggé, név, fiók és helyzet nélkül. A szöveget ezután az okos kereséshez hasonlóan kezeljük. Ha a szolgáltatásunk nem válaszol, az alkalmazás szól, és a következő próbálkozás a böngésző vagy a telefon beszédfelismerését használhatja, annak gyártói feltételei szerint</td><td>Hogy gépelés helyett elmondhassa, hová utazik (jogos érdek). A mikrofonra koppintás nélkül semmi sem rögzül.</td><td>A felvételt nem tároljuk, a szöveggé alakítás után megszűnik</td></tr>
+<tr><td><b>Látogatásszámlálás</b>: napi összesítések eszköztípus, verzió és ország szerint. Az IP-címből és a böngésző típusából véletlen kulccsal ujjlenyomatot számítunk, hogy egy nap ne számoljuk kétszer</td><td>Hogy tudjuk, hányan használják a Spojét (jogos érdek, f) pont). Kikapcsolható: Beállítások → Adatok és adatvédelem.</td><td>Az ujjlenyomat és a kulcs a következő nap első látogatásakor törlődik. Csak összesítések maradnak, amelyekből nem derül ki, ki Ön.</td></tr>
+<tr><td><b>Az oldal kezelői</b>: e-mail-cím és napló arról, mit módosítottak</td><td>Biztonság és a módosítások visszavonása (jogos érdek)</td><td>180 nap, vagy amíg nem törlik a fiókjukat</td></tr>
+<tr><td><b>Visszaélés elleni védelem</b>: IP-cím a próbálkozások korlátozásakor</td><td>Biztonság (jogos érdek)</td><td>Körülbelül egy perc</td></tr>
+</table></div>
+<p>E-mailt csak a fiókjával kapcsolatban küldünk: a cím megerősítése, új jelszó, valamint értesítés bejelentkezésről vagy biztonsági változásról.</p>
+<h2>Mi marad az eszközén</h2>
+<p>A kedvencek, beállítások, előzmények, mentett menetrendek és a bejelentkezés a böngésző vagy az alkalmazás tárhelyén vannak. Ezek kellenek a működéshez, ezért nincs hozzájuk sütisáv. A látogatásszámláláshoz semmit sem tárolunk az eszközén. Mindent törölhet: Beállítások → Adatok és adatvédelem.</p>
+<p>A helyzetét csak az eszköz használja a közeli megállók megjelenítéséhez, a szerverünkön nem tároljuk. A kamera csak QR-kód beolvasására szolgál.</p>
+<h2>Ki dolgozza még fel az adatokat</h2>
+<p>Az oldalt, az adatbázist és az e-maileket a Cloudflare üzemelteti adatfeldolgozóként. A térképeket, menetrendeket és letöltéseket az eszköze közvetlenül ezektől a szolgáltatásoktól tölti be, amelyek látják az IP-címét, térképnél a megjelenített területet is: OpenFreeMap, CARTO és VersaTiles (térképek), GitHub (menetrendek, frissítések), valamint városok és szolgáltatók nyílt adatai. A Cloudflare és a GitHub az USA-ban is feldolgozhat adatokat az EU–USA adatvédelmi keret és általános szerződési feltételek alapján.</p>
+<p>Az oldal kezelői csak névtelen összesítéseket látnak. A tulajdonos a kezelői hozzáférést kapott fiókok e-mail-címét is látja. A kezelőfelület nem mutatja a fiókok tartalmát.</p>
+<h2>Az Ön jogai</h2>
+<ul>
+<li><b>Hozzáférés és hordozhatóság:</b> Beállítások → a fiókja → Adataim letöltése.</li>
+<li><b>Törlés:</b> ugyanott: Fiók törlése. A szerverről azonnal törlődik.</li>
+<li><b>Helyesbítés:</b> a kedvenceket és beállításokat az alkalmazásban módosíthatja. Új e-mailhez hozzon létre fiókot az új címmel, és törölje a régit. Az eszközén lévő adatok megmaradnak.</li>
+<li><b>Tiltakozás:</b> a látogatásszámlálást kikapcsolhatja: Beállítások → Adatok és adatvédelem. Figyelembe vesszük a Do Not Track és a Global Privacy Control jelzést is.</li>
+<li><b>Korlátozás és kérdések:</b> írjon nekünk, egy hónapon belül válaszolunk.</li>
+<li><b>Panasz:</b> <a href="https://dataprotection.gov.sk">a szlovák adatvédelmi hatóság</a> vagy az Ön országának hatósága (Magyarországon a NAIH).</li>
+</ul>
+<p>Senkiről nem hozunk automatikus döntést, és nem készítünk profilt. Ha 16 évesnél fiatalabb, szülői hozzájárulással hozzon létre fiókot.</p>
+</section>
+<section id="pl" lang="pl">
+<h1>Polityka prywatności</h1>
+<small>Obowiązuje od 24 grudnia 2026</small>
+<p>Ze Spoje można korzystać bez konta. Nie ma reklam, nie sprzedajemy danych i nie śledzimy, jakich połączeń szukasz.</p>
+<h2>Kto odpowiada za dane</h2>
+<p>Operator strony slovaktransit.xyz i aplikacji Spoje: <b data-name>operator projektu Spoje</b>. Kontakt: <span data-contact><a href="https://github.com/xxyzaxis/Tranport-Application-SLK/issues">projekt na GitHubie</a> (jest publiczny, nie podawaj tam danych osobowych)</span>.</p>
+<h2>Co przechowujemy i dlaczego</h2>
+<div class="scroll"><table>
+<tr><th>Dane</th><th>Dlaczego i na jakiej podstawie</th><th>Jak długo</th></tr>
+<tr><td><b>Konto e-mail</b>: e-mail, wartość weryfikująca hasło (samego hasła nigdy nie otrzymujemy), klucz logowania dwuskładnikowego (zaszyfrowany), lista zalogowanych urządzeń z czasem, zsynchronizowane ulubione, ustawienia, ostatnie wyszukiwania i bieżący plan podróży oraz język, motyw i kolor, w których wysyłamy e-maile</td><td>Aby działało logowanie i synchronizacja, o które prosisz (umowa, art. 6 ust. 1 lit. b RODO)</td><td>Do usunięcia konta. Po 2 latach bez użycia usuwamy je sami. Urządzenia są wylogowywane po 180 dniach bez użycia.</td></tr>
+<tr><td><b>Kod logowania</b>: kod, którym logujesz kolejne urządzenie, i rodzaj tego urządzenia</td><td>Aby można było zalogować się bez hasła (umowa)</td><td>Kilka minut</td></tr>
+<tr><td><b>Kod synchronizacji</b>: ulubione, ustawienia, ostatnie wyszukiwania i bieżący plan podróży pod kodem, bez imienia i e-maila</td><td>Aby działała synchronizacja (umowa)</td><td>2 lata od ostatniego użycia</td></tr>
+<tr><td><b>Inteligentne wyszukiwanie</b>: tekst wpisany jako pytanie lub bez wyników oraz wybrane miasto. Przetwarza go AI w Cloudflare, bez imienia, konta i lokalizacji</td><td>Aby wyszukiwanie rozumiało pytania (uzasadniony interes). Wyłączysz w Ustawienia → Ogólne.</td><td>Odpowiedź na ten sam tekst przechowujemy do 7 dni, bez informacji, kto pytał</td></tr>
+<tr><td><b>Głos</b>: nagranie tego, co powiesz po dotknięciu mikrofonu (najwyżej 12 sekund), oraz wybrane miasto. AI w Cloudflare (Workers AI) zamienia je na tekst, bez imienia, konta i lokalizacji. Z tekstem postępujemy potem jak przy inteligentnym wyszukiwaniu. Jeśli nasza usługa nie odpowiada, aplikacja o tym powie, a kolejna próba może użyć rozpoznawania mowy przeglądarki lub telefonu na warunkach ich producenta</td><td>Aby można było powiedzieć trasę zamiast ją wpisywać (uzasadniony interes). Bez dotknięcia mikrofonu nic się nie nagrywa.</td><td>Nagrania nie przechowujemy, znika po zamianie na tekst</td></tr>
+<tr><td><b>Liczenie wizyt</b>: dzienne sumy według rodzaju urządzenia, wersji i kraju. Z adresu IP i rodzaju przeglądarki obliczamy odcisk z losowym kluczem, aby w ciągu dnia nie policzyć cię dwa razy</td><td>Aby wiedzieć, ile osób korzysta ze Spoje (prawnie uzasadniony interes, lit. f). Wyłączysz to w Ustawienia → Dane i prywatność.</td><td>Odcisk i klucz są usuwane przy pierwszej wizycie następnego dnia. Zostają tylko sumy, z których nie wynika, kim jesteś.</td></tr>
+<tr><td><b>Administratorzy strony</b>: e-mail i dziennik zmian wprowadzonych w panelu</td><td>Bezpieczeństwo i możliwość cofnięcia zmian (prawnie uzasadniony interes)</td><td>180 dni lub do usunięcia konta</td></tr>
+<tr><td><b>Ochrona przed nadużyciami</b>: adres IP przy ograniczaniu liczby prób</td><td>Bezpieczeństwo (prawnie uzasadniony interes)</td><td>Około minuty</td></tr>
+</table></div>
+<p>E-maile wysyłamy tylko w sprawie konta: potwierdzenie adresu, nowe hasło oraz powiadomienia o logowaniu lub zmianie zabezpieczeń.</p>
+<h2>Co zostaje na twoim urządzeniu</h2>
+<p>Ulubione, ustawienia, historia, zapisane rozkłady i logowanie są w pamięci przeglądarki lub aplikacji. Aplikacja potrzebuje ich do działania, dlatego nie pytamy o nie banerem cookies. Do liczenia wizyt nic nie zapisujemy na urządzeniu. Wszystko usuniesz w Ustawienia → Dane i prywatność.</p>
+<p>Lokalizacja jest używana tylko na urządzeniu, aby pokazać pobliskie przystanki, i nie trafia na nasz serwer. Aparat służy tylko do skanowania kodu QR.</p>
+<h2>Kto jeszcze przetwarza dane</h2>
+<p>Stronę, bazę danych i e-maile prowadzi Cloudflare jako nasz podmiot przetwarzający. Mapy, rozkłady i pliki do pobrania urządzenie wczytuje bezpośrednio z tych usług, które widzą adres IP, a przy mapach także pokazany obszar: OpenFreeMap, CARTO i VersaTiles (mapy), GitHub (rozkłady, aktualizacje) oraz otwarte dane miast i przewoźników. Cloudflare i GitHub mogą przetwarzać dane także w USA na podstawie Ram ochrony danych UE–USA i standardowych klauzul umownych.</p>
+<p>Administratorzy widzą tylko anonimowe sumy. Właściciel widzi też e-maile kont z dostępem do panelu. Panel nie pokazuje zawartości kont.</p>
+<h2>Twoje prawa</h2>
+<ul>
+<li><b>Dostęp i przenoszenie:</b> Ustawienia → twoje konto → Pobierz moje dane.</li>
+<li><b>Usunięcie:</b> w tym samym miejscu Usuń konto. Znika z serwera natychmiast.</li>
+<li><b>Sprostowanie:</b> ulubione i ustawienia zmienisz w aplikacji. Aby zmienić e-mail, utwórz konto z nowym adresem i usuń stare. Dane na urządzeniu zostaną.</li>
+<li><b>Sprzeciw:</b> liczenie wizyt wyłączysz w Ustawienia → Dane i prywatność. Szanujemy też sygnały przeglądarki Do Not Track i Global Privacy Control.</li>
+<li><b>Ograniczenie i pytania:</b> napisz do nas, odpowiemy w ciągu miesiąca.</li>
+<li><b>Skarga:</b> <a href="https://dataprotection.gov.sk">słowacki urząd ochrony danych</a> lub urząd w twoim kraju (w Polsce UODO).</li>
+</ul>
+<p>Nie podejmujemy automatycznych decyzji ani nie tworzymy profili. Jeśli masz mniej niż 16 lat, załóż konto za zgodą rodzica.</p>
+</section>
+<section id="uk" lang="uk">
+<h1>Політика приватності</h1>
+<small>Діє з 24 грудня 2026 року</small>
+<p>Spoje можна користуватися без облікового запису. Немає реклами, ми не продаємо даних і не відстежуємо, які рейси ви шукаєте.</p>
+<h2>Хто відповідає за дані</h2>
+<p>Оператор сайту slovaktransit.xyz і застосунків Spoje: <b data-name>оператор проєкту Spoje</b>. Контакт: <span data-contact><a href="https://github.com/xxyzaxis/Tranport-Application-SLK/issues">проєкт на GitHub</a> (він публічний, не пишіть там персональних даних)</span>.</p>
+<h2>Що ми зберігаємо і навіщо</h2>
+<div class="scroll"><table>
+<tr><th>Дані</th><th>Навіщо і на якій підставі</th><th>Як довго</th></tr>
+<tr><td><b>Обліковий запис</b>: ел. пошта, значення для перевірки пароля (самого пароля ми ніколи не отримуємо), ключ двофакторного входу (зашифрований), список пристроїв із часом входу, синхронізоване обране, налаштування, останні пошуки й поточний план поїздки, а також мова, тема й колір, якими ми надсилаємо листи</td><td>Щоб працювали вхід і синхронізація, про які ви просили (договір, ст. 6(1)(b) GDPR)</td><td>Доки ви не видалите обліковий запис. Після 2 років без використання ми видалимо його самі. Пристрої виходять після 180 днів без використання.</td></tr>
+<tr><td><b>Код входу</b>: код, яким ви входите на іншому пристрої, і тип цього пристрою</td><td>Щоб можна було увійти без пароля (договір)</td><td>Кілька хвилин</td></tr>
+<tr><td><b>Код синхронізації</b>: обране, налаштування, останні пошуки й поточний план поїздки під кодом, без імені та пошти</td><td>Щоб працювала синхронізація (договір)</td><td>2 роки після останнього використання</td></tr>
+<tr><td><b>Розумний пошук</b>: текст, який ви пишете як запитання або за яким нічого не знайдено, і вибране місто. Його обробляє ШІ в Cloudflare, без імені, облікового запису та місцезнаходження</td><td>Щоб пошук розумів запитання (законний інтерес). Вимкнути можна в Налаштування → Загальні.</td><td>Відповідь на той самий текст зберігається до 7 днів, без того, хто питав</td></tr>
+<tr><td><b>Голос</b>: запис того, що ви скажете після натискання на мікрофон (щонайбільше 12 секунд), і вибране місто. ШІ в Cloudflare (Workers AI) перетворює його на текст, без імені, облікового запису й місцеположення. Далі з текстом поводимося так само, як у розумному пошуку. Якщо наша служба не відповідає, застосунок повідомить про це, а наступна спроба може використати розпізнавання мовлення вашого браузера чи телефона за умовами його виробника</td><td>Щоб маршрут можна було сказати, а не писати (законний інтерес). Без натискання на мікрофон нічого не записується.</td><td>Запис не зберігаємо, після перетворення на текст він зникає</td></tr>
+<tr><td><b>Підрахунок відвідувань</b>: денні суми за типом пристрою, версією та країною. З IP-адреси й типу браузера ми обчислюємо відбиток із випадковим ключем, щоб не порахувати вас двічі за день</td><td>Щоб знати, скільки людей користується Spoje (законний інтерес, п. f). Вимикається в Налаштування → Дані та приватність.</td><td>Відбиток і ключ видаляються під час першого відвідування наступного дня. Залишаються лише суми, з яких не видно, хто ви.</td></tr>
+<tr><td><b>Адміністратори сайту</b>: ел. пошта й журнал змін, які вони внесли</td><td>Безпека та можливість скасувати зміни (законний інтерес)</td><td>180 днів або доки вони не видалять обліковий запис</td></tr>
+<tr><td><b>Захист від зловживань</b>: IP-адреса під час обмеження кількості спроб</td><td>Безпека (законний інтерес)</td><td>Приблизно хвилину</td></tr>
+</table></div>
+<p>Листи надсилаємо лише щодо облікового запису: підтвердження адреси, новий пароль, сповіщення про вхід або зміну захисту.</p>
+<h2>Що залишається на вашому пристрої</h2>
+<p>Обране, налаштування, історія, збережені розклади й вхід зберігаються в пам’яті браузера або застосунку. Вони потрібні для роботи, тому ми не показуємо банера про cookie. Для підрахунку відвідувань на пристрої нічого не зберігаємо. Видалити все можна в Налаштування → Дані та приватність.</p>
+<p>Місцезнаходження використовується лише на пристрої, щоб показати зупинки поруч, і не зберігається на нашому сервері. Камера потрібна лише для сканування QR-коду.</p>
+<h2>Хто ще обробляє дані</h2>
+<p>Сайт, базу даних і пошту обслуговує Cloudflare як наш обробник. Карти, розклади й файли ваш пристрій завантажує напряму від цих служб, які бачать вашу IP-адресу, а для карт і показану область: OpenFreeMap, CARTO та VersaTiles (карти), GitHub (розклади, оновлення), відкриті дані міст і перевізників. Cloudflare і GitHub можуть обробляти дані також у США на основі Рамкової угоди ЄС – США про захист даних і стандартних договірних положень.</p>
+<p>Адміністратори бачать лише анонімні суми. Власник бачить також пошту облікових записів, яким надав доступ до керування. Панель не показує вмісту облікових записів.</p>
+<h2>Ваші права</h2>
+<ul>
+<li><b>Доступ і перенесення:</b> Налаштування → ваш обліковий запис → Завантажити мої дані.</li>
+<li><b>Видалення:</b> там само Видалити обліковий запис. Із сервера він зникає одразу.</li>
+<li><b>Виправлення:</b> обране й налаштування змінюються в застосунку. Щоб змінити пошту, створіть обліковий запис із новою адресою та видаліть старий. Дані на пристрої залишаться.</li>
+<li><b>Заперечення:</b> підрахунок відвідувань вимикається в Налаштування → Дані та приватність. Ми також поважаємо сигнали браузера Do Not Track і Global Privacy Control.</li>
+<li><b>Обмеження й запитання:</b> напишіть нам, ми відповімо протягом місяця.</li>
+<li><b>Скарга:</b> <a href="https://dataprotection.gov.sk">словацький орган із захисту даних</a> або орган у вашій країні.</li>
+</ul>
+<p>Ми не ухвалюємо автоматичних рішень і не створюємо профілів. Якщо вам менше 16 років, створіть обліковий запис за згодою батьків.</p>
+</section>
+<section id="ru" lang="ru">
+<h1>Политика конфиденциальности</h1>
+<small>Действует с 24 декабря 2026 года</small>
+<p>Spoje можно пользоваться без учётной записи. Нет рекламы, мы не продаём данные и не отслеживаем, какие рейсы вы ищете.</p>
+<h2>Кто отвечает за данные</h2>
+<p>Оператор сайта slovaktransit.xyz и приложений Spoje: <b data-name>оператор проекта Spoje</b>. Контакт: <span data-contact><a href="https://github.com/xxyzaxis/Tranport-Application-SLK/issues">проект на GitHub</a> (он публичный, не пишите там личных данных)</span>.</p>
+<h2>Что мы храним и зачем</h2>
+<div class="scroll"><table>
+<tr><th>Данные</th><th>Зачем и на каком основании</th><th>Как долго</th></tr>
+<tr><td><b>Учётная запись</b>: эл. почта, значение для проверки пароля (сам пароль мы никогда не получаем), ключ двухфакторного входа (зашифрован), список устройств со временем входа, синхронизированные избранное, настройки, последние поиски и текущий план поездки, а также язык, тема и цвет, в которых мы отправляем письма</td><td>Чтобы работали вход и синхронизация, о которых вы просили (договор, ст. 6(1)(b) GDPR)</td><td>Пока вы не удалите учётную запись. После 2 лет без использования мы удалим её сами. Устройства выходят после 180 дней без использования.</td></tr>
+<tr><td><b>Код входа</b>: код, которым вы входите на другом устройстве, и тип этого устройства</td><td>Чтобы можно было войти без пароля (договор)</td><td>Несколько минут</td></tr>
+<tr><td><b>Код синхронизации</b>: избранное, настройки, последние поиски и текущий план поездки под кодом, без имени и почты</td><td>Чтобы работала синхронизация (договор)</td><td>2 года после последнего использования</td></tr>
+<tr><td><b>Умный поиск</b>: текст, который вы пишете как вопрос или по которому ничего не найдено, и выбранный город. Его обрабатывает ИИ в Cloudflare, без имени, учётной записи и местоположения</td><td>Чтобы поиск понимал вопросы (законный интерес). Отключить можно в Настройки → Общие.</td><td>Ответ на тот же текст хранится до 7 дней, без того, кто спрашивал</td></tr>
+<tr><td><b>Голос</b>: запись того, что вы скажете после нажатия на микрофон (не более 12 секунд), и выбранный город. ИИ в Cloudflare (Workers AI) превращает её в текст, без имени, учётной записи и местоположения. Дальше с текстом обращаемся так же, как в умном поиске. Если наша служба не отвечает, приложение сообщит об этом, а следующая попытка может использовать распознавание речи вашего браузера или телефона на условиях его производителя</td><td>Чтобы маршрут можно было сказать, а не писать (законный интерес). Без нажатия на микрофон ничего не записывается.</td><td>Запись не хранится, после превращения в текст она исчезает</td></tr>
+<tr><td><b>Подсчёт посещений</b>: дневные суммы по типу устройства, версии и стране. Из IP-адреса и типа браузера мы вычисляем отпечаток со случайным ключом, чтобы не посчитать вас дважды за день</td><td>Чтобы знать, сколько людей пользуется Spoje (законный интерес, п. f). Отключается в Настройки → Данные и конфиденциальность.</td><td>Отпечаток и ключ удаляются при первом посещении на следующий день. Остаются только суммы, по которым нельзя узнать, кто вы.</td></tr>
+<tr><td><b>Администраторы сайта</b>: эл. почта и журнал внесённых ими изменений</td><td>Безопасность и возможность отменить изменения (законный интерес)</td><td>180 дней или пока они не удалят учётную запись</td></tr>
+<tr><td><b>Защита от злоупотреблений</b>: IP-адрес при ограничении числа попыток</td><td>Безопасность (законный интерес)</td><td>Около минуты</td></tr>
+</table></div>
+<p>Письма отправляем только по поводу учётной записи: подтверждение адреса, новый пароль, уведомления о входе или изменении защиты.</p>
+<h2>Что остаётся на вашем устройстве</h2>
+<p>Избранное, настройки, история, сохранённые расписания и вход хранятся в памяти браузера или приложения. Они нужны для работы, поэтому мы не показываем баннер о cookie. Для подсчёта посещений на устройстве ничего не сохраняем. Удалить всё можно в Настройки → Данные и конфиденциальность.</p>
+<p>Местоположение используется только на устройстве, чтобы показать остановки рядом, и не хранится на нашем сервере. Камера нужна только для сканирования QR-кода.</p>
+<h2>Кто ещё обрабатывает данные</h2>
+<p>Сайт, базу данных и почту обслуживает Cloudflare как наш обработчик. Карты, расписания и файлы ваше устройство загружает напрямую от этих служб, которые видят ваш IP-адрес, а для карт и показанную область: OpenFreeMap, CARTO и VersaTiles (карты), GitHub (расписания, обновления), открытые данные городов и перевозчиков. Cloudflare и GitHub могут обрабатывать данные и в США на основе Рамочного соглашения ЕС – США о защите данных и стандартных договорных положений.</p>
+<p>Администраторы видят только анонимные суммы. Владелец видит также почту учётных записей, которым дал доступ к управлению. Панель не показывает содержимое учётных записей.</p>
+<h2>Ваши права</h2>
+<ul>
+<li><b>Доступ и перенос:</b> Настройки → ваша учётная запись → Скачать мои данные.</li>
+<li><b>Удаление:</b> там же Удалить учётную запись. С сервера она исчезает сразу.</li>
+<li><b>Исправление:</b> избранное и настройки меняются в приложении. Чтобы сменить почту, создайте учётную запись с новым адресом и удалите старую. Данные на устройстве останутся.</li>
+<li><b>Возражение:</b> подсчёт посещений отключается в Настройки → Данные и конфиденциальность. Мы также уважаем сигналы браузера Do Not Track и Global Privacy Control.</li>
+<li><b>Ограничение и вопросы:</b> напишите нам, мы ответим в течение месяца.</li>
+<li><b>Жалоба:</b> <a href="https://dataprotection.gov.sk">словацкий орган по защите данных</a> или орган в вашей стране.</li>
+</ul>
+<p>Мы не принимаем автоматических решений и не составляем профилей. Если вам меньше 16 лет, создайте учётную запись с согласия родителей.</p>
+</section>
+</main>
+<script type="module">
+const { Values = {} } = await fetch('/hub/config').then((r) => r.json()).catch(() => ({}));
+if (Values.LegalName) for (const el of document.querySelectorAll('[data-name]')) el.textContent = Values.LegalName;
+if (Values.LegalContact) for (const el of document.querySelectorAll('[data-contact]')) el.textContent = Values.LegalContact;
+</script>
+</body>
+</html>

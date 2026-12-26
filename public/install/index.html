@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spoje</title>
+<link rel="stylesheet" href="setup.css">
+</head>
+<body>
+<main class="card" id="card">
+	<img class="icon" id="icon" alt="">
+	<h1>Spoje</h1>
+	<p class="sub" id="sub"></p>
+	<div class="choose" id="choose" role="radiogroup"></div>
+	<div class="hint" id="hint"></div>
+	<div class="progress" aria-live="polite">
+		<div class="bar" id="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="fill" id="fill"></div></div>
+		<div class="row"><span id="status"></span><b id="pct"></b></div>
+	</div>
+	<div class="err" id="err"></div>
+	<button class="btn" id="go" type="button"></button>
+</main>
+<script src="setup.js"></script>
+</body>
+</html>
