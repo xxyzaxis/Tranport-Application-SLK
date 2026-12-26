@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.21.1
+
+- When you turn on your location, the map zooms to where you are.
+
 ## v4.21.0
 
 - Voice understands far more: it now listens for the real stops of your town anywhere in the sentence, also when speech recognition splits or misspells them ("z brod no", "Schilina", "Coal Iba"). It works in all eight languages.

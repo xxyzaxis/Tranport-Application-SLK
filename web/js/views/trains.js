@@ -115,8 +115,9 @@ export function mount(el, args, ctx) {
 		if (st === 'granted' || lastPosition()) startNear();
 		else if (st !== 'denied') patch(parts.near, section(t('Nearby'), h('button', { class: 'row', onclick: async () => {
 			try {
-				await requestPosition();
+				const p = await requestPosition();
 				startNear();
+				whenMap().then(() => flyTo(p.Lat, p.Lon, 13));
 			} catch {
 				toast(t('LocationDenied'));
 			}

@@ -11,7 +11,7 @@ import { lastPosition, requestPosition, watchPosition, permissionState } from '.
 import { dateLabel, nowSec, hm } from '../core/format.js';
 import { normalize } from '../core/text.js';
 import { placeRow, section, skeleton, empty, note, staleNote, topBar, badge, ticketButtons, newsItems, searchField, favCard, favStop, alertCard } from '../ui/components.js';
-import { flyTo, setMe, on, whenMap } from '../ui/map.js';
+import { flyTo, movedSince, setMe, on, whenMap } from '../ui/map.js';
 import { homeParts } from '../core/layout.js';
 import { pref } from '../core/prefs.js';
 import { currentPlan } from '../core/plans.js';
@@ -35,6 +35,8 @@ export function statusNotes(providers) {
 }
 
 const framed = new Set();
+// The map has shown where the person is. Until then the first position moves it there.
+let met = false;
 
 export function mount(el, args, ctx) {
 	const category = ctx.Name === 'sad' ? 'regional' : 'city';
@@ -204,7 +206,13 @@ export function mount(el, args, ctx) {
 	let stopWatch = null;
 	const nearbyBody = h('div');
 
-	async function startNearby() {
+	async function startNearby(now = false) {
+		const began = Date.now();
+		const show = (p, always) => {
+			met = true;
+			framed.add(category);
+			whenMap().then(() => (always || !movedSince(began)) && flyTo(p.Lat, p.Lon, 15));
+		};
 		const pos = lastPosition();
 		patch(live.nearby, section(t('Nearby'), nearbyBody));
 		if (!nearbyBody.firstChild) patch(nearbyBody, skeleton(3));
@@ -218,12 +226,12 @@ export function mount(el, args, ctx) {
 		}, { interval: 30 });
 		if (pos) {
 			setMe(pos);
-			if (!framed.has(category)) whenMap().then(() => flyTo(pos.Lat, pos.Lon, 15));
-			framed.add(category);
+			if (now || !met || !framed.has(category)) show(pos, now);
 		}
 		stopWatch?.();
 		stopWatch = watchPosition((p, moved) => {
 			setMe(p);
+			if (!met) show(p, false);
 			if (moved) nearbyTask?.Now();
 		});
 	}
@@ -233,7 +241,7 @@ export function mount(el, args, ctx) {
 			try {
 				await requestPosition();
 				store.Update('settings', (s) => { s.LocationAsked = true; });
-				startNearby();
+				startNearby(true);
 			} catch {
 				toast(t('LocationDenied'));
 			}
@@ -241,6 +249,7 @@ export function mount(el, args, ctx) {
 	}
 
 	if (ctx.ToCity && c) {
+		met = true;
 		framed.add(category);
 		whenMap().then(() => flyTo(c.Lat, c.Lon, matchMedia('(min-width: 900px)').matches ? cfg('CityZoom') : cfg('CityZoom') - .7));
 	}
